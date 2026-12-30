@@ -1,7 +1,7 @@
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 /// <summary>
 /// Scope checks for a listener's history: imports, edits, retention and playback signals call them. A

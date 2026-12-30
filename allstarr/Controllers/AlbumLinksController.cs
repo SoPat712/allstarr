@@ -1,9 +1,9 @@
 using System.Text.Json.Serialization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using allstarr.Filters;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;

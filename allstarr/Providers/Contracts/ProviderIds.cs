@@ -1,4 +1,4 @@
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 /// <summary>
 /// The provider ids code compares by name, and the one place their older spellings are mapped. Apple has two that must stay

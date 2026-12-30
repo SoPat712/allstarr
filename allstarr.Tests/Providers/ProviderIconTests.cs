@@ -1,6 +1,6 @@
 using allstarr.Core.Artwork;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.FileProviders;

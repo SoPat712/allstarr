@@ -1,9 +1,9 @@
+using allstarr.Core.ListeningHistory;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;

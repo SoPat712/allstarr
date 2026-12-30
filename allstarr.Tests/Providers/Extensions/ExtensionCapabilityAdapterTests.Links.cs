@@ -1,9 +1,8 @@
 using System.Text.Json.Nodes;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Health;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 

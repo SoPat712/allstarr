@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using System.Collections.Immutable;

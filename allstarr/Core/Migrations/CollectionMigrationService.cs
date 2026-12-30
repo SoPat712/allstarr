@@ -1,8 +1,9 @@
+using allstarr.Core.NewReleases;
+using allstarr.Providers.Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Favorites;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
@@ -12,8 +13,6 @@ using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 

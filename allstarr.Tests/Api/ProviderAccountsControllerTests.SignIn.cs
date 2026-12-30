@@ -1,3 +1,7 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Apple;
 using allstarr.Core.Providers;
 using System.Text.Json;
 using allstarr.Controllers;
@@ -7,7 +11,6 @@ using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

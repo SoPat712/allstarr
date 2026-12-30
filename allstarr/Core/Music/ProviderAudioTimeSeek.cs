@@ -2,7 +2,7 @@ using allstarr.Core.Playback;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 
 namespace allstarr.Core.Music;

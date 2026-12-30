@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using allstarr.Controllers.ClientApi;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Moq;
 
 namespace allstarr.Tests;

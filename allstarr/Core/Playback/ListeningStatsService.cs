@@ -1,6 +1,6 @@
+using allstarr.Core.ListeningHistory;
 using System.Collections.Concurrent;
 using allstarr.Core.Enrichment;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;

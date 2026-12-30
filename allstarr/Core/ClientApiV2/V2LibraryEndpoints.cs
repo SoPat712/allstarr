@@ -2,7 +2,7 @@ using allstarr.Core.ClientApi;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Storage;
 using allstarr.Services.Local;
 

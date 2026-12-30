@@ -2,13 +2,12 @@ using allstarr.Core.Operations;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Models.Settings;
+using allstarr.Providers.Spotify;
 using Microsoft.Extensions.Options;
 
-namespace allstarr.Core.Providers.Deezer;
+namespace allstarr.Providers.Deezer;
 
 public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapability
 {

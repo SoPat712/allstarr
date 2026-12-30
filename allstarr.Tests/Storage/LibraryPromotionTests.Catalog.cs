@@ -1,9 +1,9 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Moq;
 
 namespace allstarr.Tests;

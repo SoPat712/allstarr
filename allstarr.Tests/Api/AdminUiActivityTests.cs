@@ -1,7 +1,10 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Downloads;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Favorites;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
@@ -9,7 +12,6 @@ using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -118,7 +120,7 @@ public sealed partial class AdminUiActivityTests
             db.AuditEvents.Add(new()
             {
                 Id = Guid.CreateVersion7(),
-                Category = allstarr.Core.Extensions.ExtensionControlPlaneService.UpdateActivityCategory,
+                Category = allstarr.Providers.Extensions.ExtensionControlPlaneService.UpdateActivityCategory,
                 Action = outcome,
                 Outcome = outcome,
                 SubjectType = "extension",

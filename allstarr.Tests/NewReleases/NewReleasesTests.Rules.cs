@@ -4,7 +4,7 @@ using allstarr.Core.Enrichment;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Settings;
 using Microsoft.EntityFrameworkCore;
 using Moq;

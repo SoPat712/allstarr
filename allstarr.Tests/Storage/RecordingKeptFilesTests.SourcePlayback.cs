@@ -1,10 +1,9 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Playback;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;

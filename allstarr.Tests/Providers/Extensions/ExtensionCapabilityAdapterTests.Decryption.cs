@@ -1,8 +1,7 @@
 using System.Security.Cryptography;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
-using allstarr.Services.Common;
+using allstarr.Providers.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;

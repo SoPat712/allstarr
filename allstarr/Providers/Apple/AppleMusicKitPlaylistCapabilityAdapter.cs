@@ -1,10 +1,10 @@
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Storage;
 
-namespace allstarr.Core.Providers.AppleMusicKit;
+namespace allstarr.Providers.Apple;
 
 public sealed partial class AppleMusicKitPlaylistCapabilityAdapter : IProviderPlaylistCapability
 {

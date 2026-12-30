@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using Moq;
 

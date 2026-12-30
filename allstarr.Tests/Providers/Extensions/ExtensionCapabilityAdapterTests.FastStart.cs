@@ -1,6 +1,5 @@
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
-using allstarr.Services.Common;
+using allstarr.Providers.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 

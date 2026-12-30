@@ -1,4 +1,4 @@
-using allstarr.Services.Deezer;
+using allstarr.Providers.Deezer;
 
 namespace allstarr.Tests;
 

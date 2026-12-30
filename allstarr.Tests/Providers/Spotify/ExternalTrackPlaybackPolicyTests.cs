@@ -1,4 +1,4 @@
-using allstarr.Services.Spotify;
+using allstarr.Providers.Spotify;
 using allstarr.Models.Domain;
 
 namespace allstarr.Tests;

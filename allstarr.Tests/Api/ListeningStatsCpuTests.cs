@@ -1,7 +1,7 @@
+using allstarr.Core.ListeningHistory;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

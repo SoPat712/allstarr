@@ -4,7 +4,7 @@ using allstarr.Core.Caching;
 using allstarr.Core.Music;
 using allstarr.Services.Common;
 
-namespace allstarr.Core.Providers.Deezer;
+namespace allstarr.Providers.Deezer;
 
 public sealed record DeezerPublicTrack(long Id, string Title, string Artist, string? Album, string? Isrc, int? DurationSeconds)
 {

@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Local;
 
 namespace allstarr.Core.Playback;

@@ -1,7 +1,7 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 
-namespace allstarr.Services.Spotify;
+namespace allstarr.Providers.Spotify;
 
 public static class ExternalTrackPlaybackPolicy
 {

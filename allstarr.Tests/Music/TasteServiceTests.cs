@@ -1,3 +1,4 @@
+using allstarr.Core.ListeningHistory;
 using allstarr.Controllers;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Identity;
@@ -6,7 +7,6 @@ using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;

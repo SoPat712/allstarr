@@ -1,10 +1,10 @@
+using allstarr.Core.Identity;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using allstarr.Core.Playback;
 using allstarr.Services.Scrobbling;
-using allstarr.Core.Intelligence;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;

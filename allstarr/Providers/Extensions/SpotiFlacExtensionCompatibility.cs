@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Acornima;
 using Acornima.Ast;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public static class SpotiFlacExtensionCompatibility
 {

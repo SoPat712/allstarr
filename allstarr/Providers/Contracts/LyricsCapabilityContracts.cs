@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 public enum ProviderLyricsFormat
 {

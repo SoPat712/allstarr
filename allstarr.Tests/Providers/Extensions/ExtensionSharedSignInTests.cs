@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using Microsoft.AspNetCore.DataProtection;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;

@@ -4,10 +4,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Services.Deezer;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.Deezer;
+namespace allstarr.Providers.Deezer;
 
 // Adapted from V1ck3s/octo-fiesta, revision 6841a2ea9c227b212157d81acc4aafa5965419b2.
 // Modified 2026-10-08; see docs/architecture/reference-projects.md#deezer-implementation-notice.

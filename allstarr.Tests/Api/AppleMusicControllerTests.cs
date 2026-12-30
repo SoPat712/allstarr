@@ -1,8 +1,8 @@
+using allstarr.Providers.Apple;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;

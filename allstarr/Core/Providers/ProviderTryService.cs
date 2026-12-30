@@ -4,7 +4,7 @@ using allstarr.Core.Providers.Lyrics;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Headers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Protocols;
 using allstarr.Core.Secrets;

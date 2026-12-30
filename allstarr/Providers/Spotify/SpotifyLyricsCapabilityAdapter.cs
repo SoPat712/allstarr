@@ -5,9 +5,9 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 public sealed class SpotifyLyricsCapabilityAdapter : IProviderLyricsCapability, IInternalLyricsCapability
 {

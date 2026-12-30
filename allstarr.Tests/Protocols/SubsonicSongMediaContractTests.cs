@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Xml.Linq;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Favorites;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;

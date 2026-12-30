@@ -1,8 +1,7 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Deezer;
 using allstarr.Core.Providers;
 using allstarr.Core.Matching;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;

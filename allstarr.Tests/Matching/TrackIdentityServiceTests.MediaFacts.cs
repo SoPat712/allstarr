@@ -3,9 +3,8 @@ using allstarr.Core.Music;
 using allstarr.Core.Matching;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using Moq;
 
 namespace allstarr.Tests;

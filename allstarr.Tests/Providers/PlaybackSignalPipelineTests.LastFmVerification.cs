@@ -1,7 +1,7 @@
+using allstarr.Core.Identity;
 using System.Net;
 using System.Text.Json;
 using allstarr.Core.Playback;
-using allstarr.Core.Intelligence;
 using allstarr.Services.Scrobbling;
 using Microsoft.EntityFrameworkCore;
 
@@ -139,9 +139,9 @@ public sealed partial class PlaybackSignalPipelineTests
         await db.SaveChangesAsync();
     }
 
-    private sealed class VerificationSecrets : allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor
+    private sealed class VerificationSecrets : allstarr.Providers.Spotify.IProviderAccountSecretAccessor
     {
-        public Task<T> UseAsync<T>(allstarr.Core.Capabilities.ProviderAccountContext account,
+        public Task<T> UseAsync<T>(allstarr.Providers.Contracts.ProviderAccountContext account,
             Func<ReadOnlyMemory<byte>, Task<T>> operation, CancellationToken cancellationToken) => operation(
                 System.Text.Encoding.UTF8.GetBytes("{\"apiKey\":\"fixture-key\",\"sharedSecret\":\"fixture-secret\",\"sessionKey\":\"fixture-session\",\"username\":\"fixture-user\"}"));
     }

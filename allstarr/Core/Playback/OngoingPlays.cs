@@ -1,4 +1,4 @@
-using allstarr.Core.Intelligence;
+using allstarr.Core.ListeningHistory;
 
 namespace allstarr.Core.Playback;
 

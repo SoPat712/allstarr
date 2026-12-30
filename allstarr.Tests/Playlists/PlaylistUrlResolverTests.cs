@@ -1,8 +1,7 @@
 using System.Collections.Immutable;
 using allstarr.Core.Settings;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Moq;
 

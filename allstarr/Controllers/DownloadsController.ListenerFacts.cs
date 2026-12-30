@@ -2,8 +2,7 @@ using allstarr.Core.Favorites;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Playback;
 using allstarr.Services.Admin;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 

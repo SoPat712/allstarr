@@ -6,7 +6,7 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Matching;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Operations;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Favorites;

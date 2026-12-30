@@ -1,5 +1,5 @@
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;

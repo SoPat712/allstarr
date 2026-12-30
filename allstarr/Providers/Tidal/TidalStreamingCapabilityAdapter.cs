@@ -1,3 +1,4 @@
+using allstarr.Core.Providers;
 // The playback-info request, quality ladder and manifest handling follow V1ck3s/octo-fiesta
 // (octo-fiesta/Services/Tidal/TidalDownloadService.cs and TidalOfficialApi.cs), revision
 // 7d7bd1a01a62538f752f1bb28cc64bf62f96b586, licensed under GPL-3.0.
@@ -5,12 +6,12 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Operations;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace allstarr.Core.Providers.Tidal;
+namespace allstarr.Providers.Tidal;
 
 /// <summary>
 /// Streams a Tidal song at the best quality the account allows. Lossless and lossy are one file with byte ranges; hi-res

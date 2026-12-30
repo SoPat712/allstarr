@@ -1,5 +1,5 @@
+using allstarr.Core.ListeningHistory;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
@@ -28,13 +28,13 @@ public sealed class PlaybackLyricsPrefetchTests
         tracks.Setup(item => item.ResolveAsync(payload, It.IsAny<CancellationToken>())).ReturnsAsync(new PlaybackTrackSnapshot(null, null,
             payload.ItemId, "Fixture", "Artist", "Album", null, ProviderId: "spotify", ProviderTrackReference: "spotify:" + SpicyLyricsTestData.TrackId));
         var providers = new Mock<allstarr.Core.Protocols.IProtocolProviderGateway>(MockBehavior.Strict);
-        providers.Setup(item => item.GetProviderOrder(allstarr.Core.Capabilities.ProviderCapabilityKind.Lyrics)).Returns(["spicylyrics"]);
+        providers.Setup(item => item.GetProviderOrder(allstarr.Providers.Contracts.ProviderCapabilityKind.Lyrics)).Returns(["spicylyrics"]);
         providers.Setup(item => item.GetLyricsAsync(It.IsAny<ProtocolExecutionContext>(), "spicylyrics", SpicyLyricsTestData.TrackId,
-                allstarr.Core.Capabilities.ProviderLyricsFormat.LineTimed, "Fixture", It.IsAny<IReadOnlyList<string>>(), "Album", It.IsAny<int?>(), null))
-            .Returns(async (ProtocolExecutionContext protocol, string _, string id, allstarr.Core.Capabilities.ProviderLyricsFormat? preferred,
+                allstarr.Providers.Contracts.ProviderLyricsFormat.LineTimed, "Fixture", It.IsAny<IReadOnlyList<string>>(), "Album", It.IsAny<int?>(), null))
+            .Returns(async (ProtocolExecutionContext protocol, string _, string id, allstarr.Providers.Contracts.ProviderLyricsFormat? preferred,
                 string? title, IReadOnlyList<string>? artists, string? album, int? duration, string? isrc) =>
             {
-                var binding = new allstarr.Core.Capabilities.ProviderExecutionContext(protocol.Actor!, "spicylyrics", SpicyLyricsTestData.Context().Account,
+                var binding = new allstarr.Providers.Contracts.ProviderExecutionContext(protocol.Actor!, "spicylyrics", SpicyLyricsTestData.Context().Account,
                     SpicyLyricsTestData.Context().Policy, "lyrics", protocol.CorrelationId, protocol.Deadline, protocol.CancellationToken);
                 return (await source.FetchLyricsAsync(binding, SpicyLyricsTestData.Request(id))).RequireValue();
             });

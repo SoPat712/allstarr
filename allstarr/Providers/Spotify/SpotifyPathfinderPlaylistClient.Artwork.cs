@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
 using System.Text.Json;
 
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 public sealed partial class SpotifyPathfinderPlaylistClient
 {

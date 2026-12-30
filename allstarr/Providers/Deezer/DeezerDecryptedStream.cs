@@ -4,7 +4,7 @@ using Org.BouncyCastle.Crypto.Engines;
 using Org.BouncyCastle.Crypto.Modes;
 using Org.BouncyCastle.Crypto.Parameters;
 
-namespace allstarr.Services.Deezer;
+namespace allstarr.Providers.Deezer;
 
 // Cipher reuse adapted from V1ck3s/octo-fiesta, revision 309db76c748c1b1d657464a655a20e19b98d487c.
 // Modified 2026-11-12; see docs/architecture/reference-projects.md#deezer-implementation-notice.

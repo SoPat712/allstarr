@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;

@@ -3,7 +3,7 @@ using allstarr.Core.Matching;
 using System.Net;
 using System.Net.Http.Headers;
 using allstarr.Models.Settings;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;

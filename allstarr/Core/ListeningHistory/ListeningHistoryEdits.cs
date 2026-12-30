@@ -4,7 +4,7 @@ using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 /// <summary>A listener's correction of one play: the song it was, and when. Fields left out stay as recorded.</summary>
 public sealed record ListeningPlayEdit(string? Title = null, string? Artist = null, string? Album = null, DateTimeOffset? PlayedAt = null);

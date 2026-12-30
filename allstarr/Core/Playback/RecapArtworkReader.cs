@@ -1,6 +1,5 @@
 using allstarr.Core.Artwork;
 using allstarr.Core.Operations;
-using allstarr.Core.Intelligence;
 using Microsoft.Extensions.Caching.Memory;
 using System.Security.Cryptography;
 using System.Text;
@@ -135,7 +134,7 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
         if (requestedId != null && await LibraryArtistPhotoAsync(protocol, requestedId, headers, token) is { } photo) return photo;
         if (factory == null) return null;
         await using var db = await factory.CreateDbContextAsync(token);
-        var scope = new allstarr.Core.Intelligence.IntelligenceScope(protocol.Principal!.UserId, protocol.Protocol.ToString().ToLowerInvariant(), protocol.BackendInstanceId);
+        var scope = new allstarr.Core.ListeningHistory.IntelligenceScope(protocol.Principal!.UserId, protocol.Protocol.ToString().ToLowerInvariant(), protocol.BackendInstanceId);
         var stamp = await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == scope.OwnerUserId)
             .GroupBy(item => item.OwnerUserId).Select(group => new
             { Plays = group.LongCount(), Finished = group.LongCount(item => item.State == ListeningEventState.Completed) }).SingleOrDefaultAsync(token);

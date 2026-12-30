@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Matching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using allstarr.Core.Protocols;

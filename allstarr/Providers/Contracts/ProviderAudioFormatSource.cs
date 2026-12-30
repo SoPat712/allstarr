@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using allstarr.Core.Music;
 using System.Globalization;
 
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 public interface IProviderAudioFormatSource
 {

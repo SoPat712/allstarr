@@ -1,9 +1,12 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Apple;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Providers;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;

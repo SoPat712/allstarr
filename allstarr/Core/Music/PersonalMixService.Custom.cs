@@ -3,7 +3,6 @@ using allstarr.Core.Enrichment;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Favorites;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -63,8 +62,8 @@ public sealed partial class PersonalMixService
                         row.Source == "audiomuse" ? "Similar sound" : row.Song.TasteReason ?? (row.RelatedTo != null ? "Like your seed" : "To fill your mix"), row.Score)).ToArray())
                 {
                     Evidence = new(MixRecipes.For("custom") with { Sentence = "Songs selected from " + seedName + ".", Target = request.Length },
-                        events.Count(item => item.State == allstarr.Core.Intelligence.ListeningEventState.Completed && item.SourceKind == "protocol"),
-                        events.Count(item => item.State == allstarr.Core.Intelligence.ListeningEventState.Completed && item.SourceKind != "protocol"),
+                        events.Count(item => item.State == allstarr.Core.Storage.ListeningEventState.Completed && item.SourceKind == "protocol"),
+                        events.Count(item => item.State == allstarr.Core.Storage.ListeningEventState.Completed && item.SourceKind != "protocol"),
                         null, null, null, 0, 0, fetchedCount, qualifiedCount, selected.Count,
                         selected.Count(item => item.Song.IsLocal), selected.Count(item => !item.Song.IsLocal), new Dictionary<string, int>
                         {

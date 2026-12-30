@@ -16,13 +16,13 @@ public sealed partial class PersonalMixServiceTests
         var (capability, _) = await FeedAccount();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        capability.Setup(item => item.GetUserPlaylistsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderExecutionContext>(),
-            It.IsAny<allstarr.Core.Capabilities.ProviderUserPlaylistsRequest>()))
-            .Returns(async (allstarr.Core.Capabilities.ProviderExecutionContext _, allstarr.Core.Capabilities.ProviderUserPlaylistsRequest _) =>
+        capability.Setup(item => item.GetUserPlaylistsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderExecutionContext>(),
+            It.IsAny<allstarr.Providers.Contracts.ProviderUserPlaylistsRequest>()))
+            .Returns(async (allstarr.Providers.Contracts.ProviderExecutionContext _, allstarr.Providers.Contracts.ProviderUserPlaylistsRequest _) =>
             {
                 entered.TrySetResult();
                 await release.Task;
-                return allstarr.Core.Capabilities.ProviderOutcome<allstarr.Core.Capabilities.ProviderPage<allstarr.Core.Capabilities.ProviderPlaylistSummary>>.Success(new("spotify", []));
+                return allstarr.Providers.Contracts.ProviderOutcome<allstarr.Providers.Contracts.ProviderPage<allstarr.Providers.Contracts.ProviderPlaylistSummary>>.Success(new("spotify", []));
             });
         var choice = service.SetInAppsAsync(owner, Guid.NewGuid(), true, default);
         try

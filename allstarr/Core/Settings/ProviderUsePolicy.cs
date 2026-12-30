@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Apple;
 
 namespace allstarr.Core.Settings;
 

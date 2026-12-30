@@ -50,7 +50,7 @@ public sealed partial class PlaybackSignalPipelineTests
         clock.UtcNow += TimeSpan.FromSeconds(40);
         await Process(start with { Transition = PlaybackTransition.Stop, PositionTicks = TimeSpan.FromSeconds(40).Ticks, ObservedAt = clock.UtcNow });
         await using var verify = await factory.CreateDbContextAsync();
-        Assert.Equal(clientAbort ? allstarr.Core.Intelligence.ListeningEventState.Skipped : allstarr.Core.Intelligence.ListeningEventState.Abandoned,
+        Assert.Equal(clientAbort ? allstarr.Core.Storage.ListeningEventState.Skipped : allstarr.Core.Storage.ListeningEventState.Abandoned,
             (await verify.ListeningEvents.SingleAsync()).State);
         var learned = (await taste.GetAsync(user)).Usually.Tags;
         if (clientAbort) Assert.True(Assert.Single(learned).Value < 0);

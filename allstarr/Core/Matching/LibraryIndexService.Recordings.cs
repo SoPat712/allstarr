@@ -1,5 +1,5 @@
 using allstarr.Core.Protocols;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 using allstarr.Services.Local;
 using System.Security.Cryptography;

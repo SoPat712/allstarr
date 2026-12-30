@@ -1,6 +1,6 @@
 using System.Net;
 using System.Collections.Immutable;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Settings;
 using System.Text;
 using System.Text.Json;

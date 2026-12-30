@@ -1,10 +1,10 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Models.Settings;
+using allstarr.Core.Providers;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace allstarr.Core.Providers.Deezer;
+namespace allstarr.Providers.Deezer;
 
 public static class DeezerCapabilityRegistration
 {

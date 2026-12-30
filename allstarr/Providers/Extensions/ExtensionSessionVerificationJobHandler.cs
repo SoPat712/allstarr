@@ -1,14 +1,14 @@
 using System.Text.Json;
 using allstarr.Core.Jobs;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 /// <param name="ProviderId">Set for a built-in source whose session belongs to the deployment (Monochrome); such a job
 /// carries no package or connection.</param>
 internal sealed record ExtensionSessionVerificationRequest(Guid PackageId, long PackageRevision, string ExpiresAt, string? ProviderId = null);
 
 public sealed class ExtensionSessionVerificationJobHandler(ExtensionRuntimeCoordinator runtime,
-    allstarr.Core.Providers.Monochrome.MonochromePlaybackSession? monochrome = null) : IDurableJobHandler
+    allstarr.Providers.Monochrome.MonochromePlaybackSession? monochrome = null) : IDurableJobHandler
 {
     public const string Type = "extension.session.verify";
     public string JobType => Type;
@@ -18,7 +18,7 @@ public sealed class ExtensionSessionVerificationJobHandler(ExtensionRuntimeCoord
         var request = context.Claim.Payload.Deserialize<ExtensionSessionVerificationRequest>();
         if (request?.ProviderId != null)
         {
-            if (request.ProviderId != allstarr.Core.Providers.Monochrome.MonochromePlaybackSession.ProviderId || monochrome == null ||
+            if (request.ProviderId != allstarr.Providers.Monochrome.MonochromePlaybackSession.ProviderId || monochrome == null ||
                 request.PackageId != Guid.Empty || context.Claim.ProviderAccountId != null || context.Claim.OwnerUserId != null)
                 return DurableJobCompletion.Failure("session_context_invalid", "The saved browser check context is invalid.");
             return await RunAsync(() => monochrome.RenewAsync(cancellationToken), cancellationToken,

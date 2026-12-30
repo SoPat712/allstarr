@@ -1,4 +1,4 @@
-using allstarr.Core.Intelligence;
+using allstarr.Core.ListeningHistory;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Filters;

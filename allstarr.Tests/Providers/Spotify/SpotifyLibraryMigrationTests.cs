@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 
 namespace allstarr.Tests;
 

@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using allstarr.Core.Artwork;
-using allstarr.Core.Intelligence;
 using System.Data.Common;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;

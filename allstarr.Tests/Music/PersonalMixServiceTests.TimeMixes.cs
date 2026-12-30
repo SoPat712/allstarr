@@ -1,4 +1,5 @@
-using allstarr.Core.Intelligence;
+using allstarr.Core.Storage;
+using allstarr.Core.ListeningHistory;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Playlists;

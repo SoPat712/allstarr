@@ -1,6 +1,6 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Operations;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;

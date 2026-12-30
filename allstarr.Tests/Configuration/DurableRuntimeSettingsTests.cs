@@ -1,3 +1,7 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.MusicBrainz;
+using allstarr.Providers.Deezer;
 using allstarr.Core.Playback;
 using allstarr.Core.Providers;
 using System.Text.Json;
@@ -5,9 +9,9 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Core.Identity;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Settings;
-using allstarr.Services.AppleMusic;
+using allstarr.Providers.Apple;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -790,7 +794,7 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
         var household = await service.GetPreferencesAsync(null);
         var inheritedB = await service.GetPreferencesAsync(_userB);
 
-        var defaultLyricsOrder = ProviderOrderPolicyCatalog.Find(allstarr.Core.Capabilities.ProviderCapabilityKind.Lyrics)!.DefaultValue;
+        var defaultLyricsOrder = ProviderOrderPolicyCatalog.Find(allstarr.Providers.Contracts.ProviderCapabilityKind.Lyrics)!.DefaultValue;
         Assert.Equal(new ListeningPreferences("CleanOnly", true, false, defaultLyricsOrder, HeartAction: "keep"), personalA.Values);
         Assert.Equal(new ListeningPreferences("ExplicitOnly", false, true, defaultLyricsOrder, HeartAction: "keep"), household.Values);
         Assert.Equal(household.Values, inheritedB.Values);

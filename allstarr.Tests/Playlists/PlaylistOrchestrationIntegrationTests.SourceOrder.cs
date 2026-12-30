@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;

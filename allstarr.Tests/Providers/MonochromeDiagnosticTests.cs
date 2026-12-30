@@ -1,10 +1,9 @@
 using allstarr.Core.Providers;
 using System.Net;
 using System.Net.Http.Headers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
-using allstarr.Core.Providers.Monochrome;
-using allstarr.Core.Routing;
+using allstarr.Providers.Monochrome;
 using Moq;
 
 namespace allstarr.Tests;

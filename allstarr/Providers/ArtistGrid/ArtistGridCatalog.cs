@@ -4,10 +4,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Common;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 internal static class ArtistGridConstants
 {

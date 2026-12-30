@@ -1,5 +1,5 @@
 using allstarr.Core.Playback;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 

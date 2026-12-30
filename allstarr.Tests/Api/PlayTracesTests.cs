@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;

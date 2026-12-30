@@ -1,10 +1,9 @@
 using allstarr.Core.Providers;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
 using allstarr.Core.Identity;
 using allstarr.Core.Operations;
 
-namespace allstarr.Core.Routing;
+namespace allstarr.Providers.Contracts;
 
 public sealed class DurableProviderRouteAccountResolver(
     ProviderAccountResolver resolver,

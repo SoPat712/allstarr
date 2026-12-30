@@ -1,9 +1,8 @@
 using System.Collections.Immutable;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Configuration;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;

@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
 namespace allstarr.Core.Playback;
 

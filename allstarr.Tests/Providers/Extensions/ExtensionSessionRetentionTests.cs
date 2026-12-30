@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace allstarr.Tests;

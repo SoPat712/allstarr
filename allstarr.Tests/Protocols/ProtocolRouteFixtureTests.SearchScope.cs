@@ -2,7 +2,7 @@ using System.Net;
 using allstarr.Core.Protocols;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;

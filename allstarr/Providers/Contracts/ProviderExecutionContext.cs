@@ -1,6 +1,6 @@
 using allstarr.Core.Storage;
 
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 public enum ProviderActorKind
 {

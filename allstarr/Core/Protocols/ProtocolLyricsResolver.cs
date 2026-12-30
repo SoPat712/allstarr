@@ -1,8 +1,8 @@
 using allstarr.Core.ClientApi;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
 using allstarr.Core.Settings;

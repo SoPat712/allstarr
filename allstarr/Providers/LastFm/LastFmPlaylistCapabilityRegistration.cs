@@ -1,10 +1,10 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace allstarr.Core.Providers.LastFm;
+namespace allstarr.Providers.LastFm;
 
 public static class LastFmPlaylistCapabilityRegistration
 {

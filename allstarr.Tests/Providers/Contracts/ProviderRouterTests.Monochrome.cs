@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Monochrome;
-using allstarr.Core.Routing;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Monochrome;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Moq;

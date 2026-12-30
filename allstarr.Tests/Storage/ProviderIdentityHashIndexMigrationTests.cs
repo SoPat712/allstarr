@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 using allstarr.Core.Storage.Migrations;
 using Microsoft.EntityFrameworkCore;

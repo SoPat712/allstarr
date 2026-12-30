@@ -1,7 +1,7 @@
 using allstarr.Core.Playback;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Deezer;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;
@@ -90,12 +90,12 @@ public sealed class DeezerMediaClientTests
     {
         using var fixture = new Fixture(request => IsAuth(request) ? Auth() :
             request.RequestUri!.AbsolutePath == "/track/42" ? Track("42", "token", true) : new(status));
-        var error = await Assert.ThrowsAsync<allstarr.Core.Capabilities.ProviderTrackUnavailableException>(() =>
+        var error = await Assert.ThrowsAsync<allstarr.Providers.Contracts.ProviderTrackUnavailableException>(() =>
             fixture.Client.ResolveDownloadAsync("42", "account-a", null, "FLAC", CancellationToken.None));
         Assert.Equal(status, error.StatusCode);
         var classified = DeezerDownloadCapabilityAdapter.HttpError(error);
         Assert.True(classified.IsTrackScoped);
-        Assert.NotEqual(allstarr.Core.Capabilities.ProviderErrorKind.Unauthorized, classified.Kind);
+        Assert.NotEqual(allstarr.Providers.Contracts.ProviderErrorKind.Unauthorized, classified.Kind);
     }
 
     [Theory]

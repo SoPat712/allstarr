@@ -1,9 +1,9 @@
+using allstarr.Core.ListeningHistory;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Storage;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;

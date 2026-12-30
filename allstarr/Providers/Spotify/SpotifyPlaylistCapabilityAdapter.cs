@@ -3,12 +3,11 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Secrets;
-using allstarr.Models.Settings;
 using Microsoft.Extensions.Options;
 
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 public interface IProviderAccountSecretAccessor
 {

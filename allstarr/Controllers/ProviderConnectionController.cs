@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Configuration;
 using allstarr.Core.Operations;
 using allstarr.Core.Providers;

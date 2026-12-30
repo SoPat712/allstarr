@@ -346,7 +346,7 @@ public sealed partial class ProtocolRouteFixtureTests
         };
 
         var gateway = V2BatchGateway();
-        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Core.Capabilities.ProviderCapabilityKind>()))
+        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Providers.Contracts.ProviderCapabilityKind>()))
             .Returns(["deezer", "qobuz"]);
         gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "fast", 20, true, true, true, true,
                 It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))

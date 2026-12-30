@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Storage;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Favorites;

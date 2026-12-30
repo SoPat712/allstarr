@@ -1,5 +1,5 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Core.Storage;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;

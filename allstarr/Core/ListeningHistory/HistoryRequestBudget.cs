@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 internal sealed class HistoryRequestBudget : IDisposable
 {

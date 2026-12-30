@@ -2,10 +2,9 @@ using allstarr.Core.Operations;
 using allstarr.Core.Providers;
 using System.Net;
 using System.Text.Json;
-using allstarr.Models.Settings;
 using Microsoft.Extensions.Options;
 
-namespace allstarr.Services.AppleMusic;
+namespace allstarr.Providers.Apple;
 
 public enum AppleDownloadEndpointState
 {

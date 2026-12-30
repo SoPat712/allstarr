@@ -20,7 +20,7 @@ public sealed class MusicMixDiskCacheTests
         providers.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "fixture", "seed"))
             .ReturnsAsync(new Song { Id = "ext-fixture-song-seed", ExternalId = "seed" });
         providers.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "fixture", "seed", 2))
-            .ReturnsAsync([new Song { Id = "two", PreciseDuration = TimeSpan.FromMilliseconds(241160), SearchRoutes = [new("fixture", allstarr.Core.Capabilities.ProviderResourceKind.Track, "two")] }, new Song { Id = "one" }]);
+            .ReturnsAsync([new Song { Id = "two", PreciseDuration = TimeSpan.FromMilliseconds(241160), SearchRoutes = [new("fixture", allstarr.Providers.Contracts.ProviderResourceKind.Track, "two")] }, new Song { Id = "one" }]);
         var owner = Guid.NewGuid();
         var context = new ProtocolExecutionContext(ProtocolKind.Subsonic, "main", "listener",
             new AllstarrPrincipal(owner, "subsonic", "main", "listener", "Listener", false), "test", DateTimeOffset.UtcNow.AddMinutes(5), default);

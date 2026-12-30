@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -6,7 +6,7 @@ using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 public sealed partial class ListeningHistoryResolution
 {

@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;

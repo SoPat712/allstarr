@@ -1,17 +1,14 @@
 using allstarr.Core.Providers.Lyrics;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using allstarr.Core.Storage;
 using allstarr.Core.Music;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Providers.AppleDownload;
-using allstarr.Models.Settings;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
-using allstarr.Services.AppleMusic;
 using Microsoft.Extensions.Options;
 using Moq;
 

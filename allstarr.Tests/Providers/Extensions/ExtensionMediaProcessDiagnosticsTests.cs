@@ -1,4 +1,4 @@
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 
 namespace allstarr.Tests;
 

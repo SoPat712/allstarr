@@ -1,3 +1,4 @@
+using allstarr.Core.ListeningHistory;
 using allstarr.Core.Providers;
 using allstarr.Controllers;
 using Microsoft.AspNetCore.Builder;
@@ -14,10 +15,9 @@ using allstarr.Services.Admin;
 using allstarr.Models.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 using allstarr.Core.Configuration;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playback;
 using allstarr.Filters;
@@ -197,7 +197,7 @@ public sealed class HostCompositionTests
     [InlineData("health-webhook")]
     [InlineData("Odesli")]
     [InlineData("ExtensionSdkV1")]
-    [InlineData(allstarr.Core.Extensions.ExtensionSessionVerificationClient.HttpClientName)]
+    [InlineData(allstarr.Providers.Extensions.ExtensionSessionVerificationClient.HttpClientName)]
     [InlineData("IExactScopePlaybackScrobbleTarget")]
     [InlineData("AudioMuse")]
     public void ClientsWithTheirOwnTransport_DoNotFollowRedirects(string name)
@@ -233,7 +233,7 @@ public sealed class HostCompositionTests
     {
         using var factory = new AllstarrFactory("Jellyfin");
         var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>()
-            .CreateHandler(allstarr.Services.Common.ExtensionManager.PackageHttpClientName);
+            .CreateHandler(allstarr.Providers.Extensions.ExtensionManager.PackageHttpClientName);
         while (handler is DelegatingHandler outer) handler = outer.InnerHandler!;
         var transport = Assert.IsType<SocketsHttpHandler>(handler);
         Assert.True(transport.AllowAutoRedirect);
@@ -255,12 +255,12 @@ public sealed class HostCompositionTests
     [Fact]
     public void FrozenBuiltInTidalSourceIsNotComposed()
     {
-        Assert.False(allstarr.Core.Providers.Tidal.TidalProviderRegistration.Offered);
+        Assert.False(allstarr.Providers.Tidal.TidalProviderRegistration.Offered);
         using var factory = new AllstarrFactory("Jellyfin");
 
         Assert.DoesNotContain(factory.Services.GetRequiredService<IProviderRegistry>().Providers,
             provider => provider.Id == "tidal");
-        Assert.Null(factory.Services.GetService<allstarr.Core.Providers.Tidal.TidalSignIn>());
+        Assert.Null(factory.Services.GetService<allstarr.Providers.Tidal.TidalSignIn>());
     }
 
     [Fact]

@@ -1,6 +1,6 @@
+using allstarr.Providers.Extensions;
 using System.Net;
 using System.Text.Json;
-using allstarr.Services.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;

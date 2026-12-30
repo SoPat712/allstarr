@@ -1,7 +1,6 @@
 using allstarr.Core.Artwork;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Routing;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Identity;

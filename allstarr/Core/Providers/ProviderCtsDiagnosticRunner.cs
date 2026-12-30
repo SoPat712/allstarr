@@ -6,9 +6,8 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Core.Protocols;
 using Microsoft.EntityFrameworkCore;
@@ -536,7 +535,7 @@ public sealed class ProviderCtsDiagnosticRunner(
                 if (item.Id.ProviderId.Equals(providerId, StringComparison.OrdinalIgnoreCase) && seen.Add(item.Id.Value)) yield return item.Id.Value;
         }
         if (providerId == "artistgrid" && metadata != null)
-            await foreach (var track in allstarr.Core.Providers.ArtistGrid.ArtistGridDiagnosticSamples.TracksAsync(metadata, execution))
+            await foreach (var track in allstarr.Providers.ArtistGrid.ArtistGridDiagnosticSamples.TracksAsync(metadata, execution))
                 if (seen.Add(track.Id.Value)) yield return track.Id.Value;
 
         bool SelectionFailed(ProviderError error)

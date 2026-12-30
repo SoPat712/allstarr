@@ -1,8 +1,8 @@
 using System.Reflection;
 using System.Text.Json;
-using allstarr.Core.Providers.Deezer;
-using allstarr.Core.Providers.Qobuz;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Spotify;
 using allstarr.Models.Domain;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;

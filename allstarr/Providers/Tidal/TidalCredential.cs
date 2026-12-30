@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace allstarr.Core.Providers.Tidal;
+namespace allstarr.Providers.Tidal;
 
 /// <summary>
 /// The encrypted secret of a Tidal account: a refresh token bound to the client that issued it. Access tokens

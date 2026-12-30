@@ -1,5 +1,5 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Services.Local;

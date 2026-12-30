@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 /// <summary>What every importer does with the rows of a file: count them, drop repeated plays and pass on the rest.</summary>
 public sealed class ListeningHistoryImportTally(

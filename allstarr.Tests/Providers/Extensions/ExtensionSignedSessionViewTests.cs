@@ -1,7 +1,6 @@
-using allstarr.Core.Extensions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Extensions;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;

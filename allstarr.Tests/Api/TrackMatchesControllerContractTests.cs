@@ -2,7 +2,7 @@ using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Storage;
 using allstarr.Core.Matching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 
 namespace allstarr.Tests;

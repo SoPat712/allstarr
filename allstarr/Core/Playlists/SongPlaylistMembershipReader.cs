@@ -1,6 +1,6 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 

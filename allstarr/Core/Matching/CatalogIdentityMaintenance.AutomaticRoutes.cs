@@ -1,6 +1,6 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Apple;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 

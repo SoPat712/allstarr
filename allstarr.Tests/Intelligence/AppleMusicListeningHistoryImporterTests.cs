@@ -1,6 +1,6 @@
+using allstarr.Core.ListeningHistory;
 using System.IO.Compression;
 using System.Text;
-using allstarr.Core.Intelligence;
 
 namespace allstarr.Tests;
 

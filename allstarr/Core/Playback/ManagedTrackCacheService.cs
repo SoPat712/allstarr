@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Runtime.ExceptionServices;
 using allstarr.Core.ManagedFiles;
 using Microsoft.Extensions.Caching.Memory;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Music;

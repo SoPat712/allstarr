@@ -8,7 +8,7 @@ using allstarr.Models.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Moq.Protected;
 using allstarr.Core.Identity;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;

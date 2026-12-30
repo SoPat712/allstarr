@@ -1,4 +1,4 @@
-namespace allstarr.Core.Providers.AppleDownload;
+namespace allstarr.Providers.Apple;
 
 public static class AppleDownloadCapabilityRegistration
 {

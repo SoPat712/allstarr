@@ -1,5 +1,5 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;

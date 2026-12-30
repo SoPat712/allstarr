@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
@@ -61,7 +61,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApiV2_SearchRanksTheLibrarysSpellingAboveSongsThatOnlyMatchTheTypedWord()
     {
         var gateway = V2BatchGateway();
-        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Core.Capabilities.ProviderCapabilityKind>())).Returns(["applemusic"]);
+        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Providers.Contracts.ProviderCapabilityKind>())).Returns(["applemusic"]);
         gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(["applemusic"]);
         gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "cybersex", 20, true, true, true, true,
                 It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
@@ -193,7 +193,7 @@ public sealed partial class ProtocolRouteFixtureTests
             return result;
         }
         var gateway = V2BatchGateway();
-        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Core.Capabilities.ProviderCapabilityKind>())).Returns(["applemusic", "qobuz"]);
+        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Providers.Contracts.ProviderCapabilityKind>())).Returns(["applemusic", "qobuz"]);
         gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(["applemusic", "qobuz"]);
         gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "metalica", 20, true, true, true, true,
                 It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
@@ -234,7 +234,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApi_SearchAsksForTheLibrarysSpellingWhileTheTypedWordIsStillBeingAnswered()
     {
         var gateway = new Mock<IProtocolProviderGateway>();
-        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Core.Capabilities.ProviderCapabilityKind>())).Returns([]);
+        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Providers.Contracts.ProviderCapabilityKind>())).Returns([]);
         var index = new Mock<ILibraryIndexService>();
         index.Setup(item => item.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
                 It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(), It.IsAny<CancellationToken>()))

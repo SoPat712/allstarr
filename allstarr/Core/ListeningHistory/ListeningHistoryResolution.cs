@@ -1,5 +1,5 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
@@ -11,7 +11,7 @@ using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 internal sealed record ListeningHistoryResolutionPayload(IntelligenceScope Scope, int Cursor = 0, int RetryOffset = 0,
     int? Total = null, string? Summary = null, double? ThroughputPerSecond = null);
@@ -312,7 +312,7 @@ public sealed partial class ListeningHistoryResolution(
                 return new(group, null, null, Reason: "edition-mismatch");
             var verified = matcher.Decide(scope, Source(group.Key, play), [TrackMatchPlayableSearch.ToCandidate(song, scope)], null);
             if (!Accepted(verified)) return new(group, null, null, Reason: "song-read-rejected:" + (verified.Warnings.FirstOrDefault() ?? verified.Reasons.FirstOrDefault() ?? verified.State.ToString()));
-            var providerId = allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(selected.ExternalProvider!);
+            var providerId = allstarr.Providers.Apple.AppleMusicClient.NormalizeProviderId(selected.ExternalProvider!);
             var externalHash = CanonicalCatalogKeys.Hash(selected.ExternalId!);
             var links = await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
                 item.ProviderId == providerId && item.ExternalIdHash == externalHash && item.ExternalId == selected.ExternalId &&

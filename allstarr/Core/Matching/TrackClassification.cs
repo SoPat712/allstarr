@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 
@@ -188,8 +188,8 @@ public static class TrackRouteProjector
                     {
                         LocalPriorityWindow = window,
                         ExplicitContent = cleanOnly
-                            ? allstarr.Core.Capabilities.ProviderExplicitContentPolicy.CleanOnly
-                            : allstarr.Core.Capabilities.ProviderExplicitContentPolicy.Allow
+                            ? allstarr.Providers.Contracts.ProviderExplicitContentPolicy.CleanOnly
+                            : allstarr.Providers.Contracts.ProviderExplicitContentPolicy.Allow
                     });
                     var localDecision = engine.Decide(scope, source, scopedLibrary.Candidates);
                     if (localDecision.State == TrackMatchReviewState.Accepted) selected = localDecision.SelectedLibraryTrackId;

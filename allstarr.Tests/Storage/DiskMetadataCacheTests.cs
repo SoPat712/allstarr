@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
 using System.Text.Json;
 using System.Reflection;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;

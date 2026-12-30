@@ -1,7 +1,7 @@
 using allstarr.Core.Artwork;
 using System.Text.Json;
 using allstarr.Core.Music;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Moq;
 using allstarr.Models.Domain;
 using Microsoft.AspNetCore.Mvc;

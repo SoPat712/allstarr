@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.ClientApiV2;

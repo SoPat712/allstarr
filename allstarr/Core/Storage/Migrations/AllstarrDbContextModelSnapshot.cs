@@ -787,7 +787,7 @@ namespace allstarr.Core.Storage.Migrations
                         });
                 });
 
-            modelBuilder.Entity("allstarr.Core.Intelligence.IntelligencePolicyRecord", b =>
+            modelBuilder.Entity("allstarr.Core.Storage.IntelligencePolicyRecord", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
@@ -844,7 +844,7 @@ namespace allstarr.Core.Storage.Migrations
                     b.ToTable("intelligence_policies", (string)null);
                 });
 
-            modelBuilder.Entity("allstarr.Core.Intelligence.ListeningEventRecord", b =>
+            modelBuilder.Entity("allstarr.Core.Storage.ListeningEventRecord", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
@@ -1015,7 +1015,7 @@ namespace allstarr.Core.Storage.Migrations
                         });
                 });
 
-            modelBuilder.Entity("allstarr.Core.Intelligence.ListeningHistoryImportRecord", b =>
+            modelBuilder.Entity("allstarr.Core.ListeningHistory.ListeningHistoryImportRecord", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
@@ -5483,7 +5483,7 @@ namespace allstarr.Core.Storage.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("allstarr.Core.Intelligence.IntelligencePolicyRecord", b =>
+            modelBuilder.Entity("allstarr.Core.Storage.IntelligencePolicyRecord", b =>
                 {
                     b.HasOne("allstarr.Core.Storage.UserRecord", null)
                         .WithMany()
@@ -5492,7 +5492,7 @@ namespace allstarr.Core.Storage.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("allstarr.Core.Intelligence.ListeningEventRecord", b =>
+            modelBuilder.Entity("allstarr.Core.Storage.ListeningEventRecord", b =>
                 {
                     b.HasOne("allstarr.Core.Storage.CanonicalRecordingRecord", null)
                         .WithMany()
@@ -5525,7 +5525,7 @@ namespace allstarr.Core.Storage.Migrations
                         .HasConstraintName("FK_listening_event_provider_identity");
                 });
 
-            modelBuilder.Entity("allstarr.Core.Intelligence.ListeningHistoryImportRecord", b =>
+            modelBuilder.Entity("allstarr.Core.ListeningHistory.ListeningHistoryImportRecord", b =>
                 {
                     b.HasOne("allstarr.Core.Storage.UserRecord", null)
                         .WithMany()

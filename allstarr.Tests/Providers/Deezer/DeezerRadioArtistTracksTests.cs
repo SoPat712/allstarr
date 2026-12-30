@@ -1,6 +1,6 @@
 using System.Net;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Deezer;
 
 namespace allstarr.Tests;
 

@@ -1,6 +1,6 @@
+using allstarr.Providers.ListenBrainz;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Routing;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 
@@ -172,7 +172,7 @@ public sealed class PlaylistUrlResolver(
     public static ProviderExternalResourceId? ParseBuiltIn(Uri uri, string providerId)
     {
         if (providerId == "listenbrainz")
-            return Core.Providers.ListenBrainz.ListenBrainzPlaylistCapabilityAdapter.TryNormalize(uri.AbsoluteUri, out var playlist)
+            return ListenBrainzPlaylistCapabilityAdapter.TryNormalize(uri.AbsoluteUri, out var playlist)
                 ? new(providerId, ProviderResourceKind.Playlist, playlist) : null;
         if (providerId == "spotify" && uri.Scheme == "spotify")
         {

@@ -1,5 +1,4 @@
 using allstarr.Controllers;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Storage;
 using allstarr.Core.Storage.Migrations;
 using Microsoft.EntityFrameworkCore;

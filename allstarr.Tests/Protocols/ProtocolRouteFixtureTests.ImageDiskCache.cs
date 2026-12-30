@@ -2,7 +2,7 @@ using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using System.Diagnostics;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Operations;
 using allstarr.Core.Music;
 using allstarr.Core.Playlists;

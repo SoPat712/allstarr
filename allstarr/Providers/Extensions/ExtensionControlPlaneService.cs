@@ -6,7 +6,7 @@ using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public sealed record ExtensionRegistryInput(string Name, string RegistryUrl, bool Enabled = true);
 public sealed record ExtensionPermissionDecisionInput(string Kind, string Value, bool Approved);

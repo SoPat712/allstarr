@@ -1,9 +1,8 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Models.Settings;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using Microsoft.Extensions.Options;
 
-namespace allstarr.Core.Providers.Qobuz;
+namespace allstarr.Providers.Qobuz;
 
 public sealed class QobuzStreamingCapabilityAdapter : IProviderStreamingCapability, IProviderAudioFormatSource
 {

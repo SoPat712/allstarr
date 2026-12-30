@@ -1,9 +1,9 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 

@@ -3,7 +3,7 @@ using System.Diagnostics;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Xunit.Abstractions;
 
 namespace allstarr.Tests;

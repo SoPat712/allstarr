@@ -1,6 +1,6 @@
+using allstarr.Core.ListeningHistory;
 using System.Data.Common;
 using System.Text.Json;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Storage;
 using Microsoft.Data.Sqlite;

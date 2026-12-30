@@ -1,5 +1,5 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Releases;
+using allstarr.Providers.Contracts;
+using allstarr.Core.NewReleases;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 

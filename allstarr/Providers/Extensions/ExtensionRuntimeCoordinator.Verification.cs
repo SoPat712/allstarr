@@ -1,11 +1,10 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public sealed partial class ExtensionRuntimeCoordinator
 {

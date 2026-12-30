@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 using Acornima;
 using Acornima.Ast;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 internal sealed partial class ExtensionProgressiveTransfer(TimeProvider clock, bool eligible, ExtensionDeezerSpeculation? speculation = null,
     bool immutableFlacEligible = false)

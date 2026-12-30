@@ -1,8 +1,9 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.LastFm;
+using allstarr.Providers.LastFm;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Options;
 

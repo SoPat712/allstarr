@@ -1,5 +1,5 @@
+using allstarr.Core.ListeningHistory;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
@@ -7,7 +7,7 @@ using allstarr.Core.Protocols.Subsonic;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
 using allstarr.Services.Subsonic;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;

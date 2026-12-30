@@ -6,7 +6,7 @@ using System.Text;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 public sealed class ReleaseArtworkReader(IProtocolProviderGateway gateway, IMediaAssetResolver media,
     IHttpClientFactory clients, ILogger logger, IApplicationCache? sourceCache = null)

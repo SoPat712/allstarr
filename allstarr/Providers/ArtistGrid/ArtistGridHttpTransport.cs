@@ -2,7 +2,7 @@ using allstarr.Core.Operations;
 using System.Net;
 using System.Net.Sockets;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 internal static class ArtistGridHttpTransport
 {

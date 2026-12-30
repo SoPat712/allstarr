@@ -1,11 +1,11 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using allstarr.Models.Domain;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;

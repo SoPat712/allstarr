@@ -4,15 +4,14 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Enrichment;
 using allstarr.Core.ClientEvents;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.AudioMuse;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -70,7 +69,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
     ILibraryIndexService? libraryIndex = null, ITrackIdentityService? identities = null, PublicArtworkWarmer? artwork = null,
     IPlaylistPersistenceService? playlistStore = null, DurableJobQueue? jobQueue = null, IPlaylistOrchestrationService? playlistSync = null, TrackMatchDecisionEngine? feedMatcher = null, MixCoverImageService? coverImages = null,
     allstarr.Core.Caching.IApplicationCache? recordingCache = null, IBackendPlaylistTargetResolver? playlistTargets = null,
-    Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.SpotifyImportSettings>? spotifyImportSettings = null,
+    Microsoft.Extensions.Options.IOptions<allstarr.Providers.Spotify.SpotifyImportSettings>? spotifyImportSettings = null,
     TrackMatchPlayableSearch? feedSearch = null, allstarr.Core.Notifications.IListenerNotifications? notifications = null)
 {
     public const string PublishKey = "Mixes:PublishToApps", JobType = "mixes.refresh";
@@ -609,7 +608,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         var manual = key.StartsWith("mix-refresh:", StringComparison.Ordinal);
         var afterNewHistory = key.StartsWith("history-resolution:", StringComparison.Ordinal);
         // A refresh someone asked for searches as they would. A scheduled or history-driven one has nobody waiting on it.
-        using var waiting = manual ? allstarr.Core.Capabilities.ProviderRequestPriority.SomebodyWaits() : null;
+        using var waiting = manual ? allstarr.Providers.Contracts.ProviderRequestPriority.SomebodyWaits() : null;
         await GenerateAsync(claim.OwnerUserId!.Value, request.MixId == Guid.Empty ? null : request.MixId,
             request.DryRun, request.TimeZoneId, token, scheduled: scheduled,
             allowProviderReads: (claim.AttemptNumber == 1 || job.LastErrorCode?.StartsWith("mix-source-read-", StringComparison.Ordinal) == true) &&

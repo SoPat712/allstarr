@@ -47,7 +47,7 @@ public sealed class ProviderCheckHistory(IDbContextFactory<AllstarrDbContext> fa
         "AccountNeedsReauthentication" => "account-needs-reauthentication",
         "Unauthorized" => "unauthorized",
         "IncompatibleMedia" => "incompatible-media",
-        "apple-web-token-unavailable" or "provider-contract-changed" or allstarr.Core.Capabilities.ProviderError.BrowserCheckRequiredCode or "capability-unavailable" or
+        "apple-web-token-unavailable" or "provider-contract-changed" or allstarr.Providers.Contracts.ProviderError.BrowserCheckRequiredCode or "capability-unavailable" or
         "account-needs-configuration" or "account-needs-reauthentication" or "unauthorized" or
         "rate-limited" or "transient-failure" or "permanent-failure" or "incompatible-media" or
         "probe_failed" or "timeout" or "sample-unavailable" or "service_unavailable" or
@@ -62,7 +62,7 @@ public sealed class ProviderCheckHistory(IDbContextFactory<AllstarrDbContext> fa
         "http-404" or "http-410" or "circuit_open" or "missing_provider_account_secret" or
         "unsupported_capability" or "provider_disabled" or "provider_account_required" or
         "account_disabled" or "sign_in_needed" or "apple-download-sign-in-required" or
-        "apple-download-gateway-update-required" or allstarr.Core.Capabilities.ProviderError.AccountLowerQualityCode or allstarr.Core.Capabilities.ProviderError.LastFmProRequiredCode => reason,
+        "apple-download-gateway-update-required" or allstarr.Providers.Contracts.ProviderError.AccountLowerQualityCode or allstarr.Providers.Contracts.ProviderError.LastFmProRequiredCode => reason,
         _ => "probe_failed"
     };
 

@@ -1,6 +1,6 @@
 using allstarr.Core.Playback;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using Microsoft.Extensions.Configuration;
 

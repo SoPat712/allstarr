@@ -1,5 +1,4 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
@@ -12,7 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace allstarr.Services.Common;
+namespace allstarr.Providers.Extensions;
 
 public partial class ExtensionHostBridge
 {

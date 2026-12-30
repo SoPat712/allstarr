@@ -3,12 +3,11 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -74,7 +73,7 @@ public sealed class ExtensionRetryTests : IAsyncLifetime
         var registry = new ProviderRegistry([]);
         var workspace = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
         var runtime = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, _clients,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), workspace, audioVerifier: FixtureAudioVerifier.Instance), workspace,
             _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
         Assert.Equal(ExtensionPackageState.Active, (await runtime.ActivateAsync(retried.Id, retried.Revision)).State);

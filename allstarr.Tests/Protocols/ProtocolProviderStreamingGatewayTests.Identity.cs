@@ -1,11 +1,10 @@
 using System.Net;
 using System.Collections.Immutable;
 using allstarr.Core.Settings;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Moq;
 

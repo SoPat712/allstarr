@@ -1,8 +1,9 @@
-using allstarr.Core.Capabilities;
+using allstarr.Core.Providers;
+using allstarr.Providers.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace allstarr.Core.Providers.Monochrome;
+namespace allstarr.Providers.Monochrome;
 
 public static class MonochromeProviderRegistration
 {
@@ -20,7 +21,7 @@ public static class MonochromeProviderRegistration
             provider.GetRequiredService<IDbContextFactory<allstarr.Core.Storage.AllstarrDbContext>>(),
             provider.GetRequiredService<allstarr.Core.Secrets.EncryptedSecretStore>(),
             () => provider.GetService<allstarr.Core.Jobs.DurableJobQueue>(),
-            provider.GetService<allstarr.Core.Extensions.ExtensionSessionVerificationClient>(),
+            provider.GetService<allstarr.Providers.Extensions.ExtensionSessionVerificationClient>(),
             () => provider.GetService<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(),
             provider.GetService<TimeProvider>(),
             provider.GetRequiredService<ILogger<MonochromePlaybackSession>>(),

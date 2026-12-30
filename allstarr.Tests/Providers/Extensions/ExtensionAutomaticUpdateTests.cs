@@ -3,14 +3,13 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playback;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -55,7 +54,7 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
         _manager = new(clients.Object, NullLogger<ExtensionManager>.Instance, configuration, _service);
         var workspace = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
         _runtimeWith = registry => new(_factory, _service, registry, registry.Inner, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), workspace, audioVerifier: FixtureAudioVerifier.Instance),
             workspace, configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
         _runtime = _runtimeWith(_registry);

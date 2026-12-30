@@ -26,7 +26,7 @@ public sealed partial class LibraryIndexServiceTests
             ProviderId = "spotify",
             ExternalId = "source",
             ExternalIdHash = CanonicalCatalogKeys.Hash("source"),
-            ResourceKind = allstarr.Core.Capabilities.ProviderResourceKind.Track,
+            ResourceKind = allstarr.Providers.Contracts.ProviderResourceKind.Track,
             Scope = ProviderIdentityScope.Catalog,
             Verification = ProviderIdentityVerification.Verified,
             VerificationMethod = currentIdentity ? "fixture" : CatalogIdentityPolicy.SupersededVerificationMethod,

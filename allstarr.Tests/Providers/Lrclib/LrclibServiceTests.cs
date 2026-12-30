@@ -1,3 +1,4 @@
+using allstarr.Providers.Lrclib;
 using allstarr.Core.Caching;
 using System.Net;
 using System.Text.Json;
@@ -5,7 +6,6 @@ using allstarr.Core.Providers.Lyrics;
 using Moq;
 using Moq.Protected;
 using Microsoft.Extensions.Logging;
-using allstarr.Services.Lyrics;
 using allstarr.Models.Lyrics;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Options;

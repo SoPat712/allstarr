@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 
 namespace allstarr.Core.Caching;
 

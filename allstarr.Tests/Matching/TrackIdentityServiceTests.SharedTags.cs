@@ -4,7 +4,7 @@ using allstarr.Core.Jobs;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
 using allstarr.Models.Domain;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Moq;

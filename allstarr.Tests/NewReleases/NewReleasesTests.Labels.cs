@@ -1,4 +1,4 @@
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Moq;
 
 namespace allstarr.Tests;

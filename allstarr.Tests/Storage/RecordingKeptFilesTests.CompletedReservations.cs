@@ -57,7 +57,7 @@ public sealed partial class RecordingKeptFilesTests
         var written = await artifacts.WriteAsync(new(workspace.Reference, secondId, "deezer", "source.flac", input, 1000));
         await artifacts.ResolveAsync(workspace.Reference,
             new(written.ArtifactId, written.Sha256, written.SizeBytes, new("audio/flac", "flac", "flac"), true),
-            sourceTrack: new("deezer", allstarr.Core.Capabilities.ProviderResourceKind.Track, "source-track"), sourceAccountRevision: 7);
+            sourceTrack: new("deezer", allstarr.Providers.Contracts.ProviderResourceKind.Track, "source-track"), sourceAccountRevision: 7);
         var secondKey = $"pending:kept:{secondId:N}:{recordingId:N}:1:" +
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Request().ReferenceKey)));
         Assert.Equal(firstFile.File.Id, (await PlaceReservationAsync(secondKey)).File.Id);

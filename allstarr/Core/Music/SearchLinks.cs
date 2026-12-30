@@ -1,5 +1,6 @@
+using allstarr.Core.Settings;
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
@@ -124,7 +125,7 @@ public sealed record SearchLinkTarget(SearchLinkKind Kind, string Text, string? 
 /// </summary>
 public sealed class SearchLinkResolver(IProtocolProviderGateway providers, OdesliService? links = null,
     IApplicationCache? cache = null, ILogger<SearchLinkResolver>? logger = null, IProviderRegistry? registry = null,
-    Routing.IProviderRouter? router = null, Settings.IEffectiveProviderPolicyResolver? policies = null,
+    IProviderRouter? router = null, IEffectiveProviderPolicyResolver? policies = null,
     IDbContextFactory<Storage.AllstarrDbContext>? factory = null)
 {
     /// <summary>

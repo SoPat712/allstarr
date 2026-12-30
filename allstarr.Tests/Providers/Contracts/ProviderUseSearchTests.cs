@@ -1,12 +1,11 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
-using allstarr.Core.Providers.ArtistGrid;
+using allstarr.Providers.ArtistGrid;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Core.Settings;
 using Moq;
 

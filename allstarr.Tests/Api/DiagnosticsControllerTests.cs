@@ -1,3 +1,4 @@
+using allstarr.Providers.Spotify;
 using allstarr.Core.Artwork;
 using System.Net;
 using System.Text;
@@ -133,7 +134,7 @@ public sealed class DiagnosticsControllerTests
         await using var database = await SqliteTestDatabase.CreateAsync();
         var checker = new allstarr.Core.Storage.Invariants.StorageInvariantChecker(
             new ProviderCheckServiceTests.Factory(database.Options),
-            new allstarr.Core.Capabilities.ProviderRegistry([]),
+            new allstarr.Providers.Contracts.ProviderRegistry([]),
             new allstarr.Core.Operations.SystemPlatformClock());
         var controller = CreateController(requestServices: new ServiceCollection().AddSingleton(checker).BuildServiceProvider());
         Assert.Equal(403, Assert.IsType<StatusCodeResult>(await controller.StorageInvariantReport()).StatusCode);

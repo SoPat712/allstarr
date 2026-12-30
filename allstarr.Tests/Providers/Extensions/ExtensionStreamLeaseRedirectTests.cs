@@ -1,7 +1,6 @@
 using System.Net;
-using allstarr.Core.Extensions;
-using allstarr.Core.Capabilities;
-using allstarr.Services.Common;
+using allstarr.Providers.Extensions;
+using allstarr.Providers.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;

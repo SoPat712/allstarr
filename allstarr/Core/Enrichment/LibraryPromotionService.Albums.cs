@@ -1013,11 +1013,11 @@ public sealed partial class LibraryPromotionService
         (song.BitDepth > profile.HiResCeiling.MaxBitDepth || song.SampleRate > profile.HiResCeiling.MaxSampleRate);
 
     /// <summary>Writes a copy within the profile's quality ceiling beside a lossless file that is above it.</summary>
-    internal static async Task<(string Path, allstarr.Core.Capabilities.ProviderMediaFormat Media)> ApplyCeilingAsync(string path, Song song,
+    internal static async Task<(string Path, allstarr.Providers.Contracts.ProviderMediaFormat Media)> ApplyCeilingAsync(string path, Song song,
         PromotionProfile profile, MediaConversionGate? gate, CancellationToken token)
     {
         var type = Path.GetExtension(path).TrimStart('.');
-        var source = new allstarr.Core.Capabilities.ProviderMediaFormat("audio/" + type, type, song.Codec!, sampleRate: song.SampleRate, bitDepth: song.BitDepth);
+        var source = new allstarr.Providers.Contracts.ProviderMediaFormat("audio/" + type, type, song.Codec!, sampleRate: song.SampleRate, bitDepth: song.BitDepth);
         var delivery = new ProviderAudioDeliveryRequest
         {
             MaxSampleRate = profile.HiResCeiling.MaxSampleRate,

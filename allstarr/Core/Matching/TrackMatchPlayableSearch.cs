@@ -1,12 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
-using allstarr.Services.Spotify;
+using allstarr.Providers.Spotify;
 
 namespace allstarr.Core.Matching;
 

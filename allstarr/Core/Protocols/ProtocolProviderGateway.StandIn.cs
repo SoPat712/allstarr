@@ -1,5 +1,5 @@
 using System.Runtime.ExceptionServices;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Settings;

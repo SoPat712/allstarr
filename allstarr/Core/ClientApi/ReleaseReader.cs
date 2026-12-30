@@ -1,10 +1,10 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Operations;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Storage;
 using allstarr.Services.Common;
 using allstarr.Services.Jellyfin;

@@ -1,7 +1,7 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
 using allstarr.Core.Music;
-using allstarr.Core.Providers.Qobuz;
+using allstarr.Providers.Qobuz;
 
 namespace allstarr.Tests;
 

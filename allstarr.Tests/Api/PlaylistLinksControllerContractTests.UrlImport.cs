@@ -1,14 +1,13 @@
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.ListenBrainz;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Core.Routing;
+using allstarr.Providers.ListenBrainz;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 using System.Net;
 using System.Text;

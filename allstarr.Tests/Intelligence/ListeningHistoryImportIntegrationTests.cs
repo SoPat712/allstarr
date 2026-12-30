@@ -1,5 +1,5 @@
+using allstarr.Core.ListeningHistory;
 using System.Text.Json;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;

@@ -1,4 +1,4 @@
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 
 namespace allstarr.Core.Notifications;
 

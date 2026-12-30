@@ -1,11 +1,10 @@
 using System.Net;
 using System.Text;
 using allstarr.Controllers;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;
-using allstarr.Services.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;

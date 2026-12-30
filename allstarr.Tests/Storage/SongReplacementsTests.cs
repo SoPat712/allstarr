@@ -1,5 +1,5 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Identity;
@@ -10,7 +10,6 @@ using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
-using allstarr.Core.Intelligence;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;

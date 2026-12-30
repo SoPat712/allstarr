@@ -1,3 +1,4 @@
+using allstarr.Providers.Contracts;
 using System.Globalization;
 using allstarr.Core.Protocols.Jellyfin;
 using allstarr.Core.Favorites;
@@ -102,7 +103,7 @@ public partial class JellyfinController
     private static FavoriteSortFields FavoriteSortFieldsFor(FavoriteViewItem item, Dictionary<string, object?> row) =>
         new(row.GetValueOrDefault("Id")?.ToString() ?? item.ItemId, item.Display.Title,
             item.Display.AlbumArtists.FirstOrDefault(), item.Display.Artists.FirstOrDefault(),
-            item.Display.Album ?? (item.Resource.ResourceKind == Core.Capabilities.ProviderResourceKind.Album ? item.Display.Title : null));
+            item.Display.Album ?? (item.Resource.ResourceKind == ProviderResourceKind.Album ? item.Display.Title : null));
 
     private async Task<bool> AddFavoriteHeartTimesAsync(System.Text.Json.Nodes.JsonObject root, string? userId)
     {

@@ -1,7 +1,7 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 /// <summary>The one download a script may write files for; it can't choose the folder or reach another download's.</summary>
 public sealed class ExtensionArtifactInvocationScope : IDisposable

@@ -1,5 +1,5 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

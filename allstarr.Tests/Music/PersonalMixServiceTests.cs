@@ -1,13 +1,12 @@
+using allstarr.Providers.Contracts;
 using System.Collections.Immutable;
 using allstarr.Core.Enrichment;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
-using allstarr.Core.Routing;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -96,7 +95,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
             .Returns(() => Task.FromResult(new PersonalListeningPreferences(new(filter), new(), false, "1")));
         policies.Setup(item => item.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(new EffectiveProviderPolicySnapshot(
-                ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
+                ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
                 ImmutableHashSet<string>.Empty, "Lossless", .07)
             { Preferences = new(filter) }));
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>()))
@@ -107,7 +106,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
             .ReturnsAsync([]);
         gateway.Setup(item => item.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>()))
             .Returns((ProtocolExecutionContext _, string _, string id) => Task.FromResult(songs.GetValueOrDefault(id) is { Title: not "Unavailable" } song ? song : null));
-        gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(), It.IsAny<CancellationToken>()))
+        gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(["deezer"]);
         tags = new(factory, clock, tagChanges);
         taste = new(factory, tags, clock);
@@ -124,8 +123,8 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     private NewReleasesService NewReleaseService()
     {
         var router = new Mock<IProviderRouter>();
-        router.Setup(x => x.PlanAsync<allstarr.Core.Capabilities.IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
-            .ReturnsAsync((ProviderRouteRequest request) => new ProviderRoutePlan<allstarr.Core.Capabilities.IProviderMetadataCapability>(request, [],
+        router.Setup(x => x.PlanAsync<allstarr.Providers.Contracts.IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => new ProviderRoutePlan<allstarr.Providers.Contracts.IProviderMetadataCapability>(request, [],
                 new(request.CorrelationId, request.Capability, null, null, [])));
         return new(factory, clock, router.Object, settings.Object);
     }
@@ -456,7 +455,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         gateway.Setup(item => item.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), It.IsAny<int>()))
             .ReturnsAsync(Enumerable.Range(0, 40).Select(i => new Artist { Name = "Artist " + i, ExternalId = "Artist " + i, ExternalProvider = "deezer" }).ToList());
         gateway.Setup(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), It.IsAny<int>()))
-            .Returns((ProtocolExecutionContext _, string _, string query, int _) => Task.FromResult(allstarr.Core.Capabilities.ProviderOutcome<IReadOnlyList<Song>>.Success(picks.Where(song => song.Artist == query).ToArray())));
+            .Returns((ProtocolExecutionContext _, string _, string query, int _) => Task.FromResult(allstarr.Providers.Contracts.ProviderOutcome<IReadOnlyList<Song>>.Success(picks.Where(song => song.Artist == query).ToArray())));
         gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), It.IsAny<int>()))
             .Returns((ProtocolExecutionContext _, string _, string id, int _) => Task.FromResult(picks.Skip(int.Parse(id)).Take(50).ToList()));
     }
@@ -510,7 +509,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     {
         await Seed(plays: 10);
         gateway.Setup(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "Artist 0", 100))
-            .ReturnsAsync(allstarr.Core.Capabilities.ProviderOutcome<IReadOnlyList<Song>>.Success([
+            .ReturnsAsync(allstarr.Providers.Contracts.ProviderOutcome<IReadOnlyList<Song>>.Success([
                 new Song { Id = "ext-deezer-song-new", ExternalProvider = "deezer", ExternalId = "new", AlbumId = "fresh",
                     Title = "New release", Artist = "Artist 0", ExplicitContentLyrics = 0, ReleaseDate = "2026-10-28" }]));
         var radarId = (await service.ListAsync(owner)).Single(item => item.Kind == "release-radar").Id;
@@ -536,7 +535,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
         gateway.Setup(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), 3))
-            .Returns((ProtocolExecutionContext _, string _, string query, int _) => Task.FromResult(allstarr.Core.Capabilities.ProviderOutcome<IReadOnlyList<Song>>.Success(
+            .Returns((ProtocolExecutionContext _, string _, string query, int _) => Task.FromResult(allstarr.Providers.Contracts.ProviderOutcome<IReadOnlyList<Song>>.Success(
                 songs.Values.Where(song => query == song.Title + " " + song.Artist).ToArray())));
         var id = (await service.ListAsync(owner)).Single(item => item.Kind == "on-repeat").Id;
         var repeat = (await service.GenerateAsync(owner, id)).Single(item => item.Kind == "on-repeat");

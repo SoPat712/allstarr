@@ -1,7 +1,6 @@
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 

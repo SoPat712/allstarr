@@ -1,12 +1,12 @@
+using allstarr.Providers.Lrclib;
 using allstarr.Core.Caching;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Settings;
 using allstarr.Models.Lyrics;
 using allstarr.Models.Settings;
-using allstarr.Services.Lyrics;
 using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Providers.Lyrics;

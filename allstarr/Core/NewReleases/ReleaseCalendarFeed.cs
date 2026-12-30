@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 /// <summary>A listener's releases as an iCalendar feed: one all-day event per release with a known day, from the last
 /// month of New releases and the upcoming list.</summary>

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 /// <summary>What a supporter's sign-in gives a connection. Connections signed in with the shared receipt are ordinary ones.</summary>
 /// <param name="Until">When the service ends it, if it said.</param>

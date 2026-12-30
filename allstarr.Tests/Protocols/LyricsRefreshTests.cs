@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
 using System.Text.Json;
 using System.Collections.Immutable;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
@@ -9,7 +9,6 @@ using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Core.ClientApi;
 using allstarr.Core.ClientEvents;
-using allstarr.Core.Intelligence;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
 using Microsoft.EntityFrameworkCore;

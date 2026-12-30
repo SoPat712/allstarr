@@ -1,14 +1,13 @@
+using allstarr.Core.ListeningHistory;
 using System.Collections.Immutable;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
-using allstarr.Core.Routing;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -578,9 +577,9 @@ public sealed partial class ListeningHistoryResolutionTests(Xunit.Abstractions.I
         await Handler().RecoverAsync(default);
         Assert.Equal(DurableJobCompletionKind.Succeeded, (await Run(collectTags: true)).Kind);
         var claim = Assert.IsType<DurableJobClaim>(await jobs.ClaimNextAsync("history-tags", [SharedTagQueue.JobType]));
-        var catalog = new Mock<allstarr.Services.MusicBrainz.IMusicBrainzCatalogClient>(MockBehavior.Strict);
+        var catalog = new Mock<allstarr.Providers.MusicBrainz.IMusicBrainzCatalogClient>(MockBehavior.Strict);
         catalog.Setup(item => item.LookupByMbidAsync(mbid, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new allstarr.Services.MusicBrainz.MusicBrainzRecording { Id = mbid, Genres = [new() { Name = "Pop", Count = 1 }] });
+            new allstarr.Providers.MusicBrainz.MusicBrainzRecording { Id = mbid, Genres = [new() { Name = "Pop", Count = 1 }] });
         var settings = new Mock<Microsoft.Extensions.Options.IOptionsMonitor<allstarr.Models.Settings.ScrobblingSettings>>();
         settings.SetupGet(item => item.CurrentValue).Returns(new allstarr.Models.Settings.ScrobblingSettings());
         await using (var db = factory.CreateDbContext())

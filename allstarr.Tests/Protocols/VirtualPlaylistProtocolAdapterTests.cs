@@ -82,7 +82,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         var context = Context(protocol) with
         {
             Policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
-                System.Collections.Immutable.ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind,
+                System.Collections.Immutable.ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind,
                     System.Collections.Immutable.ImmutableArray<string>>.Empty,
                 System.Collections.Immutable.ImmutableHashSet<string>.Empty, "Lossless", 0.07)
             { Preferences = new("CleanOnly") }
@@ -134,7 +134,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         var context = Context(protocol) with
         {
             Policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
-                System.Collections.Immutable.ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind,
+                System.Collections.Immutable.ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind,
                     System.Collections.Immutable.ImmutableArray<string>>.Empty,
                 System.Collections.Immutable.ImmutableHashSet<string>.Empty, "Lossless", 0.07)
             { Preferences = new("CleanOnly", false, false) }
@@ -539,7 +539,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             ]
         };
         var policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
-            System.Collections.Immutable.ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind,
+            System.Collections.Immutable.ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind,
                 System.Collections.Immutable.ImmutableArray<string>>.Empty,
             System.Collections.Immutable.ImmutableHashSet<string>.Empty, "lossless", 0.07)
         { Preferences = new("All", showLabel, true) };
@@ -837,7 +837,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         foreach (var filter in new[] { "CleanOnly", "All", "ExplicitOnly" })
         {
             var policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
-                System.Collections.Immutable.ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind,
+                System.Collections.Immutable.ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind,
                     System.Collections.Immutable.ImmutableArray<string>>.Empty,
                 System.Collections.Immutable.ImmutableHashSet<string>.Empty, "lossless", 0.07)
             { Preferences = new(filter, false, false) };

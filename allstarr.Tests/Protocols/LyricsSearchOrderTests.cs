@@ -2,7 +2,6 @@ using allstarr.Core.ClientApi;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Core.Intelligence;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using Microsoft.Extensions.Logging.Abstractions;

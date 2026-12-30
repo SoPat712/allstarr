@@ -1,8 +1,7 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists.Sources;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
 using System.Net;
 
 namespace allstarr.Tests;

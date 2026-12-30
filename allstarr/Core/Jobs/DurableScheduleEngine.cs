@@ -1,11 +1,11 @@
 using System.Data;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists.Smart;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Storage;
 using allstarr.Core.Playlists;
 using Cronos;

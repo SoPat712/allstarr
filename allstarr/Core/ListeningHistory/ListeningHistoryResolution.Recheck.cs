@@ -4,7 +4,7 @@ using allstarr.Core.Storage;
 using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 public sealed record HistoryRecheckSong(Guid RecordingId, string Title, string? Artist, string? Album, string MatchedTitle,
     string? MatchedArtist, string? MatchedAlbum, string Verdict, int Plays);

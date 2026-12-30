@@ -1,5 +1,5 @@
 using System.Globalization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playback;
 
 namespace allstarr.Core.ClientApiV2;

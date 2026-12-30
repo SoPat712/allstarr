@@ -1,12 +1,15 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Apple;
 using allstarr.Core.Playback;
 using allstarr.Core.Providers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +17,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using allstarr.Models.Settings;
 using Moq;
 
 namespace allstarr.Tests;

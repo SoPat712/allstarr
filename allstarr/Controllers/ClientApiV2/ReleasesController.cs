@@ -2,7 +2,7 @@ using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using allstarr.Core.ClientApi;
 using allstarr.Core.ClientApiV2;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers.ClientApiV2;

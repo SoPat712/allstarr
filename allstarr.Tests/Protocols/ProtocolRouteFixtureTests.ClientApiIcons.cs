@@ -1,5 +1,5 @@
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;

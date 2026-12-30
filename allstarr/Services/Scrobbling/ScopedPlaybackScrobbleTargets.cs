@@ -1,3 +1,5 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using allstarr.Providers.ListenBrainz;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,15 +8,14 @@ using System.Globalization;
 using System.Net;
 using System.Xml;
 using System.Xml.Linq;
-using allstarr.Core.Intelligence;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 
 namespace allstarr.Services.Scrobbling;
 
 public sealed partial class LastFmScopedPlaybackScrobbleTarget(HttpClient http, IScopedRecommendationAccountAccessor accounts,
-    ILogger<LastFmScopedPlaybackScrobbleTarget>? logger = null, allstarr.Core.Providers.LastFm.LastFmReadAccess? readAccess = null)
+    ILogger<LastFmScopedPlaybackScrobbleTarget>? logger = null, allstarr.Providers.LastFm.LastFmReadAccess? readAccess = null)
     : IVerifiablePlaybackScrobbleTarget
 {
     public string ProviderId => "lastfm";

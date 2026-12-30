@@ -3,10 +3,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
-using allstarr.Services.Common;
+using allstarr.Providers.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace allstarr.Tests;

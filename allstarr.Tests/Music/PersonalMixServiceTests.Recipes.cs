@@ -1,16 +1,15 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
-using allstarr.Services.MusicBrainz;
-using allstarr.Core.Routing;
-using allstarr.Core.Releases;
+using allstarr.Providers.MusicBrainz;
+using allstarr.Core.NewReleases;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -223,7 +222,7 @@ public sealed partial class PersonalMixServiceTests
             """{"data":[{"id":1,"title":"Chart song","artist":{"name":"Chart artist"}}]}""");
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(chart, false));
-        similarSongs = new SimilarSongSources(deezer: new allstarr.Core.Providers.Deezer.DeezerPublicCatalog(clients.Object, new TestMemoryApplicationCache()));
+        similarSongs = new SimilarSongSources(deezer: new allstarr.Providers.Deezer.DeezerPublicCatalog(clients.Object, new TestMemoryApplicationCache()));
         RelatedArtistsOf("Chart artist");
         service = NewService();
         var id = (await service.ListAsync(owner)).Single(x => x.Kind == "discover-weekly").Id;
@@ -268,7 +267,7 @@ public sealed partial class PersonalMixServiceTests
                     TrackReference = "ext-deezer-song-fresh" + index,
                     Title = "Fresh " + index,
                     Artist = "Fresh artist " + index % 4,
-                    State = index == 6 ? allstarr.Core.Intelligence.ListeningEventState.Abandoned : allstarr.Core.Intelligence.ListeningEventState.Skipped,
+                    State = index == 6 ? allstarr.Core.Storage.ListeningEventState.Abandoned : allstarr.Core.Storage.ListeningEventState.Skipped,
                     UpdatedAt = clock.UtcNow,
                     PositionTicks = TimeSpan.FromSeconds(10).Ticks,
                     DurationMilliseconds = 180000
@@ -351,13 +350,13 @@ public sealed partial class PersonalMixServiceTests
             IsLocal = true,
             Duration = 180
         }, new Dictionary<string, double>(), 0, 0, null, false, "library", 0)).ToArray();
-        var events = Enumerable.Range(0, 60).Select(i => new allstarr.Core.Intelligence.ListeningEventRecord
+        var events = Enumerable.Range(0, 60).Select(i => new allstarr.Core.Storage.ListeningEventRecord
         {
             Id = Guid.NewGuid(),
             Artist = "Fresh artist " + i,
             Title = "Played " + i,
             TrackReference = "played" + i,
-            State = allstarr.Core.Intelligence.ListeningEventState.Completed,
+            State = allstarr.Core.Storage.ListeningEventState.Completed,
             ListenedAt = clock.UtcNow
         }).ToArray();
         gateway.Setup(x => x.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), 100))
@@ -466,7 +465,7 @@ public sealed partial class PersonalMixServiceTests
                 Artist = songs["0"].Artist,
                 CanonicalRecordingId = songs["0"].CanonicalRecordingId,
                 SourceKind = "protocol",
-                State = allstarr.Core.Intelligence.ListeningEventState.Completed,
+                State = allstarr.Core.Storage.ListeningEventState.Completed,
                 ListenedAt = clock.UtcNow.AddHours(-1),
                 UpdatedAt = clock.UtcNow.AddHours(-1)
             });

@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 internal static partial class ProviderContractValidation
 {

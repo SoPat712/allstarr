@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
-using allstarr.Core.Providers.AppleMusicKit;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Apple;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 
 namespace allstarr.Tests;

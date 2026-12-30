@@ -1,4 +1,4 @@
-using allstarr.Core.Intelligence;
+using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 
 namespace allstarr.Core.Music;

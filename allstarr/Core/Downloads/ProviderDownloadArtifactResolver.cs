@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Collections.Concurrent;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 
 namespace allstarr.Core.Downloads;

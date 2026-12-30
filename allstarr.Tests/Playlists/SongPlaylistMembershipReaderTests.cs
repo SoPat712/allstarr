@@ -2,7 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

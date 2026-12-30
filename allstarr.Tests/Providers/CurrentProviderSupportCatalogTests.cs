@@ -84,7 +84,7 @@ public sealed class CurrentProviderSupportCatalogTests
     [Fact]
     public void Matrix_LeavesOutTheFrozenBuiltInTidalSourceButKeepsItsEntryForWhenItReturns()
     {
-        Assert.False(allstarr.Core.Providers.Tidal.TidalProviderRegistration.Offered);
+        Assert.False(allstarr.Providers.Tidal.TidalProviderRegistration.Offered);
         Assert.DoesNotContain(CurrentProviderSupportCatalog.All, item => item.Id == "tidal");
         Assert.Equal(CurrentProviderSupportCatalog.Everything().Count - 1, CurrentProviderSupportCatalog.All.Count);
         AssertState("tidal", "metadata", CurrentProviderSupportCatalog.Supported, CurrentProviderSupportCatalog.Everything());

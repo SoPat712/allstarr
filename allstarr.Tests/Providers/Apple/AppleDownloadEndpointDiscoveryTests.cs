@@ -1,8 +1,7 @@
 using allstarr.Core.Providers;
 using System.Net;
 using System.Text;
-using allstarr.Models.Settings;
-using allstarr.Services.AppleMusic;
+using allstarr.Providers.Apple;
 using Microsoft.Extensions.Options;
 
 namespace allstarr.Tests;

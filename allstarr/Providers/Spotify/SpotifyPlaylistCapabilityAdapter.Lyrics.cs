@@ -2,9 +2,9 @@ using allstarr.Core.Caching;
 using allstarr.Core.Providers.Lyrics;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 public sealed partial class SpotifyPlaylistCapabilityAdapter
 {

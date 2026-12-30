@@ -1,8 +1,8 @@
+using allstarr.Core.ListeningHistory;
 using System.IO.Compression;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Enrichment;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;

@@ -80,7 +80,7 @@ public sealed partial class ManagedTrackCacheService
         { throw new LocalCapacityException("audio-cache-root"); }
     }
 
-    internal Task TransferCompletionAsync(allstarr.Core.Capabilities.ProviderExternalResourceId track,
+    internal Task TransferCompletionAsync(allstarr.Providers.Contracts.ProviderExternalResourceId track,
         DownloadedSongMappingScope scope, long? revision, bool originalDownload = false) =>
         active.TryGetValue(Key(scope, revision, track.ProviderId, track.Value, originalDownload), out var transfer)
             ? transfer.Work : Task.CompletedTask;

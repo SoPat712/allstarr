@@ -1,5 +1,5 @@
-using allstarr.Core.Providers.Deezer;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Contracts;
 using Moq;
 using Moq.Protected;
 using System.Net;

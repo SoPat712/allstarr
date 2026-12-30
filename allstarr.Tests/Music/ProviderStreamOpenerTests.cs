@@ -2,7 +2,7 @@ using System.Net;
 using System.Buffers.Binary;
 using System.Net.Http.Headers;
 using allstarr.Models.Domain;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Http;

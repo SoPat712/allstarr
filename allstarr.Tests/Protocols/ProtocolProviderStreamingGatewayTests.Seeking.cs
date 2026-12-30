@@ -1,5 +1,5 @@
 using allstarr.Core.Playback;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 
@@ -22,7 +22,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var secondContext = new ProtocolExecutionContext(firstContext.Protocol, firstContext.BackendInstanceId, "other-listener",
             new allstarr.Core.Identity.AllstarrPrincipal(secondUser, "jellyfin", firstContext.BackendInstanceId, "other-listener", "Listener", false),
             "other-request", firstContext.Deadline, default);
-        allstarr.Core.Capabilities.ProviderAccountContext Account(allstarr.Core.Routing.ProviderRouteRequest request)
+        allstarr.Providers.Contracts.ProviderAccountContext Account(allstarr.Providers.Contracts.ProviderRouteRequest request)
         {
             var second = request.Actor.EffectiveUserId == secondUser;
             return new(second && separation == "personal" ? personal : shared, "deezer",

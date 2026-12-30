@@ -1,5 +1,5 @@
+using allstarr.Providers.Contracts;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Favorites;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;

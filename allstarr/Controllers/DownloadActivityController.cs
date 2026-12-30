@@ -1,5 +1,4 @@
 using allstarr.Core.Artwork;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;

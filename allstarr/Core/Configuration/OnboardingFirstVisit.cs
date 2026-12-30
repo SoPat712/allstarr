@@ -1,5 +1,5 @@
+using allstarr.Providers.Contracts;
 using System.Data;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -114,7 +114,7 @@ public sealed partial class OnboardingStateService
             done.Add(FirstVisitGuide.Artists);
         if (await db.PlaylistLinks.AnyAsync(item => item.OwnerUserId == userId, cancellationToken)) done.Add(FirstVisitGuide.Playlist);
         if (ownAccounts && (await db.ProviderAccounts.AsNoTracking().Where(item => item.OwnerUserId == userId).ToListAsync(cancellationToken))
-                .Any(item => !Capabilities.ProviderAccountSettings.IsRemoved(item)))
+                .Any(item => !ProviderAccountSettings.IsRemoved(item)))
             done.Add(FirstVisitGuide.Account);
 
         var steps = FirstVisitGuide.Steps.Where(step => ownAccounts || step.Id != FirstVisitGuide.Account).Select(step => step with

@@ -4,7 +4,7 @@ using allstarr.Controllers;
 using allstarr.Core.Downloads;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Collections.Immutable;
 using allstarr.Models.Domain;
 using allstarr.Services.Lyrics;
@@ -43,7 +43,7 @@ public class DownloadsControllerLyricsArchiveTests
                 "clean-export", DateTimeOffset.UtcNow.AddMinutes(1), default)
             {
                 Policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
-                    System.Collections.Immutable.ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind, System.Collections.Immutable.ImmutableArray<string>>.Empty,
+                    System.Collections.Immutable.ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind, System.Collections.Immutable.ImmutableArray<string>>.Empty,
                     System.Collections.Immutable.ImmutableHashSet<string>.Empty, "Lossless", .07)
                 { Preferences = new(household ? "All" : "CleanOnly") }
             };

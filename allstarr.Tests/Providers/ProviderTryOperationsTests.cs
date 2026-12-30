@@ -1,6 +1,6 @@
 using allstarr.Core.Providers;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Moq;
 
 namespace allstarr.Tests;

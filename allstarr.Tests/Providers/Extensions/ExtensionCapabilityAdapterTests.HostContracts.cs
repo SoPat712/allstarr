@@ -2,8 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
-using allstarr.Services.Common;
+using allstarr.Providers.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;

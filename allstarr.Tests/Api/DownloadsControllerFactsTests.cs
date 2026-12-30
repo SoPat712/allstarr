@@ -1,9 +1,8 @@
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Favorites;
-using allstarr.Core.Intelligence;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
 using allstarr.Core.Playback;

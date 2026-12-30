@@ -1,8 +1,8 @@
+using allstarr.Core.ListeningHistory;
 using System.Linq.Expressions;
 using System.Text.Json;
 using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
-using allstarr.Core.Intelligence;
 using allstarr.Core.ManagedFiles;
 using Microsoft.EntityFrameworkCore;
 

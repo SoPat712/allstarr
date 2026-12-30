@@ -1,6 +1,6 @@
 using allstarr.Core.Caching;
 using allstarr.Core.ClientApi;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;

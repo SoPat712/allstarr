@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 internal sealed class ArtistGridAudioContent : HttpContent
 {

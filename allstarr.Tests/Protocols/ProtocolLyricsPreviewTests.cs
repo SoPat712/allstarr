@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;

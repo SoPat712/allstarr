@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 /// <summary>
 /// Signs a supporter in by email with the two requests the service's own page makes, without leaving the dashboard. The email

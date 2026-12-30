@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
-using allstarr.Core.Extensions;
-using allstarr.Services.Common;
+using allstarr.Providers.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Moq;

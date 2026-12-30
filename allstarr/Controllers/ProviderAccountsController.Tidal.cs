@@ -1,4 +1,4 @@
-using allstarr.Core.Providers.Tidal;
+using allstarr.Providers.Tidal;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;

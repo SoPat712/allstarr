@@ -1,11 +1,10 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;
@@ -622,7 +621,7 @@ public sealed partial class ExtensionCapabilityAdapterTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("metadata unavailable") });
     }
 
-    private sealed class CompatibilitySettingsAccessor : allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor
+    private sealed class CompatibilitySettingsAccessor : allstarr.Providers.Spotify.IProviderAccountSecretAccessor
     {
         public string Region { get; set; } = "first";
 

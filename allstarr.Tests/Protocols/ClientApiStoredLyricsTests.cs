@@ -4,7 +4,7 @@ using System.Text.Json;
 using allstarr.Core.Matching;
 using allstarr.Models.Lyrics;
 using allstarr.Core.Music;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;

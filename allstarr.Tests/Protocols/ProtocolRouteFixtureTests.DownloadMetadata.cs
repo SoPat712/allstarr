@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Jellyfin;
@@ -122,10 +122,10 @@ public sealed partial class ProtocolRouteFixtureTests
         var upstream = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([73, 68, 51, 4]) };
         upstream.Content.Headers.ContentType = new("audio/mpeg");
         gateway.Setup(item => item.OpenStreamAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42",
-                allstarr.Core.Capabilities.ProviderAudioQuality.Any, null, method == "HEAD"))
-            .ReturnsAsync(new ProtocolProviderStream(upstream, new allstarr.Core.Capabilities.ProviderStreamLease(
+                allstarr.Providers.Contracts.ProviderAudioQuality.Any, null, method == "HEAD"))
+            .ReturnsAsync(new ProtocolProviderStream(upstream, new allstarr.Providers.Contracts.ProviderStreamLease(
                 "web", new Uri("https://media.example.test/original"), DateTimeOffset.UtcNow.AddMinutes(1),
-                true, true, new("audio/mpeg", "mp3", "mp3"), allstarr.Core.Capabilities.ProviderStreamRetryBehavior.DoNotRetry), "deezer", "42"));
+                true, true, new("audio/mpeg", "mp3", "mp3"), allstarr.Providers.Contracts.ProviderStreamRetryBehavior.DoNotRetry), "deezer", "42"));
         using var factory = DownloadFactory("Jellyfin", gateway.Object);
         using var client = factory.CreateClient();
         // Web appends a dot even when the nullable source container is unknown.

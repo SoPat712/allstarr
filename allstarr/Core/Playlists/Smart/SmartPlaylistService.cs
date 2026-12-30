@@ -61,7 +61,7 @@ public sealed partial class SmartPlaylistService(IDbContextFactory<AllstarrDbCon
     SmartSongReader songs, IEffectiveProviderPolicyResolver policies,
     [FromKeyedServices(ListeningLibraries.Key)] IBackendLibraryAccessResolver libraryAccess, TasteService taste,
     PersonalMixService? mixes = null, DurableJobQueue? jobs = null, IClientEventPublisher? events = null,
-    allstarr.Core.Releases.NewReleasesService? follows = null, IProtocolProviderGateway? providers = null,
+    allstarr.Core.NewReleases.NewReleasesService? follows = null, IProtocolProviderGateway? providers = null,
     ILogger<SmartPlaylistService>? logger = null)
 {
     public const string RulesKind = "rules", JobType = "smart-playlists.refresh";

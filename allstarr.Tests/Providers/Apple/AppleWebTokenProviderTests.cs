@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 
 namespace allstarr.Tests;
 

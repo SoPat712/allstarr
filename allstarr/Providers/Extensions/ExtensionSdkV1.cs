@@ -2,10 +2,10 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public enum ExtensionPermissionKind
 {

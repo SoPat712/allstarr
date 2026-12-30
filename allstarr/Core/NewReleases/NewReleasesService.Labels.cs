@@ -1,7 +1,7 @@
 using allstarr.Core.Storage;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 /// <summary>A record label the listener follows; its new releases come from MusicBrainz into the same inbox.</summary>
 public sealed record FollowedReleaseLabel(string MusicBrainzLabelId, string Name, string? Country = null, string? Disambiguation = null);

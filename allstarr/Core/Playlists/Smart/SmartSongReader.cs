@@ -1,5 +1,6 @@
+using allstarr.Providers.Contracts;
+using allstarr.Core.ListeningHistory;
 using allstarr.Core.Favorites;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
@@ -87,7 +88,7 @@ public sealed class SmartSongReader(IDbContextFactory<AllstarrDbContext> factory
                                   select new { state.ItemId, accepted.CreatedAt }).ToArrayAsync(token))
             .GroupBy(item => ItemKey(item.ItemId)).ToDictionary(group => group.Key, group => group.Max(item => item.CreatedAt), StringComparer.Ordinal);
         var serviceHearts = (await new FavoriteViewReader(factory).ReadAsync(context, token))
-            .Where(item => item.Display.Kind == "song" && item.Resource.ResourceKind == Capabilities.ProviderResourceKind.Track).ToArray();
+            .Where(item => item.Display.Kind == "song" && item.Resource.ResourceKind == ProviderResourceKind.Track).ToArray();
 
         var rows = new List<SmartSong>();
         var libraryRecordings = new HashSet<Guid>();

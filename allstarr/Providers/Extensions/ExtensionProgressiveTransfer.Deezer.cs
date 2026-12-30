@@ -3,10 +3,10 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Acornima;
 using Acornima.Ast;
-using allstarr.Services.Deezer;
+using allstarr.Providers.Deezer;
 using Org.BouncyCastle.Crypto.Modes;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 internal sealed class ExtensionDeezerSpeculation(ILogger logger)
 {

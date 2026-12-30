@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 using System.Text;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Net;
 
 namespace allstarr.Tests;

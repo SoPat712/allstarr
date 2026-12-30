@@ -2,7 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace allstarr.Core.Providers.Qobuz;
+namespace allstarr.Providers.Qobuz;
 
 public sealed record QobuzSigningCredentials(string AppId, IReadOnlyList<string> Secrets);
 

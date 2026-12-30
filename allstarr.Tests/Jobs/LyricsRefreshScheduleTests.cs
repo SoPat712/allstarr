@@ -6,7 +6,7 @@ using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Core.Protocols;
 using allstarr.Core.Health;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;

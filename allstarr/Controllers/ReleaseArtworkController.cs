@@ -2,7 +2,7 @@ using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using allstarr.Core.Protocols;
 using allstarr.Filters;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;
 

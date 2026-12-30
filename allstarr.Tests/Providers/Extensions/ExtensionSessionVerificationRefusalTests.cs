@@ -1,4 +1,4 @@
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Jobs;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

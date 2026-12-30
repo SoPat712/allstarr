@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 
 namespace allstarr.Tests;
 

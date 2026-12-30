@@ -1,6 +1,7 @@
+using allstarr.Providers.Apple;
 using System.Data;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -135,5 +136,5 @@ public sealed partial class TrackIdentityService
     }
 
     private static bool SameProvider(string left, string right) =>
-        Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(left) == Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(right);
+        AppleMusicClient.NormalizeProviderId(left) == AppleMusicClient.NormalizeProviderId(right);
 }

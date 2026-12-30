@@ -4,7 +4,7 @@ using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Jellyfin;
 
 namespace allstarr.Controllers;

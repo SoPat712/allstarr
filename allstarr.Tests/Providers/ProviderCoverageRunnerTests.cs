@@ -1,7 +1,6 @@
 using allstarr.Core.Providers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;

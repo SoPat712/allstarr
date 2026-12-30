@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 internal sealed record ExtensionDecryptedMedia(string Container, string Codec);
 

@@ -3,8 +3,8 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.MusicBrainz;
 
 namespace allstarr.Core.Matching;
 

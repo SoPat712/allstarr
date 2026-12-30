@@ -1,4 +1,4 @@
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 /// <summary>
 /// Whether somebody waits for the requests made in the calling flow, so a source that spaces its requests lets those go

@@ -1,11 +1,11 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Music;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Smart;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -137,7 +137,7 @@ public sealed partial class SmartPlaylistServiceTests
     [Fact]
     public async Task SimilarArtistsRotateThroughEveryoneTheListenerFollows()
     {
-        var releases = new NewReleasesService(factory, clock, Mock.Of<allstarr.Core.Routing.IProviderRouter>(), Mock.Of<IDurableRuntimeSettings>());
+        var releases = new NewReleasesService(factory, clock, Mock.Of<allstarr.Providers.Contracts.IProviderRouter>(), Mock.Of<IDurableRuntimeSettings>());
         for (var index = 0; index < 8; index++) await releases.FollowAsync(owner, new("deezer", "followed-" + index, "Followed " + index));
         service = WithProviders(SimilarArtists(out var asked).Object, releases);
         var recipe = Recipe(null, ("similar", 100)) with { Recipe = new(10, [new("similar", 100)], Broaden: false) };

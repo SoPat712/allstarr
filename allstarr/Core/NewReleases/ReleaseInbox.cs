@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 public sealed record FollowedReleaseArtist(string ProviderId, string ArtistId, string DisplayName,
     string? MusicBrainzArtistId = null, string? LibraryArtistId = null, string? LibraryImageTag = null,

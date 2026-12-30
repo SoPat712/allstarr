@@ -383,9 +383,9 @@ public sealed partial class LibraryPromotionTests
             await db.SaveChangesAsync();
         }
         var identities = new Mock<ITrackIdentityService>();
-        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(), recordingId.ToString("D"), It.IsAny<CancellationToken>()))
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(), recordingId.ToString("D"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CanonicalRecordingIdentity(recordingId, owner, null, null, 1));
-        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(), It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>()))
+        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(), It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new LibraryRecordingLinkResult(1, 0, 0));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(LibraryRecordingLinkQueue.JobType, "promotion-link-test",
             new(owner) { RecordingIds = [recordingId], BackendLibraryId = "music", RemoveKeptCopy = true }, owner));
@@ -395,7 +395,7 @@ public sealed partial class LibraryPromotionTests
         await queue.CompleteAsync(claim!, completion);
         await using var verify = factory.CreateDbContext();
         Assert.Equal(DurableJobState.RetryScheduled, (await verify.Jobs.SingleAsync(item => item.Id == claim!.JobId)).State);
-        identities.Verify(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(), It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>()), Times.Once);
+        identities.Verify(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(), It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

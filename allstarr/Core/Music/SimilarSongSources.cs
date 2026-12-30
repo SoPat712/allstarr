@@ -1,7 +1,7 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Deezer;
 using allstarr.Models.Settings;
 using allstarr.Services.Common;
 using Microsoft.Extensions.Options;

@@ -1,4 +1,3 @@
-using allstarr.Core.Intelligence;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;

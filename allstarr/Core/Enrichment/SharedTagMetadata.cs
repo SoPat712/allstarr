@@ -1,7 +1,7 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Local;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 
 namespace allstarr.Core.Enrichment;
 

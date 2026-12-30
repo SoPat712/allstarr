@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;

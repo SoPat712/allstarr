@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 
 namespace allstarr.Core.ClientApiV2;
 
@@ -67,7 +67,7 @@ public sealed class V2LabelEndpoints(NewReleasesService releases)
 
     public Task<V2Result> UnfollowAsync(ProtocolExecutionContext execution, string id) => ExecuteAsync(async () =>
     {
-        var normalized = allstarr.Services.MusicBrainz.MusicBrainzService.NormalizeMbid(id);
+        var normalized = allstarr.Providers.MusicBrainz.MusicBrainzService.NormalizeMbid(id);
         if (normalized == null) return new(400, null);
         var removed = await releases.FollowLabelAsync(Owner(execution), new(normalized, ""), false, execution.CancellationToken);
         return new(200, new V2LabelFollow(false, removed == null ? new(normalized, null, null, null) : Label(removed)));

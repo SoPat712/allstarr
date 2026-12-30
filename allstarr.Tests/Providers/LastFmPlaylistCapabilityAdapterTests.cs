@@ -2,12 +2,12 @@ using allstarr.Core.Caching;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists.Sources;
-using allstarr.Core.Providers.LastFm;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.LastFm;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 
 namespace allstarr.Tests;

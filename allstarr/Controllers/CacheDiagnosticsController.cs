@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
 using allstarr.Filters;
 using allstarr.Services.Admin;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;

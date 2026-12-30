@@ -1,8 +1,9 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
-using allstarr.Core.Providers.LastFm;
+using allstarr.Providers.LastFm;
 using allstarr.Models.Settings;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging.Abstractions;

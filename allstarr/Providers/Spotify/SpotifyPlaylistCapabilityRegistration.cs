@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 public static class SpotifyPlaylistCapabilityRegistration
 {
@@ -15,7 +15,7 @@ public static class SpotifyPlaylistCapabilityRegistration
             provider.GetRequiredService<IProviderAccountSecretAccessor>(),
             provider.GetRequiredService<IApplicationCache>(),
             provider.GetRequiredService<ILogger<SpotifyPathfinderPlaylistClient>>(),
-            provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.SpotifyApiSettings>>()));
+            provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Providers.Spotify.SpotifyApiSettings>>()));
         services.AddSingleton<SpotifyLyricsCapabilityAdapter>(provider =>
             new SpotifyLyricsCapabilityAdapter(provider.GetRequiredService<SpotifyPlaylistCapabilityAdapter>()));
         services.AddSingleton<IProviderLyricsCapability>(provider =>

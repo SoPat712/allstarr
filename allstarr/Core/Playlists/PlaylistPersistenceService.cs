@@ -1,5 +1,6 @@
+using allstarr.Providers.Spotify;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
@@ -173,7 +174,7 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
         else
         {
             PersistenceGuard.RequirePublicPlaylistSource(_registry, providerId);
-            if (providerId == "spotify" && input.SourcePlaylistId == Core.Providers.Spotify.SpotifyPlaylistReference.LikedSongsId)
+            if (providerId == "spotify" && input.SourcePlaylistId == SpotifyPlaylistReference.LikedSongsId)
                 throw new UnauthorizedAccessException("Liked Songs requires a selected Spotify account.");
         }
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);

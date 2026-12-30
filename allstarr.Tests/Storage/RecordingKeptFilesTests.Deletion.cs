@@ -1,6 +1,5 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Favorites;
-using allstarr.Core.Routing;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Operations;
@@ -293,7 +292,7 @@ public sealed partial class RecordingKeptFilesTests
         await kept.RequestDeletionAsync(execution, DeleteConfirmation(preview));
         var deletion = Assert.IsType<DurableJobClaim>(await jobs.ClaimNextAsync("restore-delete", [RecordingKeptFiles.KeptCleanupJobType]));
         Assert.Equal(DurableJobCompletionKind.Succeeded, (await kept.CleanupAsync(deletion)).Kind);
-        await kept.RequestKeepAsync(execution, new("deezer", allstarr.Core.Capabilities.ProviderResourceKind.Track, "source-track"),
+        await kept.RequestKeepAsync(execution, new("deezer", allstarr.Providers.Contracts.ProviderResourceKind.Track, "source-track"),
             new("Restored title", ["Artist"]), Guid.NewGuid());
         var restore = Assert.IsType<DurableJobClaim>(await jobs.ClaimNextAsync("restore-keep", [RecordingKeptFiles.ExplicitKeepJobType]));
         var workspace = await artifacts.CreateWorkspaceAsync(new(owner, restore.JobId, "deezer", account, "restore-source"));
@@ -301,7 +300,7 @@ public sealed partial class RecordingKeptFilesTests
         var written = await artifacts.WriteAsync(new(workspace.Reference, restore.JobId, "deezer", "restore.flac", input, 1000));
         var source = await artifacts.ResolveAsync(workspace.Reference,
             new(written.ArtifactId, written.Sha256, written.SizeBytes, new("audio/flac", "flac", "flac"), true),
-            sourceTrack: new("deezer", allstarr.Core.Capabilities.ProviderResourceKind.Track, "source-track"), sourceAccountRevision: 7);
+            sourceTrack: new("deezer", allstarr.Providers.Contracts.ProviderResourceKind.Track, "source-track"), sourceAccountRevision: 7);
 
         var restored = await kept.PublishRequestedKeepAsync(restore, source);
 

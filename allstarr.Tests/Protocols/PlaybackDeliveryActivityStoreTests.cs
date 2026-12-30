@@ -1,7 +1,7 @@
 using allstarr.Core.Playback;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 

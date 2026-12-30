@@ -1,5 +1,4 @@
 using allstarr.Core.ClientEvents;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

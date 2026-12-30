@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Storage;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Common;
 
 namespace allstarr.Core.Matching;

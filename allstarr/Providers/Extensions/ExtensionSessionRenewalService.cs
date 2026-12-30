@@ -1,9 +1,9 @@
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public sealed class ExtensionSessionRenewalService(
     ExtensionRuntimeCoordinator runtime,
     ILogger<ExtensionSessionRenewalService> logger,
-    allstarr.Core.Providers.Monochrome.MonochromePlaybackSession? monochrome = null) : BackgroundService
+    allstarr.Providers.Monochrome.MonochromePlaybackSession? monochrome = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

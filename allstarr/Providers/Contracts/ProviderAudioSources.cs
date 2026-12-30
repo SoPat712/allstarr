@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 public static class ProviderAudioSources
 {

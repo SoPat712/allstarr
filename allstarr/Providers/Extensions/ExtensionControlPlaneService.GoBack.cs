@@ -3,7 +3,7 @@ using System.Data.Common;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 // Going back to the version an update replaced. Its files are kept until the next update; going back stages a copy of
 // them, which then takes the same review and activation as an update.

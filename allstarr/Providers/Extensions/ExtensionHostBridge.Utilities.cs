@@ -3,9 +3,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Extensions;
 
-namespace allstarr.Services.Common;
+namespace allstarr.Providers.Extensions;
 
 public partial class ExtensionHostBridge
 {

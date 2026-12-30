@@ -3,7 +3,7 @@ using allstarr.Core.Providers.Lyrics;
 using System.Diagnostics;
 using allstarr.Core.Health;
 
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 public static class ObservedProviderCapabilities
 {

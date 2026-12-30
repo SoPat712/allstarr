@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 
 namespace allstarr.Tests;
 

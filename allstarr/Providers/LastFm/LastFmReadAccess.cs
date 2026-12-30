@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace allstarr.Core.Providers.LastFm;
+namespace allstarr.Providers.LastFm;
 
 /// <summary>
 /// Since 1 December 2026 Last.fm refuses reads (error 33) for API keys whose owner has no Last.fm Pro. The refusal is kept for

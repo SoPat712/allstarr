@@ -1,3 +1,4 @@
+using allstarr.Providers.Contracts;
 using System.Collections.Immutable;
 using System.Data.Common;
 using System.Diagnostics;
@@ -8,13 +9,11 @@ using System.Text.Json.Nodes;
 using allstarr.Controllers;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
-using allstarr.Core.Routing;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -59,7 +58,7 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
                 ProviderId = "deezer",
                 ExternalId = index.ToString(),
                 ExternalIdHash = Hash(index.ToString()),
-                ResourceKind = allstarr.Core.Capabilities.ProviderResourceKind.Track,
+                ResourceKind = allstarr.Providers.Contracts.ProviderResourceKind.Track,
                 Scope = ProviderIdentityScope.Catalog,
                 Verification = ProviderIdentityVerification.Verified,
                 VerificationMethod = "fixture",
@@ -161,12 +160,12 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
         await db.SaveChangesAsync();
         access.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(new BackendLibraryAccess(true, ["music"]));
         policies.Setup(item => item.ResolveForUserAsync(owner, It.IsAny<CancellationToken>())).ReturnsAsync(new EffectiveProviderPolicySnapshot(
-            ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
+            ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
             ImmutableHashSet<string>.Empty, "Lossless", .07)
         { Preferences = new("All") });
         settings.Setup(item => item.GetAsync(PersonalMixService.PublishKey, It.IsAny<CancellationToken>())).ReturnsAsync(new EffectiveRuntimeSetting(
             PersonalMixService.PublishKey, RuntimeSettingValueType.Boolean, true, "true", RuntimeSettingOrigin.Durable, 1, null, null, null));
-        gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(["deezer"]);
+        gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(["deezer"]);
         var context = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "fixture", "listener",
             new(owner, "jellyfin", "fixture", "listener", "Listener", true), "fixture", clock.UtcNow.AddMinutes(5), default);
         access.Setup(item => item.ResolveUserAsync(owner, It.IsAny<CancellationToken>()))
@@ -287,7 +286,7 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
                     CanonicalRecordingId = recording,
                     ExternalId = targetId,
                     ExternalIdHash = Hash(targetId),
-                    ResourceKind = allstarr.Core.Capabilities.ProviderResourceKind.Track,
+                    ResourceKind = allstarr.Providers.Contracts.ProviderResourceKind.Track,
                     Scope = ProviderIdentityScope.Catalog,
                     Verification = ProviderIdentityVerification.Verified,
                     DecisionVersion = 1
@@ -300,7 +299,7 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
                     CanonicalRecordingId = recording,
                     ExternalId = selection + index,
                     ExternalIdHash = hash,
-                    ResourceKind = allstarr.Core.Capabilities.ProviderResourceKind.Track,
+                    ResourceKind = allstarr.Providers.Contracts.ProviderResourceKind.Track,
                     Scope = ProviderIdentityScope.Account,
                     Verification = ProviderIdentityVerification.Verified,
                     VerificationMethod = "fixture",

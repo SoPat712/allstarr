@@ -2,7 +2,7 @@ using allstarr.Core.Caching;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playback;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;

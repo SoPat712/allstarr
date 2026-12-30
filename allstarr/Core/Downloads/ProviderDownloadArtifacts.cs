@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Text.Json.Serialization;
 
 namespace allstarr.Core.Downloads;

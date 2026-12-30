@@ -1,7 +1,7 @@
 using allstarr.Core.Artwork;
 using System.Text.Json;
 using allstarr.Core.Playlists;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;

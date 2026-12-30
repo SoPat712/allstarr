@@ -1,6 +1,6 @@
 using allstarr.Core.Caching;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Providers.Lyrics;
 
 namespace allstarr.Tests;

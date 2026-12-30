@@ -20,7 +20,7 @@ public sealed partial class PersonalMixServiceTests
         var selected = generated.Songs[0].Song;
         var local = new Mock<allstarr.Core.Matching.ILibraryIndexService>(MockBehavior.Strict);
         var identities = new Mock<allstarr.Core.Matching.ITrackIdentityService>(MockBehavior.Strict);
-        identities.Setup(item => item.ResolveRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.ResolveRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, allstarr.Core.Matching.CanonicalRecordingIdentity?>());
         local.Setup(item => item.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
@@ -112,7 +112,7 @@ public sealed partial class PersonalMixServiceTests
                         Protocol = protocol,
                         BackendInstanceId = "main",
                         OccurrenceKey = "new-play",
-                        State = allstarr.Core.Intelligence.ListeningEventState.Completed,
+                        State = allstarr.Core.Storage.ListeningEventState.Completed,
                         SourceKind = "protocol",
                         TrackReference = songs["1"].Id,
                         Artist = songs["1"].Artist,

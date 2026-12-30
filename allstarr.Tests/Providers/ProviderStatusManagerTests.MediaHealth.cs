@@ -1,6 +1,6 @@
 using allstarr.Core.Providers;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;

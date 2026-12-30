@@ -1,7 +1,7 @@
+using allstarr.Core.Storage;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Intelligence;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 

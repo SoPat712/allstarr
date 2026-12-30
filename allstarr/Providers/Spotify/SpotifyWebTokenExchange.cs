@@ -4,11 +4,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OtpNet;
-using allstarr.Core.Capabilities;
-using allstarr.Models.Settings;
+using allstarr.Providers.Contracts;
 using System.Globalization;
 
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 internal sealed record SpotifyWebTokenResult(string? AccessToken, bool IsAnonymous, string? ReasonCode, long? ExpiresAtMilliseconds = null)
 {

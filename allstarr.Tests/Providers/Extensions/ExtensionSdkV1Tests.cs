@@ -1,8 +1,8 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Extensions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Extensions;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 
 namespace allstarr.Tests;

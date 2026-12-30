@@ -1,5 +1,4 @@
-using allstarr.Services.Common;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 
 namespace allstarr.Tests;
 

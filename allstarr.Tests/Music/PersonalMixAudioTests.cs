@@ -1,14 +1,13 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Favorites;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
-using allstarr.Core.Routing;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
@@ -85,7 +84,7 @@ public sealed partial class PersonalMixAudioTests
         var policy = new Mock<IEffectiveProviderPolicyResolver>();
         policy.Setup(item => item.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new EffectiveProviderPolicySnapshot(
-                ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
+                ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
                 ImmutableHashSet<string>.Empty, "Lossless", .07)
             { Preferences = new("All") });
         var settings = new Mock<IDurableRuntimeSettings>();
@@ -436,7 +435,7 @@ public sealed partial class PersonalMixAudioTests
                 LibraryTrackId = track.Id,
                 Title = track.Title,
                 Artist = track.Artist,
-                State = allstarr.Core.Intelligence.ListeningEventState.Completed,
+                State = allstarr.Core.Storage.ListeningEventState.Completed,
                 SourceKind = "protocol",
                 ListenedAt = DateTimeOffset.UtcNow.AddDays(-1),
                 UpdatedAt = DateTimeOffset.UtcNow.AddDays(-1)

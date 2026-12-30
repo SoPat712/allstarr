@@ -1,3 +1,4 @@
+using allstarr.Core.ListeningHistory;
 using allstarr.Core.Playback;
 using allstarr.Core.Providers;
 using System.Diagnostics;
@@ -5,13 +6,12 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Services.Common;
+using allstarr.Providers.Spotify;
 using SkiaSharp;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public abstract class ExtensionCapabilityAdapterBase : IProviderUrlCapability, IProviderAudioFormatSource
 {
@@ -161,7 +161,7 @@ public abstract class ExtensionCapabilityAdapterBase : IProviderUrlCapability, I
                 return await RunOnOwnThread();
             }, context.CancellationToken);
         }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested || Intelligence.HistoryRequestBudget.Current != null)
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested || HistoryRequestBudget.Current != null)
         { return Failure<T>(ProviderErrorKind.Canceled); }
         catch (ExtensionRateLimitedException exception) when (hook != "download")
         { return ProviderOutcome<T>.Failure(new(ProviderErrorKind.RateLimited, exception.Wait)); }

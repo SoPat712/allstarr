@@ -1,9 +1,9 @@
 using System.Globalization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.Protocols;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 public sealed partial class NewReleasesService
 {

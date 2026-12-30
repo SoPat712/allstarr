@@ -1,7 +1,7 @@
+using allstarr.Providers.Spotify;
 using allstarr.Core.Providers;
 using System.Net;
-using allstarr.Core.Providers.AppleMusicKit;
-using allstarr.Models.Settings;
+using allstarr.Providers.Apple;
 using Moq;
 
 namespace allstarr.Tests;

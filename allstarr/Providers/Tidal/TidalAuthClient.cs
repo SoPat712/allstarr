@@ -6,9 +6,9 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.Tidal;
+namespace allstarr.Providers.Tidal;
 
 /// <summary>An access token minted for one account revision, with the country its catalog is read in.</summary>
 public sealed record TidalSession(string AccessToken, string CountryCode, string? UserId, DateTimeOffset ExpiresAt)

@@ -1,5 +1,5 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using Moq;

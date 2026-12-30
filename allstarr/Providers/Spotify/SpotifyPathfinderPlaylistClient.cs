@@ -4,11 +4,10 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists.Sources;
-using allstarr.Models.Settings;
 
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 /// <summary>Reads playlists the way Spotify's web player does: its stored queries, and public profile pages.</summary>
 public sealed partial class SpotifyPathfinderPlaylistClient

@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Lyrics;
 using allstarr.Services.Common;
 

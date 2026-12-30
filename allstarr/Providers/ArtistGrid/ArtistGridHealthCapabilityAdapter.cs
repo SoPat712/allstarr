@@ -1,7 +1,8 @@
+using allstarr.Core.Providers;
 using System.Diagnostics;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 public sealed class ArtistGridHealthCapabilityAdapter(
     ArtistGridMetadataCapabilityAdapter metadata,

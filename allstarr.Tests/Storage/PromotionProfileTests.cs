@@ -328,7 +328,7 @@ public sealed class PromotionProfileTests : IAsyncLifetime
             ProviderId = "fixture",
             ExternalId = id.ToString(),
             ExternalIdHash = externalHash,
-            ResourceKind = allstarr.Core.Capabilities.ProviderResourceKind.Track,
+            ResourceKind = allstarr.Providers.Contracts.ProviderResourceKind.Track,
             Verification = ProviderIdentityVerification.Verified,
             VerificationMethod = "fixture",
             DecisionVersion = 1,

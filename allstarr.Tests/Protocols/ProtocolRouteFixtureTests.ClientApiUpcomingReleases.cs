@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;

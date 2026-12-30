@@ -1,7 +1,7 @@
+using allstarr.Core.ListeningHistory;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;

@@ -1,13 +1,11 @@
 using allstarr.Core.Providers;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Downloads;
 using allstarr.Core.Health;
-using allstarr.Core.Routing;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
 using System.Security.Cryptography;
@@ -555,7 +553,7 @@ public sealed partial class ExtensionCapabilityAdapterTests
         Assert.Equal("track", Assert.Single(result.RequireValue().Items).Id.Value);
     }
 
-    private sealed class WaitingSecretAccessor : allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor
+    private sealed class WaitingSecretAccessor : allstarr.Providers.Spotify.IProviderAccountSecretAccessor
     {
         public bool InUse { get; private set; }
         public List<ProviderAccountContext> Used { get; } = [];

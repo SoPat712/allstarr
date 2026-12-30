@@ -1,7 +1,6 @@
 using allstarr.Core.Providers;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
-using allstarr.Services.Common;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace allstarr.Tests;

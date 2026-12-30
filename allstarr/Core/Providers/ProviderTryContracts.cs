@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 
 namespace allstarr.Core.Providers;
 

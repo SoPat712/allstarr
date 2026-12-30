@@ -1,8 +1,9 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;

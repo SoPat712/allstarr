@@ -3,7 +3,6 @@ using System.Net;
 using System.Text.Json;
 using allstarr.Core.AudioMuse;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Secrets;

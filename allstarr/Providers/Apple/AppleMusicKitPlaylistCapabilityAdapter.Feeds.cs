@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
 
-namespace allstarr.Core.Providers.AppleMusicKit;
+namespace allstarr.Providers.Apple;
 
 public sealed partial class AppleMusicKitPlaylistCapabilityAdapter
 {

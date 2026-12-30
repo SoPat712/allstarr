@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;

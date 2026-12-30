@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
@@ -148,7 +148,7 @@ public sealed record ProtocolExecutionContext
     public string? RequestedItemId { get; init; }
 
     /// <summary>Set while one request plans a route for each song of a listing.</summary>
-    internal allstarr.Core.Routing.ProviderRouteBatch? RouteBatch { get; init; }
+    internal allstarr.Providers.Contracts.ProviderRouteBatch? RouteBatch { get; init; }
 
     public bool IsPreparation { get; init; }
 

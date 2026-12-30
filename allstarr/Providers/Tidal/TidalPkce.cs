@@ -4,7 +4,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace allstarr.Core.Providers.Tidal;
+namespace allstarr.Providers.Tidal;
 
 /// <summary>One-time PKCE material. The verifier binds the code exchange to the browser sign-in that produced it.</summary>
 public sealed record TidalPkceChallenge(string CodeVerifier, string CodeChallenge, string ClientUniqueKey);

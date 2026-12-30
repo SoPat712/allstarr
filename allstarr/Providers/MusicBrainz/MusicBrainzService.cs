@@ -10,7 +10,7 @@ using allstarr.Core.Settings;
 using Microsoft.Extensions.Options;
 using allstarr.Services.Common;
 
-namespace allstarr.Services.MusicBrainz;
+namespace allstarr.Providers.MusicBrainz;
 
 public sealed record MusicBrainzRecordingMatch(
     MusicBrainzRecording Recording,

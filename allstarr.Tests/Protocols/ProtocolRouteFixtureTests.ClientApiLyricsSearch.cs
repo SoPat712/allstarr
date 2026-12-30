@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json;
 using Xunit.Abstractions;
 using Microsoft.Extensions.Logging;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Matching;

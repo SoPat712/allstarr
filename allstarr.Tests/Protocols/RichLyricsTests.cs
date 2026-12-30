@@ -1,7 +1,7 @@
 using System.Text.Json;
 using allstarr.Services.Subsonic;
 using Microsoft.AspNetCore.Mvc;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols.Jellyfin;
 using allstarr.Core.Protocols.Subsonic;

@@ -1,18 +1,17 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Playback;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Core.Downloads;
-using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
 using System.Collections.Concurrent;
 using System.Text.Json;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsyncDisposable, IQuietMemoryHolder
 {

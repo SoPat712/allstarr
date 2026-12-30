@@ -2,7 +2,7 @@ using System.Text.Json;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Models.Domain;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 
 namespace allstarr.Core.Matching;
 

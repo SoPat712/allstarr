@@ -1,8 +1,9 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Extensions;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Providers;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
-using allstarr.Services.AppleMusic;
+using allstarr.Providers.Apple;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Health;
@@ -139,7 +140,7 @@ public sealed class ProblemAlertMonitor(IDbContextFactory<AllstarrDbContext> fac
         if (open.Length == 0) return;
         var ids = open.Select(item => Guid.TryParseExact(item, "N", out var id) ? id : (Guid?)null).OfType<Guid>().ToArray();
         var kept = await db.ProviderAccounts.AsNoTracking().Where(item => ids.Contains(item.Id) && item.Enabled).ToArrayAsync(token);
-        var leftovers = await Extensions.ExtensionAccountLeftovers.FindAsync(db, kept, token);
+        var leftovers = await ExtensionAccountLeftovers.FindAsync(db, kept, token);
         var states = await db.ExtensionPackages.AsNoTracking().Where(item => open.Contains(item.ExtensionId))
             .Select(item => new { item.ExtensionId, item.State }).ToArrayAsync(token);
         var uninstalled = states.GroupBy(item => item.ExtensionId, StringComparer.Ordinal)

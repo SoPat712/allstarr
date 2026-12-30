@@ -1,6 +1,6 @@
 using allstarr.Core.Jobs;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 public enum ListeningHistoryImportClassification
 {

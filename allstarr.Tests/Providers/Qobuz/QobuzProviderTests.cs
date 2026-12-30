@@ -1,5 +1,5 @@
-using allstarr.Core.Providers.Qobuz;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Spotify;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Moq.Protected;

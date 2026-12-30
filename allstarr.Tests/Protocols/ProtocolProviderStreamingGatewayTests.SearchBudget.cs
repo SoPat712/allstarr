@@ -1,9 +1,8 @@
 using allstarr.Core.Caching;
 using System.Threading.Channels;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Models.Search;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Logging;
@@ -26,14 +25,14 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
             .Returns(() =>
             {
-                if (allstarr.Core.Intelligence.HistoryRequestBudget.Current == null) return Task.FromResult(answer);
+                if (allstarr.Core.ListeningHistory.HistoryRequestBudget.Current == null) return Task.FromResult(answer);
                 entered.TrySetResult();
                 return release.Task;
             });
         var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), provider.Object);
         var context = Context();
         Task<ProviderOutcome<IReadOnlyList<allstarr.Models.Domain.Song>>> history;
-        using (new allstarr.Core.Intelligence.HistoryRequestBudget())
+        using (new allstarr.Core.ListeningHistory.HistoryRequestBudget())
             history = gateway.SearchAutomaticProviderSongsAsync(context, "deezer", "Track Artist", 15);
         try
         {
@@ -57,7 +56,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var context = Context();
         for (var index = 0; index < 3; index++)
         {
-            using var budget = new allstarr.Core.Intelligence.HistoryRequestBudget();
+            using var budget = new allstarr.Core.ListeningHistory.HistoryRequestBudget();
             Assert.False((await gateway.SearchAutomaticProviderSongsAsync(context, "deezer", "Track Artist", 15)).IsSuccess);
         }
         provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))

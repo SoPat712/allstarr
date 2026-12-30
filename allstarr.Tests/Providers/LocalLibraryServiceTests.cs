@@ -1,6 +1,6 @@
 using allstarr.Services.Local;
 using allstarr.Core.Downloads;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;

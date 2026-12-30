@@ -26,7 +26,7 @@ public sealed partial class RecordingKeptFilesTests
         var written = await artifacts.WriteAsync(new(workspace.Reference, jobId, "apple-musickit", "source.flac", input, bytes.Length));
         var source = await artifacts.ResolveAsync(workspace.Reference,
             new(written.ArtifactId, written.Sha256, written.SizeBytes, new("audio/flac", "flac", "flac"), true),
-            sourceTrack: new("apple-musickit", allstarr.Core.Capabilities.ProviderResourceKind.Track, "1780787517"));
+            sourceTrack: new("apple-musickit", allstarr.Providers.Contracts.ProviderResourceKind.Track, "1780787517"));
         ManagedFileRecord file;
         await using (var scope = services.CreateAsyncScope())
             file = (await scope.ServiceProvider.GetRequiredService<FilePlacementService>().PlaceAsync(new(

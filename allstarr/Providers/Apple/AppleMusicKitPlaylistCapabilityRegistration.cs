@@ -1,9 +1,8 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.AppleDownload;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace allstarr.Core.Providers.AppleMusicKit;
+namespace allstarr.Providers.Apple;
 
 public static class AppleMusicKitPlaylistCapabilityRegistration
 {

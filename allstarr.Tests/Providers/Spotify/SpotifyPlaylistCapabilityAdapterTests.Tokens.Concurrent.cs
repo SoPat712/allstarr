@@ -1,9 +1,8 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Models.Settings;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 
 namespace allstarr.Tests;

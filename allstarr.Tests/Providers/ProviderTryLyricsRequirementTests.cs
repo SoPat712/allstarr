@@ -1,9 +1,9 @@
+using allstarr.Providers.Lrclib;
 using allstarr.Core.Caching;
 using allstarr.Core.Providers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Models.Settings;
-using allstarr.Services.Lyrics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;

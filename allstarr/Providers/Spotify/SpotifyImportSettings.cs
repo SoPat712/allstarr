@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace allstarr.Models.Settings;
+namespace allstarr.Providers.Spotify;
 
 public enum LocalTracksPosition
 {

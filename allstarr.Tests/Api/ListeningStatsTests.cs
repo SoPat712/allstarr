@@ -1,9 +1,8 @@
 using allstarr.Controllers;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Collections.Immutable;
 using allstarr.Filters;
 using allstarr.Services.Admin;

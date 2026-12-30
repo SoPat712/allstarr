@@ -1,8 +1,8 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Settings;
 using allstarr.Filters;
 using allstarr.Services.Admin;

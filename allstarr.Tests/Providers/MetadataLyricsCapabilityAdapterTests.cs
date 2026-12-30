@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Providers.Lyrics;
 using Microsoft.Extensions.Logging;
 using Moq;

@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
 using System.Collections.Concurrent;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Favorites;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
@@ -508,7 +508,7 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
     }
 
     private static string ProviderKey(string provider) =>
-        allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(provider);
+        allstarr.Providers.Apple.AppleMusicClient.NormalizeProviderId(provider);
 
     private async Task<HashSet<string>> VisiblePlaylistKeysAsync(ProtocolExecutionContext execution, CancellationToken cancellationToken)
     {

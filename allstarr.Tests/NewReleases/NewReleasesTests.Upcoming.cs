@@ -1,6 +1,6 @@
 using System.Text.Json;
-using allstarr.Core.Releases;
-using allstarr.Services.MusicBrainz;
+using allstarr.Core.NewReleases;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 

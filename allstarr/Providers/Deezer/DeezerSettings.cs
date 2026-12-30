@@ -1,4 +1,4 @@
-namespace allstarr.Models.Settings;
+namespace allstarr.Providers.Deezer;
 
 public class DeezerSettings
 {

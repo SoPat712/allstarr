@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace allstarr.Core.Providers.AppleMusicKit;
+namespace allstarr.Providers.Apple;
 
 public sealed class AppleWebTokenUnavailableException() : Exception("Apple web token is unavailable.");
 

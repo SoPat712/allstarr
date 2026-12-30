@@ -1,9 +1,8 @@
 using System.Text.Json;
 using allstarr.Core.Operations;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Core.Routing;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;

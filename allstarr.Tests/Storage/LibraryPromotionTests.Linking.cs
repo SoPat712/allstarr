@@ -102,9 +102,9 @@ public sealed partial class LibraryPromotionTests
         var offline = Context with
         {
             Policy = new EffectiveProviderPolicySnapshot(
-            ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
+            ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
             ImmutableHashSet<string>.Empty, "High", .07)
-            { UserId = owner, ProviderModes = ImmutableDictionary<string, allstarr.Core.Capabilities.ProviderUseMode>.Empty.Add("deezer", allstarr.Core.Capabilities.ProviderUseMode.Off) }
+            { UserId = owner, ProviderModes = ImmutableDictionary<string, allstarr.Providers.Contracts.ProviderUseMode>.Empty.Add("deezer", allstarr.Providers.Contracts.ProviderUseMode.Off) }
         };
         Assert.Equal("native-track", await index.ResolveKnownTrackAsync(offline, "ext-deezer-song-track"));
         var snapshotId = Guid.NewGuid();
@@ -284,9 +284,9 @@ public sealed partial class LibraryPromotionTests
         }
         var identities = new Mock<ITrackIdentityService>();
         var identity = new CanonicalRecordingIdentity(recordingId, owner, null, null, 1);
-        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
             recordingId.ToString("D"), It.IsAny<CancellationToken>())).ReturnsAsync(identity);
-        identities.Setup(item => item.ResolveRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.ResolveRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
             It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, CanonicalRecordingIdentity?> { [external] = identity });
         var target = new Mock<IBackendPlaylistTarget>();
@@ -424,10 +424,10 @@ public sealed partial class LibraryPromotionTests
                 return new LibraryCatalogScanResult(1, 1, 0, 0, 1);
             });
         var identities = new Mock<ITrackIdentityService>();
-        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 recordingId.ToString("D"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CanonicalRecordingIdentity(recordingId, owner, null, null, 1));
-        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>())).ReturnsAsync(new LibraryRecordingLinkResult(1, 0, 0));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(LibraryRecordingLinkQueue.JobType,
             "focused-link", new(owner) { RecordingIds = [recordingId], BackendLibraryId = "music", ConfirmBy = clock.UtcNow.AddMinutes(10) }, owner));
@@ -495,10 +495,10 @@ public sealed partial class LibraryPromotionTests
                 It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == "deleted"), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlySet<string>)new HashSet<string> { "deleted" });
         var identities = new Mock<ITrackIdentityService>();
-        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 recordingId.ToString("D"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CanonicalRecordingIdentity(recordingId, owner, null, null, 1));
-        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>())).ReturnsAsync(new LibraryRecordingLinkResult(0, 0, 0));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(LibraryRecordingLinkQueue.JobType, "added-again", new(owner)
         {
@@ -587,13 +587,13 @@ public sealed partial class LibraryPromotionTests
                 return new LibraryCatalogScanResult(1, 1, 0, 0, 1);
             });
         var identities = new Mock<ITrackIdentityService>();
-        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 recordingId.ToString("D"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CanonicalRecordingIdentity(recordingId, owner, null, null, 1));
         // Nothing the library knows about the song ties it to the file: its own pairing finds no match.
-        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>())).ReturnsAsync(new LibraryRecordingLinkResult(0, 0, 0));
-        var merge = identities.Setup(item => item.MergeRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        var merge = identities.Setup(item => item.MergeRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
             recordingId, other, It.IsAny<string>(), It.IsAny<CancellationToken>()));
         if (apart) merge.ThrowsAsync(new RecordingMergeConflictException("Recordings with conflicting MusicBrainz identities cannot be merged."));
         else merge.ReturnsAsync(new CanonicalRecordingIdentity(other, owner, null, null, 2));
@@ -660,10 +660,10 @@ public sealed partial class LibraryPromotionTests
                 return new LibraryCatalogScanResult(1, 1, 0, 0, 1);
             });
         var identities = new Mock<ITrackIdentityService>();
-        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 recordingId.ToString("D"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CanonicalRecordingIdentity(recordingId, owner, null, null, 1));
-        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>())).ReturnsAsync(new LibraryRecordingLinkResult(0, 0, 0));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(LibraryRecordingLinkQueue.JobType, "unpaired-file", new(owner)
         {
@@ -734,10 +734,10 @@ public sealed partial class LibraryPromotionTests
                 It.Is<LibraryCatalogScanRequest>(request => request.BackendLibraryId == "music"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new LibraryCatalogScanResult(1, 1, 0, 0, 1));
         var identities = new Mock<ITrackIdentityService>();
-        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 recordingId.ToString("D"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CanonicalRecordingIdentity(recordingId, owner, null, null, 1));
-        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Core.Capabilities.ProviderActorContext>(),
+        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),
                 It.IsAny<string>(), recordingId, null, It.IsAny<CancellationToken>())).ReturnsAsync(new LibraryRecordingLinkResult(1, 0, 1));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(LibraryRecordingLinkQueue.JobType, "found-before", new(owner)
         {

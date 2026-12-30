@@ -160,7 +160,7 @@ public sealed partial class RecordingKeptFilesTests
     {
         var source = await SeedKeepCacheAsync();
         Assert.True(new PhysicalManagedFileOperations().TryGetFileIdentity(source, out var identity));
-        var scope = new DownloadedSongMappingScope(account, allstarr.Core.Capabilities.ProviderAudioQuality.Any,
+        var scope = new DownloadedSongMappingScope(account, allstarr.Providers.Contracts.ProviderAudioQuality.Any,
             DownloadedSongRepresentation.Original, 7);
         await using (var db = new AllstarrDbContext(database.Options))
         {
@@ -186,12 +186,12 @@ public sealed partial class RecordingKeptFilesTests
             new Moq.Mock<allstarr.Services.Local.ILocalLibraryService>(Moq.MockBehavior.Strict).Object,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Core.Playback.ManagedTrackCacheService>.Instance,
             mappings: new EfDownloadedSongMappingStore(factory));
-        var replay = await cache.TryOpenAsync(new("deezer", allstarr.Core.Capabilities.ProviderResourceKind.Track, "source-track"),
+        var replay = await cache.TryOpenAsync(new("deezer", allstarr.Providers.Contracts.ProviderResourceKind.Track, "source-track"),
             scope, default, 7, originalDownload: true, retainOriginalMedia: true);
         Assert.NotNull(replay);
         using var response = replay.Response;
         Assert.Equal(audio, await response.Content.ReadAsByteArrayAsync());
-        Assert.Null(await cache.TryOpenAsync(new("deezer", allstarr.Core.Capabilities.ProviderResourceKind.Track, "source-track"),
+        Assert.Null(await cache.TryOpenAsync(new("deezer", allstarr.Providers.Contracts.ProviderResourceKind.Track, "source-track"),
             scope with { ProviderAccountId = Guid.CreateVersion7() }, default, 7, originalDownload: true, retainOriginalMedia: true));
         Assert.Equal(audio, await File.ReadAllBytesAsync(kept.Path));
     }

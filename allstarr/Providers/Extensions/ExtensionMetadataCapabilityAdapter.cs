@@ -1,9 +1,9 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using allstarr.Services.Common;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public static class ExtensionInvocationSecretScope
 {

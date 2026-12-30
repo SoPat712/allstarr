@@ -1,12 +1,11 @@
 using allstarr.Core.Providers.Lyrics;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
 using allstarr.Core.Matching;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 
-namespace allstarr.Core.Routing;
+namespace allstarr.Providers.Contracts;
 
 public interface IProviderRouter
 {

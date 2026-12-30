@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using allstarr.Core.Artwork;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;

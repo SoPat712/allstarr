@@ -1,7 +1,7 @@
+using allstarr.Core.ListeningHistory;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;

@@ -2,7 +2,7 @@ using allstarr.Core.Caching;
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
 namespace allstarr.Core.Providers.Lyrics;
 

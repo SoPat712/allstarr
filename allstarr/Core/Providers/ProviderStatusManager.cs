@@ -1,12 +1,14 @@
+using allstarr.Providers.Tidal;
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
 using allstarr.Providers.ListenBrainz;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using System.Collections.Concurrent;
-using allstarr.Models.Settings;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Microsoft.Extensions.Options;
 using allstarr.Core.Health;
 using allstarr.Core.Operations;
-using allstarr.Services.AppleMusic;
 
 namespace allstarr.Core.Providers;
 
@@ -34,7 +36,7 @@ public class ProviderStatusManager
 
     // The built-in Tidal source is frozen for 3.0 (TidalProviderRegistration.Offered): while it is, it isn't a known provider.
     private static readonly (string Provider, string Capability, ProviderAccountRequirement AccountRequirement)[] KnownCapabilities =
-        AllKnownCapabilities().Where(item => item.Provider != "tidal" || Tidal.TidalProviderRegistration.Offered).ToArray();
+        AllKnownCapabilities().Where(item => item.Provider != "tidal" || TidalProviderRegistration.Offered).ToArray();
 
     // Unlike KnownCapabilities, this includes a frozen source.
     private static readonly HashSet<(string Provider, string Capability)> BuiltInCapabilities =
@@ -856,7 +858,7 @@ public class ProviderStatusManager
             "accountneedsconfiguration" => "account-needs-configuration",
             "ratelimited" => "rate-limited",
             "providercontractchanged" => "provider-contract-changed",
-            "browsercheckrequired" => allstarr.Core.Capabilities.ProviderError.BrowserCheckRequiredCode,
+            "browsercheckrequired" => allstarr.Providers.Contracts.ProviderError.BrowserCheckRequiredCode,
             "capabilityunavailable" => "capability-unavailable",
             "applewebtokenunavailable" => "apple-web-token-unavailable",
             "unreachable" => "unreachable",

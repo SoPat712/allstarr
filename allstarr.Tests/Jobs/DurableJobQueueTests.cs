@@ -824,8 +824,8 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
             (await db.ProviderAccounts.SingleAsync(item => item.Id == account.Id)).SecretReferenceId = secretId;
             await db.SaveChangesAsync();
         }
-        var registry = new Moq.Mock<allstarr.Core.Capabilities.IProviderRegistry>();
-        allstarr.Core.Capabilities.ProviderDescriptor? descriptor = JobProvider();
+        var registry = new Moq.Mock<allstarr.Providers.Contracts.IProviderRegistry>();
+        allstarr.Providers.Contracts.ProviderDescriptor? descriptor = JobProvider();
         registry.Setup(item => item.TryGet("deezer", out descriptor)).Returns(true);
         var authorizer = new DurableJobContextAuthorizer(_factory, registry.Object);
         var queue = new DurableJobQueue(_factory, _options, new JobPayloadPolicy(_options), _clock, authorizer);
@@ -903,13 +903,13 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
             _userId, account.Id, "anything", null));
     }
 
-    private static allstarr.Core.Capabilities.ProviderDescriptor JobProvider(bool unavailable = false, bool sharedOnly = false) => new(
-        "deezer", "Deezer", "Fixture provider", allstarr.Core.Capabilities.ProviderOrigin.BuiltIn, "1", "1.0",
-        [new(allstarr.Core.Capabilities.ProviderCapabilityKind.Download,
-            unavailable ? allstarr.Core.Capabilities.ProviderCapabilitySupportState.Unavailable : allstarr.Core.Capabilities.ProviderCapabilitySupportState.Supported,
-            allstarr.Core.Capabilities.ProviderAccountRequirement.Required, "1.0", ["checkAvailability", "download"],
+    private static allstarr.Providers.Contracts.ProviderDescriptor JobProvider(bool unavailable = false, bool sharedOnly = false) => new(
+        "deezer", "Deezer", "Fixture provider", allstarr.Providers.Contracts.ProviderOrigin.BuiltIn, "1", "1.0",
+        [new(allstarr.Providers.Contracts.ProviderCapabilityKind.Download,
+            unavailable ? allstarr.Providers.Contracts.ProviderCapabilitySupportState.Unavailable : allstarr.Providers.Contracts.ProviderCapabilitySupportState.Supported,
+            allstarr.Providers.Contracts.ProviderAccountRequirement.Required, "1.0", ["checkAvailability", "download"],
             sharedOnly ? [ProviderAccountScope.Shared] : [ProviderAccountScope.Personal, ProviderAccountScope.Shared])],
-        new allstarr.Core.Capabilities.ProviderPermissionDescriptor());
+        new allstarr.Providers.Contracts.ProviderPermissionDescriptor());
 
     private StorageOptions StorageOptions() => new()
     {

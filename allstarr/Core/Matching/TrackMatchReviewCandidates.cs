@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Storage;
-using allstarr.Services.Spotify;
+using allstarr.Providers.Spotify;
 
 namespace allstarr.Core.Matching;
 

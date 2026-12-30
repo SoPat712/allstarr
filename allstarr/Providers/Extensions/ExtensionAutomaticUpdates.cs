@@ -4,10 +4,9 @@ using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 /// <summary>Something is being played, downloaded or searched through the extension, so it isn't replaced now.</summary>
 internal sealed class ExtensionInUseException() : InvalidOperationException("The extension is in use.");

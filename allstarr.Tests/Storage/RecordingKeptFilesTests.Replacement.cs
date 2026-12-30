@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Favorites;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;

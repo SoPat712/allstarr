@@ -1,5 +1,5 @@
 using allstarr.Core.Artwork;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 
 namespace allstarr.Core.Matching;
 

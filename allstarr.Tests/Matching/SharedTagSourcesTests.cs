@@ -3,9 +3,9 @@ using System.Text;
 using System.Text.Json;
 using System.Diagnostics;
 using allstarr.Core.Enrichment;
-using allstarr.Core.Providers.LastFm;
+using allstarr.Providers.LastFm;
 using allstarr.Models.Settings;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.Extensions.Options;
 using Moq;
 

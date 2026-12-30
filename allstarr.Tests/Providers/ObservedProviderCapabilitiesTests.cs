@@ -1,6 +1,6 @@
 using allstarr.Core.Providers;
 using System.Collections.Concurrent;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
 using allstarr.Core.Storage;
 using Moq;

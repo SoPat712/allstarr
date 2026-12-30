@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 internal static class SpotifySessionCookie
 {

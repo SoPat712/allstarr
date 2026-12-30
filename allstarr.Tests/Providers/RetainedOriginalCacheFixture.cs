@@ -1,9 +1,8 @@
 using allstarr.Core.Playback;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;

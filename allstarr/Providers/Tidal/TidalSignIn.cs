@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 
-namespace allstarr.Core.Providers.Tidal;
+namespace allstarr.Providers.Tidal;
 
 public sealed record TidalSignInResult(byte[]? Secret, string? Error)
 {

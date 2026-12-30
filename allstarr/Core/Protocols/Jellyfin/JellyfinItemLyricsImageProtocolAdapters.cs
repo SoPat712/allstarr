@@ -1,7 +1,7 @@
 using allstarr.Core.Artwork;
 using allstarr.Core.Playback;
 using allstarr.Core.Music;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Text.Json;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;

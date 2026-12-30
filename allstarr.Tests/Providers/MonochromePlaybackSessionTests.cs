@@ -1,11 +1,11 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
-using allstarr.Core.Providers.Monochrome;
+using allstarr.Providers.Monochrome;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

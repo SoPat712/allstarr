@@ -1,7 +1,7 @@
 using allstarr.Core.Artwork;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Providers;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using allstarr.Services.Local;
 using CsCheck;
 using Microsoft.Extensions.DependencyInjection;

@@ -1,10 +1,11 @@
+using allstarr.Core.ListeningHistory;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.Identity;
 
 public interface IScopedRecommendationAccountAccessor
 {

@@ -2,8 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.ArtistGrid;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.ArtistGrid;
 
 namespace allstarr.Tests.Providers;
 

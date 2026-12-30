@@ -1,8 +1,7 @@
 using System.Globalization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Favorites;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -196,7 +195,7 @@ public sealed partial class PersonalMixService
         var lost = history.Where(group => group.Count() >= MixRecipes.LostPlays &&
                 group.Max(play => play.ListenedAt ?? play.UpdatedAt) <= clock.UtcNow.AddMonths(-MixRecipes.LostMonths))
             .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.Ordinal).Take(PersonalMixRules.TopSongs);
-        var metadataProviders = providers.GetProviderOrder(allstarr.Core.Capabilities.ProviderCapabilityKind.Metadata) ?? [];
+        var metadataProviders = providers.GetProviderOrder(allstarr.Providers.Contracts.ProviderCapabilityKind.Metadata) ?? [];
         foreach (var group in rotation.Concat(lost).Concat(TimeHistory(history, inputs.TimeZoneId)).DistinctBy(group => group.Key))
         {
             var play = group.OrderByDescending(item => item.ListenedAt).First();

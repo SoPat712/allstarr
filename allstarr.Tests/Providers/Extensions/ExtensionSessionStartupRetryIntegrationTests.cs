@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -27,7 +27,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         var registry = new ProviderRegistry([]);
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "startup-renewal-downloads") };
         var coordinator = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance), options,
             _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance, timeProvider: clock);
 

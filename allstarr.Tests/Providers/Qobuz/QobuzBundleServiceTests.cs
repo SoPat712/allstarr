@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text;
-using allstarr.Core.Providers.Qobuz;
+using allstarr.Providers.Qobuz;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 

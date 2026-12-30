@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using allstarr.Core.Storage;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 /// <summary>A song as it is stored: links are kept as addresses and checked again when they are read back.</summary>
 internal sealed record ArtistGridStoredTrack(

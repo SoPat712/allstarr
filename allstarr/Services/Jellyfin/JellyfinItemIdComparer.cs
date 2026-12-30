@@ -1,4 +1,4 @@
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using allstarr.Services.Local;
 
 namespace allstarr.Services.Jellyfin;

@@ -6,7 +6,7 @@ using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
 using allstarr.Core.Protocols;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 /// <summary>Adds a followed artist's release to the listener's library through the ordinary album add, so household
 /// approval, trusted listeners, naming and duplicate checks apply exactly as when the listener adds it by hand.</summary>

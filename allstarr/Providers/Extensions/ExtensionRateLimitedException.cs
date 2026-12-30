@@ -1,4 +1,4 @@
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 /// <summary>The service asked for a pause, and the call ended because of it.</summary>
 /// <param name="wait">What was left of the pause.</param>

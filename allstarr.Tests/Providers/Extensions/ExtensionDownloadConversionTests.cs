@@ -1,7 +1,7 @@
 using allstarr.Core.Playback;
 using System.ComponentModel;
 using System.Text.Json;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Music;
 using Microsoft.Extensions.Configuration;
 

@@ -3,9 +3,9 @@ using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using System.Net;
 using System.Net.Http.Headers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 public sealed class ArtistGridStreamingCapabilityAdapter : IProviderStreamingCapability
 {

@@ -1,6 +1,6 @@
 using System.Net;
 using System.Threading.Channels;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playback;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;

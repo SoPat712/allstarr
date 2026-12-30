@@ -10,7 +10,7 @@ using System.Xml.Linq;
 using allstarr.Models.Search;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols.Subsonic;
 using allstarr.Core.Protocols;
 using allstarr.Core.Protocols.Jellyfin;
@@ -105,11 +105,11 @@ public sealed partial class ProtocolRouteFixtureTests
     public void JellyfinExternalStream_ExplainsMissingAppleSessionWithoutExposingUpstreamText()
     {
         var (status, message) = allstarr.Controllers.JellyfinController.MapExternalStreamException(
-            new ProtocolProviderUnavailableException(allstarr.Core.Capabilities.ProviderError.AppleDownloadSignInRequired()));
+            new ProtocolProviderUnavailableException(allstarr.Providers.Contracts.ProviderError.AppleDownloadSignInRequired()));
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, status);
         Assert.Equal("Apple download needs sign-in.", message);
         var subsonic = allstarr.Filters.SubsonicExceptionFilter.Map(
-            new ProtocolProviderUnavailableException(allstarr.Core.Capabilities.ProviderError.AppleDownloadSignInRequired()));
+            new ProtocolProviderUnavailableException(allstarr.Providers.Contracts.ProviderError.AppleDownloadSignInRequired()));
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, subsonic.StatusCode);
         Assert.Equal(message, subsonic.Message);
     }

@@ -1,11 +1,10 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
-using allstarr.Models.Settings;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 

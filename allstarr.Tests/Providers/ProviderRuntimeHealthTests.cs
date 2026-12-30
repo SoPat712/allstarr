@@ -1,9 +1,8 @@
 using allstarr.Core.Playback;
 using allstarr.Core.Providers;
 using allstarr.Core.Providers.Lyrics;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using HealthState = allstarr.Core.Providers.ProviderHealthState;
 
@@ -185,7 +184,7 @@ public sealed partial class ProviderRuntimeHealthTests
     public void AppleDownloadMissingSessionIsReportedWithoutSuppressingCatalog()
     {
         var store = Store();
-        store.AppleDownloadSnapshot = new(allstarr.Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication,
+        store.AppleDownloadSnapshot = new(allstarr.Providers.Apple.AppleDownloadEndpointState.NeedsAuthentication,
             "endpoint_authentication_required", "2.0.0", false, []);
         foreach (var capability in new[] { ProviderCapabilityKind.Streaming, ProviderCapabilityKind.Download,
                      ProviderCapabilityKind.Lyrics })
@@ -196,10 +195,10 @@ public sealed partial class ProviderRuntimeHealthTests
         }
         Assert.Equal(ProviderRouteHealthState.Unknown,
             store.GetRouteStatus("apple-musickit", _account, ProviderCapabilityKind.Metadata).State);
-        store.AppleDownloadSnapshot = new(allstarr.Services.AppleMusic.AppleDownloadEndpointState.Available,
+        store.AppleDownloadSnapshot = new(allstarr.Providers.Apple.AppleDownloadEndpointState.Available,
             null, "2.0.0", true, []);
         Assert.Null(store.GetRouteStatus("apple-musickit", _account, ProviderCapabilityKind.Streaming).ReasonCode);
-        store.AppleDownloadSnapshot = new(allstarr.Services.AppleMusic.AppleDownloadEndpointState.Incompatible,
+        store.AppleDownloadSnapshot = new(allstarr.Providers.Apple.AppleDownloadEndpointState.Incompatible,
             "unsupported_api_version", "1.0.0", false, []);
         Assert.Equal("apple-download-gateway-update-required",
             store.GetRouteStatus("apple-musickit", _account, ProviderCapabilityKind.Streaming).ReasonCode);

@@ -1,8 +1,11 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Apple;
 using allstarr.Core.Providers;
 using allstarr.Providers.ListenBrainz;
 using System.Net;
 using System.Text;
-using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;

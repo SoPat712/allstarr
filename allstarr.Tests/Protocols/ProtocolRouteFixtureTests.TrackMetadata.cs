@@ -148,7 +148,7 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(item => item.GetStoredSongArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "artistgrid", "metadata"))
             .ReturnsAsync((string?)null);
         gateway.Setup(item => item.ReadSongFileCoverAsync("artistgrid", "metadata", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((allstarr.Core.Capabilities.ProviderTrackCover?)null);
+            .ReturnsAsync((allstarr.Providers.Contracts.ProviderTrackCover?)null);
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "artistgrid", "metadata")).ReturnsAsync(song);
         gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "artistgrid", "era")).ReturnsAsync(new Album
         {
@@ -162,7 +162,7 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Song", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(new SearchResult { Songs = [song] });
-        gateway.Setup(item => item.GetPublicArtworkUriAsync("artistgrid", It.IsAny<allstarr.Core.Capabilities.ProviderResourceKind>(),
+        gateway.Setup(item => item.GetPublicArtworkUriAsync("artistgrid", It.IsAny<allstarr.Providers.Contracts.ProviderResourceKind>(),
             It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((Uri?)null);
         return gateway;
     }

@@ -1,7 +1,8 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Playback;
 using allstarr.Services.Scrobbling;
 using Microsoft.Extensions.Logging;

@@ -1,7 +1,6 @@
 using allstarr.Core.Caching;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Routing;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
 using allstarr.Models.Subsonic;

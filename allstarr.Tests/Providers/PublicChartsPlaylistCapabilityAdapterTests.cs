@@ -1,8 +1,8 @@
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
-using allstarr.Core.Providers.Charts;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Charts;
+using allstarr.Providers.Deezer;
 using Moq;
 
 namespace allstarr.Tests;

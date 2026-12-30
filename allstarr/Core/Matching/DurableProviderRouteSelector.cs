@@ -1,8 +1,8 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Apple;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
-using allstarr.Services.Spotify;
+using allstarr.Providers.Spotify;
 
 namespace allstarr.Core.Matching;
 

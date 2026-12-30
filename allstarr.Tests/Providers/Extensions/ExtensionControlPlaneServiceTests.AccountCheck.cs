@@ -1,7 +1,10 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Apple;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Providers;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

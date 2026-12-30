@@ -1,6 +1,6 @@
+using allstarr.Core.ListeningHistory;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Intelligence;
 
 namespace allstarr.Tests;
 

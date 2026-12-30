@@ -1,3 +1,7 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Apple;
 using allstarr.Core.Providers;
 using System.Net;
 using System.Text.Json;

@@ -1,15 +1,11 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.AppleDownload;
-using allstarr.Core.Providers.AppleMusicKit;
-using allstarr.Core.Routing;
+using allstarr.Providers.Apple;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
-using allstarr.Services.AppleMusic;
 using Microsoft.Extensions.Configuration;
 using Moq;
 

@@ -3,7 +3,7 @@ using System.Text.Json;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 /// <summary>
 /// What became of a staged version that an extension wants to update itself to: either it's approved and

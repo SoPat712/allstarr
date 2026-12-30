@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public sealed class ExtensionSessionVerificationClient(IHttpClientFactory clients, IConfiguration configuration)
 {

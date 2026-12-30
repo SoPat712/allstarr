@@ -1,7 +1,7 @@
 using allstarr.Core.Artwork;
 using allstarr.Core.Operations;
 using allstarr.Models.Domain;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;

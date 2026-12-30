@@ -1,8 +1,9 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Core.Providers;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace allstarr.Core.Providers.Qobuz;
+namespace allstarr.Providers.Qobuz;
 
 public static class QobuzDownloadCapabilityRegistration
 {

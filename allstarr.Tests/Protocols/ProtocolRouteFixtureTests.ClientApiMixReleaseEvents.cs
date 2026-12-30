@@ -1,14 +1,12 @@
 using System.Collections.Immutable;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
-using allstarr.Core.Routing;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using Microsoft.EntityFrameworkCore;

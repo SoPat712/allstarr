@@ -1,4 +1,4 @@
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 /// <summary>The name a service is shown by, so the dashboard and apps don't keep lists of their own.</summary>
 public static class ProviderNames

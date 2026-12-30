@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Deezer;
 
 namespace allstarr.Tests;
 

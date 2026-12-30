@@ -1,11 +1,12 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Deezer;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;

@@ -277,8 +277,8 @@ public sealed partial class MusicSearchService(
             GroupsFor(song).Add(group);
         }
         bool Compatible(Song left, Song right, bool sparse) =>
-            (allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(left.ExternalProvider ?? "") !=
-             allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(right.ExternalProvider ?? "") ||
+            (allstarr.Providers.Apple.AppleMusicClient.NormalizeProviderId(left.ExternalProvider ?? "") !=
+             allstarr.Providers.Apple.AppleMusicClient.NormalizeProviderId(right.ExternalProvider ?? "") ||
              sparse && RecordingDuration(left) is not > 0 && RecordingDuration(right) is not > 0) &&
             MetadataRecordingsMatch(left, right, sparse);
         foreach (var song in rows.Where(song => RecordingDuration(song) is > 0))

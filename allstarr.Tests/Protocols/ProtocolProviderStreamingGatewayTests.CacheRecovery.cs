@@ -1,10 +1,9 @@
 using allstarr.Core.Playback;
 using System.Collections.Immutable;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;

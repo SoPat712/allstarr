@@ -15,9 +15,9 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
     {
         object converted = favorite.Resource.ResourceKind switch
         {
-            allstarr.Core.Capabilities.ProviderResourceKind.Track => ConvertSongToJson(favorite.Song()),
-            allstarr.Core.Capabilities.ProviderResourceKind.Album => ConvertAlbumToJson(favorite.Album()),
-            allstarr.Core.Capabilities.ProviderResourceKind.Artist => ConvertArtistToJson(favorite.Artist()),
+            allstarr.Providers.Contracts.ProviderResourceKind.Track => ConvertSongToJson(favorite.Song()),
+            allstarr.Providers.Contracts.ProviderResourceKind.Album => ConvertAlbumToJson(favorite.Album()),
+            allstarr.Providers.Contracts.ProviderResourceKind.Artist => ConvertArtistToJson(favorite.Artist()),
             _ => throw new ArgumentException("The saved favorite resource kind is unsupported.", nameof(favorite))
         };
         var result = JsonSerializer.SerializeToElement(converted).EnumerateObject()
@@ -30,9 +30,9 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
     {
         var item = favorite.Resource.ResourceKind switch
         {
-            allstarr.Core.Capabilities.ProviderResourceKind.Track => ConvertSongToXml(favorite.Song(), ns),
-            allstarr.Core.Capabilities.ProviderResourceKind.Album => ConvertAlbumToXml(favorite.Album(), ns),
-            allstarr.Core.Capabilities.ProviderResourceKind.Artist => ConvertArtistToXml(favorite.Artist(), ns),
+            allstarr.Providers.Contracts.ProviderResourceKind.Track => ConvertSongToXml(favorite.Song(), ns),
+            allstarr.Providers.Contracts.ProviderResourceKind.Album => ConvertAlbumToXml(favorite.Album(), ns),
+            allstarr.Providers.Contracts.ProviderResourceKind.Artist => ConvertArtistToXml(favorite.Artist(), ns),
             _ => throw new ArgumentException("The saved favorite resource kind is unsupported.", nameof(favorite))
         };
         item.SetAttributeValue("starred", favorite.FavoritedAt.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));

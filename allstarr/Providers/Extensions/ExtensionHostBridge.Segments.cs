@@ -2,9 +2,8 @@ using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 // Adapted from SpotiFLAC-Mobile (MIT), rust_backend/crates/extensions/src/download/segments.rs.
 using System.Text.Json;
-using allstarr.Core.Extensions;
 
-namespace allstarr.Services.Common;
+namespace allstarr.Providers.Extensions;
 
 public partial class ExtensionHostBridge
 {

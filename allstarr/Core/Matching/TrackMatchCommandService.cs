@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Identity;
 using allstarr.Core.Operations;

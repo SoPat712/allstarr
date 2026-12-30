@@ -1,3 +1,4 @@
+using allstarr.Providers.Spotify;
 using System.Net;
 using System.Text.Json;
 using allstarr.Controllers;
@@ -9,7 +10,6 @@ using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

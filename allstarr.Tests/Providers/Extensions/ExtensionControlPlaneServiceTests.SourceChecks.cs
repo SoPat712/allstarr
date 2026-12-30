@@ -1,6 +1,6 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Providers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,7 +21,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, false));
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
         var coordinator = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance),
             options, _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance, checkRequests: requests.Object);
         package = await coordinator.ActivateAsync(package.Id, package.Revision);
@@ -82,7 +82,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, false));
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
         await using var coordinator = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance),
             options, _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
 

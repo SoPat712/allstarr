@@ -1,6 +1,6 @@
 using allstarr.Core.Caching;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Moq;
 
 namespace allstarr.Tests;

@@ -109,7 +109,7 @@ public sealed partial class RecordingKeptFilesTests
             Id = Guid.CreateVersion7(),
             ProviderAccountId = account,
             ScopeKey = new DownloadedSongMappingScope(account,
-                allstarr.Core.Capabilities.ProviderAudioQuality.Any).Key,
+                allstarr.Providers.Contracts.ProviderAudioQuality.Any).Key,
             ProviderId = "deezer",
             ExternalId = "source-track",
             LocalPath = path,

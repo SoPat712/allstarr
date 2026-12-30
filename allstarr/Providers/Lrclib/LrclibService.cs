@@ -9,7 +9,7 @@ using allstarr.Models.Settings;
 using allstarr.Services.Common;
 using Microsoft.Extensions.Options;
 
-namespace allstarr.Services.Lyrics;
+namespace allstarr.Providers.Lrclib;
 
 public class LrclibService
 {

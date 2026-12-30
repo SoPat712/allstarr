@@ -1,7 +1,7 @@
 using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
@@ -9,9 +9,8 @@ using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Targets;
-using allstarr.Core.Providers.ListenBrainz;
+using allstarr.Providers.ListenBrainz;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Filters;
@@ -633,7 +632,7 @@ public sealed partial class PlaylistLinksController(
             var sourceProvider = Required(request.SourceProviderId, nameof(request.SourceProviderId)).ToLowerInvariant();
             if (sourceProvider == "spotify")
             {
-                if (!allstarr.Core.Providers.Spotify.SpotifyPlaylistReference.TryNormalize(source, out var normalizedSource))
+                if (!allstarr.Providers.Spotify.SpotifyPlaylistReference.TryNormalize(source, out var normalizedSource))
                     return BadRequest(new { error = "Enter a Spotify playlist link, URI, or ID." });
                 source = normalizedSource;
             }

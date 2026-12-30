@@ -4,10 +4,9 @@ using allstarr.Core.Playback;
 using allstarr.Core.Matching;
 using allstarr.Models.Domain;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Moq;
 

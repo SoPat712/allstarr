@@ -75,7 +75,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(ClientMixSong());
         gateway.Setup(item => item.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "mix-song"))
             .ReturnsAsync(ClientMixSong());
-        gateway.Setup(item => item.GetPublicArtworkUriAsync("deezer", allstarr.Core.Capabilities.ProviderResourceKind.Track,
+        gateway.Setup(item => item.GetPublicArtworkUriAsync("deezer", allstarr.Providers.Contracts.ProviderResourceKind.Track,
                 "mix-song", It.IsAny<CancellationToken>(), It.IsAny<bool>()))
             .ReturnsAsync(new Uri("https://images.example.test/mix.png"));
         using var factory = ClientMixFactory(gateway, configure: UseTimingImageCache, nativeResponse: request => request.RequestUri!.Host == "images.example.test"

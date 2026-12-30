@@ -1,11 +1,12 @@
+using allstarr.Core.Providers;
 using allstarr.Core.Playlists;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using System.Globalization;
 
-namespace allstarr.Core.Providers.Deezer;
+namespace allstarr.Providers.Deezer;
 
 public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCatalogMetadata(StableProviderId)
 {

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 /// <summary>What happens to a followed artist's new releases: listed only (notify), or also added to the library
 /// through the usual approval rules; which kinds are added; and which kinds New releases lists at all.</summary>

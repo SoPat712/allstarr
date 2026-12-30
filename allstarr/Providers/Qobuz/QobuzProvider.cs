@@ -1,13 +1,14 @@
+using allstarr.Core.Providers;
 using allstarr.Core.Playlists;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using System.Net;
 using System.Globalization;
 
-namespace allstarr.Core.Providers.Qobuz;
+namespace allstarr.Providers.Qobuz;
 
 public sealed class QobuzProvider : ProviderCatalogMetadata
 {

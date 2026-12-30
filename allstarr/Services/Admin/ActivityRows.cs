@@ -2,11 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Configuration;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
-using allstarr.Services.Spotify;
+using allstarr.Providers.Spotify;
 
 namespace allstarr.Services.Admin;
 

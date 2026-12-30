@@ -1,5 +1,5 @@
 using System.Text.Json.Serialization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Matching;
 using allstarr.Core.Jobs;

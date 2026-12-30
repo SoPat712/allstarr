@@ -1,11 +1,11 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 using Moq;

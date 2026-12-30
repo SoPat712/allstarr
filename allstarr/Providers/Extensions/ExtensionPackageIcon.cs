@@ -1,5 +1,4 @@
 using allstarr.Core.Artwork;
-using allstarr.Core.Extensions;
 using allstarr.Core.Storage;
 
 namespace allstarr.Providers.Extensions;

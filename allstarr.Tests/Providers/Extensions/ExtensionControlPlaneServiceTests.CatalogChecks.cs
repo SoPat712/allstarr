@@ -1,13 +1,15 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Apple;
 using allstarr.Core.Providers;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Health;
-using allstarr.Core.Routing;
-using allstarr.Models.Settings;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -75,7 +77,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         var registry = new ProviderRegistry([]);
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
         await using var runtime = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance), options,
             _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
         await runtime.ActivateAsync(package.Id, package.Revision);

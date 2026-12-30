@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Storage;
-using allstarr.Services.Spotify;
+using allstarr.Providers.Spotify;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;

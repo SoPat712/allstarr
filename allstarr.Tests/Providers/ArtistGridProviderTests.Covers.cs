@@ -1,11 +1,10 @@
 using System.Collections.Immutable;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.ArtistGrid;
-using allstarr.Core.Routing;
+using allstarr.Providers.ArtistGrid;
 using allstarr.Core.Settings;
 using allstarr.Services.Jellyfin;
 using Moq;

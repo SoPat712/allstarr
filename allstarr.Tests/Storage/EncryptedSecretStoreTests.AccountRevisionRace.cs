@@ -1,6 +1,6 @@
 using System.Data.Common;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

@@ -4,7 +4,7 @@ using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 /// <param name="State"><c>not_built</c>, <c>building</c> (an earlier index stays in use meanwhile) or <c>built</c>.</param>
 /// <param name="StoredLists">Lists on disk, those of an unfinished build included; the next build goes on from them.</param>

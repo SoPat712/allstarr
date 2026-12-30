@@ -1,12 +1,11 @@
 using System.Text.Json;
 using System.Diagnostics;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Jellyfin;
 using allstarr.Core.Matching;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
-using allstarr.Core.Routing;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;

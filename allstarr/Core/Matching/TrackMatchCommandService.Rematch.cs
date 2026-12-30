@@ -1,5 +1,5 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -611,7 +611,7 @@ public sealed partial class TrackMatchCommandService
         IReadOnlySet<Guid> unavailableIdentities,
         CancellationToken cancellationToken)
     {
-        var providerId = allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(
+        var providerId = allstarr.Providers.Apple.AppleMusicClient.NormalizeProviderId(
             song.ExternalProvider!);
         var externalId = song.ExternalId!.Trim();
         var externalHash = CanonicalCatalogKeys.Hash(externalId);

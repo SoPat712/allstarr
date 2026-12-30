@@ -1,7 +1,6 @@
-using allstarr.Models.Settings;
 using Microsoft.Extensions.Options;
 
-namespace allstarr.Services.Spotify;
+namespace allstarr.Providers.Spotify;
 
 public class SpotifySessionCookieService
 {

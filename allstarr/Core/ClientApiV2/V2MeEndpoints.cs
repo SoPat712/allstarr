@@ -1,7 +1,7 @@
+using allstarr.Core.ListeningHistory;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using allstarr.Core.ClientApi;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;

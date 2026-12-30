@@ -21,10 +21,10 @@ public sealed class UpcomingSongPreparationTests
                 "upcoming-test", context.Deadline, CancellationToken.None, new ProtocolClientDescriptor("client", "other"))
             : Context("other");
         using var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK);
-        var lease = new allstarr.Core.Capabilities.ProviderStreamLease("fixture", new Uri("https://media.example.test/audio"),
+        var lease = new allstarr.Providers.Contracts.ProviderStreamLease("fixture", new Uri("https://media.example.test/audio"),
             context.Deadline, true, true, new("audio/flac", "flac", "flac"),
-            allstarr.Core.Capabilities.ProviderStreamRetryBehavior.DoNotRetry);
-        activity.StreamOpened(client, "next", allstarr.Core.Capabilities.ProviderAudioQuality.Any,
+            allstarr.Providers.Contracts.ProviderStreamRetryBehavior.DoNotRetry);
+        activity.StreamOpened(client, "next", allstarr.Providers.Contracts.ProviderAudioQuality.Any,
             new(response, lease, "apple-musickit", "next"));
         response.Dispose();
         var probe = new PreparationProbe();
@@ -306,10 +306,10 @@ public sealed class UpcomingSongPreparationTests
             new AllstarrPrincipal(Guid.NewGuid(), "subsonic", "backend", "principal", "Listener", false),
             "upcoming-test", DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None, new ProtocolClientDescriptor("client")) : Context();
         using var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK);
-        var lease = new allstarr.Core.Capabilities.ProviderStreamLease("fixture", new Uri("https://media.example.test/audio"),
+        var lease = new allstarr.Providers.Contracts.ProviderStreamLease("fixture", new Uri("https://media.example.test/audio"),
             context.Deadline, true, true, new("audio/flac", "flac", "flac"),
-            allstarr.Core.Capabilities.ProviderStreamRetryBehavior.DoNotRetry);
-        activity.StreamOpened(context, "current", allstarr.Core.Capabilities.ProviderAudioQuality.DataSaver,
+            allstarr.Providers.Contracts.ProviderStreamRetryBehavior.DoNotRetry);
+        activity.StreamOpened(context, "current", allstarr.Providers.Contracts.ProviderAudioQuality.DataSaver,
             new(response, lease, "apple-musickit", "current"));
         var probe = new PreparationProbe();
         using var service = new UpcomingSongPreparation(probe, activity: activity);

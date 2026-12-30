@@ -2,7 +2,7 @@ using allstarr.Core.Caching;
 using System.Net;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;

@@ -3,7 +3,7 @@ using System.Net;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Identity;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;

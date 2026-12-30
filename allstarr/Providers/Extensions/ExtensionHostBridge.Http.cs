@@ -1,10 +1,9 @@
-using allstarr.Core.Extensions;
 using allstarr.Core.Operations;
 using System.Globalization;
 using System.Net;
 using System.Text;
 
-namespace allstarr.Services.Common;
+namespace allstarr.Providers.Extensions;
 
 public partial class ExtensionHostBridge
 {

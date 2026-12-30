@@ -1,5 +1,5 @@
 using System.Data.Common;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Protocols;

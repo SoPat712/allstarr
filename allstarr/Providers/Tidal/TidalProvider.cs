@@ -1,3 +1,4 @@
+using allstarr.Core.Providers;
 // Catalog endpoints, the ISRC filter and artwork addresses follow binimum/hifi-api (main.py), revision
 // bf46988bff97bd2609a4fe92c91b573b60c41b8f, a fork of sachinsenal0x64/hifi, licensed under MIT;
 // the notice is in docs/architecture/reference-projects.md.
@@ -5,12 +6,12 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 
-namespace allstarr.Core.Providers.Tidal;
+namespace allstarr.Providers.Tidal;
 
 /// <summary>
 /// Tidal's catalog read with the selected listener's own account. Every call carries that account's access

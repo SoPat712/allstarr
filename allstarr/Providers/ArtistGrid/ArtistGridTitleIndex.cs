@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 /// <summary>One stored list's playable songs, as <see cref="ArtistGridTitleIndex"/> searches them.</summary>
 /// <param name="Titles">See <see cref="ArtistGridTitleIndex.Pack"/>.</param>

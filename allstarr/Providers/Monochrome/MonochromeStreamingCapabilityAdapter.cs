@@ -4,10 +4,10 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace allstarr.Core.Providers.Monochrome;
+namespace allstarr.Providers.Monochrome;
 
 public sealed class MonochromeStreamingCapabilityAdapter(
     HttpClient http,

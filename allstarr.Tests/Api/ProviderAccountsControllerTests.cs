@@ -1,13 +1,15 @@
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
 using allstarr.Core.Caching;
 using allstarr.Core.Providers;
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Health;
 using allstarr.Core.Operations;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Apple;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
@@ -777,16 +779,16 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
     [Fact]
     public async Task RouteResolutionDistinguishesPrivateAccountFromMissingSignIn()
     {
-        var health = new Mock<allstarr.Core.Routing.IProviderRouteHealthSource>();
+        var health = new Mock<allstarr.Providers.Contracts.IProviderRouteHealthSource>();
         health.Setup(item => item.Get(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<ProviderCapabilityKind>()))
-            .Returns(new allstarr.Core.Routing.ProviderRouteHealthSnapshot(allstarr.Core.Routing.ProviderRouteHealthState.Unknown, false));
-        var resolver = new allstarr.Core.Routing.DurableProviderRouteAccountResolver(new(_factory), health.Object);
+            .Returns(new allstarr.Providers.Contracts.ProviderRouteHealthSnapshot(allstarr.Providers.Contracts.ProviderRouteHealthState.Unknown, false));
+        var resolver = new allstarr.Providers.Contracts.DurableProviderRouteAccountResolver(new(_factory), health.Object);
         var actor = new ProviderActorContext(ProviderActorKind.User, _otherUserId, new("jellyfin", "fixture", "b"));
-        var request = new allstarr.Core.Routing.ProviderRouteAccountRequest(actor, "apple-musickit", ProviderCapabilityKind.Streaming, null);
+        var request = new allstarr.Providers.Contracts.ProviderRouteAccountRequest(actor, "apple-musickit", ProviderCapabilityKind.Streaming, null);
         Assert.Null(await resolver.ResolveAsync(request));
         var account = await CreateUserAccount(_userId, "apple-musickit", "Connection");
-        await Assert.ThrowsAsync<allstarr.Core.Routing.ProviderAccountAudienceDeniedException>(() => resolver.ResolveAsync(request));
-        await Assert.ThrowsAsync<allstarr.Core.Routing.ProviderAccountAudienceDeniedException>(() =>
+        await Assert.ThrowsAsync<allstarr.Providers.Contracts.ProviderAccountAudienceDeniedException>(() => resolver.ResolveAsync(request));
+        await Assert.ThrowsAsync<allstarr.Providers.Contracts.ProviderAccountAudienceDeniedException>(() =>
             resolver.ResolveAsync(request with { RequestedAccountId = account.Id }));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             resolver.ResolveAsync(request with { RequestedAccountId = Guid.CreateVersion7() }));
@@ -801,11 +803,11 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         var shared = await CreateUserAccount(_userId, "spotify", "Shared connection");
         await Controller(Session(_userId, administrator: true)).UpdateAudience(shared.Id, new() { Scope = "Shared" });
         var personal = await CreateUserAccount(_userId, "spotify", "Personal connection");
-        var health = new Mock<allstarr.Core.Routing.IProviderRouteHealthSource>();
+        var health = new Mock<allstarr.Providers.Contracts.IProviderRouteHealthSource>();
         health.Setup(item => item.Get("spotify", It.IsAny<Guid?>(), ProviderCapabilityKind.Playlist))
-            .Returns((string _, Guid? id, ProviderCapabilityKind _) => new allstarr.Core.Routing.ProviderRouteHealthSnapshot(
-                id == personal.Id ? allstarr.Core.Routing.ProviderRouteHealthState.Degraded : allstarr.Core.Routing.ProviderRouteHealthState.Healthy, false));
-        var resolver = new allstarr.Core.Routing.DurableProviderRouteAccountResolver(new(_factory), health.Object);
+            .Returns((string _, Guid? id, ProviderCapabilityKind _) => new allstarr.Providers.Contracts.ProviderRouteHealthSnapshot(
+                id == personal.Id ? allstarr.Providers.Contracts.ProviderRouteHealthState.Degraded : allstarr.Providers.Contracts.ProviderRouteHealthState.Healthy, false));
+        var resolver = new allstarr.Providers.Contracts.DurableProviderRouteAccountResolver(new(_factory), health.Object);
         var actor = new ProviderActorContext(ProviderActorKind.User, _userId, new("jellyfin", "fixture", "a"));
         Assert.Equal(personal.Id, (await resolver.ResolveAsync(new(actor, "spotify", ProviderCapabilityKind.Playlist, null)))!.Account.AccountId);
     }

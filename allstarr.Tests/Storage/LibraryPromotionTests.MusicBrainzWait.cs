@@ -2,7 +2,7 @@ using allstarr.Core.Enrichment;
 using allstarr.Core.Storage;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 

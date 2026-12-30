@@ -2,9 +2,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.Qobuz;
+namespace allstarr.Providers.Qobuz;
 
 /// <summary>Resolves signed Qobuz media requests using only the supplied account credential.</summary>
 public sealed class QobuzMediaClient(HttpClient http, QobuzBundleService bundles, ILogger<QobuzMediaClient> logger)

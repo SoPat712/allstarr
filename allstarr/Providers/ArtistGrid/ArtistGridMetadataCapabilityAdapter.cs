@@ -1,6 +1,6 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 public sealed partial class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapability
 {

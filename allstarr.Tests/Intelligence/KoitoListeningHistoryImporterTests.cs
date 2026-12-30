@@ -1,5 +1,5 @@
+using allstarr.Core.ListeningHistory;
 using System.Text.Json;
-using allstarr.Core.Intelligence;
 
 namespace allstarr.Tests;
 

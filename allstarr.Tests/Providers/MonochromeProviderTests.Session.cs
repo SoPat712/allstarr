@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Monochrome;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Monochrome;
 
 namespace allstarr.Tests.Providers;
 

@@ -1,3 +1,4 @@
+using allstarr.Providers.Spotify;
 using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using allstarr.Core.Operations;
@@ -17,7 +18,7 @@ using allstarr.Services.Admin;
 using allstarr.Filters;
 using allstarr.Core.Protocols.Jellyfin;
 using allstarr.Core.Protocols;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Favorites;
 using allstarr.Core.Playback;
 using allstarr.Core.Matching;

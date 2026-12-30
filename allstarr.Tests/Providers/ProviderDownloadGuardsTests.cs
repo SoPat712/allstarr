@@ -1,7 +1,7 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Providers.Deezer;
-using allstarr.Core.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Qobuz;
 
 namespace allstarr.Tests;
 

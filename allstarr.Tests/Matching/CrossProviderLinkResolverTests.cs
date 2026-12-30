@@ -1,10 +1,10 @@
 using allstarr.Core.Caching;
 using System.Collections.Immutable;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;

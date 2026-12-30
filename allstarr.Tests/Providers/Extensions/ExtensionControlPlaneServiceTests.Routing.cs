@@ -4,14 +4,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Health;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -224,7 +223,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         var registry = new ProviderRegistry([]);
         // Started but not yet restored: the package is active in the database and has no runtime.
         await using var idle = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, fixture.Clients,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(MockBehavior.Strict),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(MockBehavior.Strict),
             fixture.Artifacts, fixture.Options, _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
 
         Assert.True(await new ProviderCheckSessions(_factory, runtime).IsSignedInAsync(fixture.Signed.ExtensionId, fixture.Account.Id, default));
@@ -247,7 +246,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         var artifacts = new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance);
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var runtime = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(MockBehavior.Strict),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(MockBehavior.Strict),
             artifacts, options,
             _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance, timeProvider: clock);
         var signed = await RoutingPackageAsync(signedName, requiresPreparation);

@@ -1,4 +1,4 @@
-using allstarr.Core.Providers.ArtistGrid;
+using allstarr.Providers.ArtistGrid;
 using allstarr.Filters;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Antiforgery;

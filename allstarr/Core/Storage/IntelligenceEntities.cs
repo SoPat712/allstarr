@@ -1,4 +1,4 @@
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.Storage;
 
 public enum ListeningEventState { Playing, Completed, Skipped, Abandoned }
 

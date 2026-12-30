@@ -1,6 +1,6 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Matching;

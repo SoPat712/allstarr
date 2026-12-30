@@ -1,5 +1,4 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playback;
 using allstarr.Core.Providers;
 using Acornima.Ast;
@@ -10,7 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace allstarr.Services.Common;
+namespace allstarr.Providers.Extensions;
 
 public sealed record ExtensionRuntimePermissionSet(
     IReadOnlySet<string> NetworkOrigins,
@@ -337,7 +336,7 @@ public class ExtensionSandbox
     {
         var engine = slot.Engine;
         var callerToken = ExtensionArtifactInvocationScope.Current?.CancellationToken ?? cancellationToken;
-        var historyScope = allstarr.Core.Intelligence.HistoryRequestBudget.Current;
+        var historyScope = allstarr.Core.ListeningHistory.HistoryRequestBudget.Current;
         using var history = historyScope == null ? null : CancellationTokenSource.CreateLinkedTokenSource(callerToken, historyScope.Token);
         if (history != null) callerToken = history.Token;
         using var budget = new ExtensionInvocationBudget(hook == "download" ? _downloadTimeout : _hookTimeout, callerToken, _timeProvider,
@@ -405,7 +404,7 @@ public class ExtensionSandbox
             Monitor.Enter(held.Gate);
             return new(held);
         }
-        var history = allstarr.Core.Intelligence.HistoryRequestBudget.Current;
+        var history = allstarr.Core.ListeningHistory.HistoryRequestBudget.Current;
         for (var attempt = 0; ; attempt++)
         {
             // The first engine is tried first, so a quiet extension keeps all its script state in one place.

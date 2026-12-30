@@ -1,9 +1,10 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playback;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 using allstarr.Services.Scrobbling;
 using Microsoft.EntityFrameworkCore;

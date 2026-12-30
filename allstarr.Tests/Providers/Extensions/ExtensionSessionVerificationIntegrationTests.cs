@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Jobs;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.DataProtection;
@@ -364,7 +364,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         var downloads = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "automatic-downloads") };
         var protection = new EphemeralDataProtectionProvider();
         ExtensionRuntimeCoordinator CreateRuntime() => new(_factory, _service, registry, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), downloads, audioVerifier: FixtureAudioVerifier.Instance), downloads,
             config, NullLogger<ExtensionRuntimeCoordinator>.Instance, dataProtectionProvider: protection, timeProvider: clock,
             sessionVerification: new(clients.Object, config), sessionJobs: queue);

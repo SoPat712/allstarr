@@ -1,6 +1,6 @@
 using System.Text;
 using System.Xml;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Models.Lyrics;
 

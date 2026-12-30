@@ -1,7 +1,7 @@
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
 {

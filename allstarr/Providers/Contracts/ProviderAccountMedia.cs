@@ -3,7 +3,7 @@ using System.Text;
 using allstarr.Core.Operations;
 using allstarr.Core.Providers;
 
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 /// <summary>What the built-in adapters that stream and download with a listener's account do alike.</summary>
 internal static class ProviderAccountMedia

@@ -2,10 +2,9 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Filters;
-using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
-using allstarr.Services.AppleMusic;
+using allstarr.Providers.Apple;
 using allstarr.Core.Operations;
 
 namespace allstarr.Controllers;

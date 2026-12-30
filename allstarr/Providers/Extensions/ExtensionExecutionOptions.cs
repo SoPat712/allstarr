@@ -1,4 +1,4 @@
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 public sealed class ExtensionExecutionOptions
 {

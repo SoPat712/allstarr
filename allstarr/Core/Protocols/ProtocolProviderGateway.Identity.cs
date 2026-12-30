@@ -1,5 +1,5 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
@@ -471,7 +471,7 @@ public sealed partial class ProtocolProviderGateway
                     ExternalProvider = candidate.Provider.Id,
                     ExternalId = candidate.TrackId!.Value
                 }).ToList();
-        var candidates = new List<allstarr.Core.Routing.ProviderRouteCandidate<IProviderMetadataCapability>>();
+        var candidates = new List<allstarr.Providers.Contracts.ProviderRouteCandidate<IProviderMetadataCapability>>();
         while (displayOrder.Count > 0)
         {
             var chosen = ChooseDisplaySource(protocol, displayOrder, ResolveProviderOrder(ProviderCapabilityKind.Metadata, policy));

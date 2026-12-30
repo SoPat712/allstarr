@@ -1,6 +1,7 @@
+using allstarr.Core.Providers;
 using System.Security.Cryptography;
 using System.Text.Json;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Jobs;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
@@ -8,7 +9,7 @@ using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace allstarr.Core.Providers.Monochrome;
+namespace allstarr.Providers.Monochrome;
 
 /// <summary>What the stream adapter needs from Monochrome's playback session.</summary>
 public interface IMonochromeSessionSource

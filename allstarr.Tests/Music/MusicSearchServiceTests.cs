@@ -21,7 +21,7 @@ public sealed class MusicSearchServiceTests
     public async Task CleanOnlySearchAndMixKeepVerifiedProviderWhenNativeCopyIsUnknown(ProtocolKind protocol)
     {
         var policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
-            System.Collections.Immutable.ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind,
+            System.Collections.Immutable.ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind,
                 System.Collections.Immutable.ImmutableArray<string>>.Empty,
             System.Collections.Immutable.ImmutableHashSet<string>.Empty, "Lossless", 0.07)
         { Preferences = new("CleanOnly") };

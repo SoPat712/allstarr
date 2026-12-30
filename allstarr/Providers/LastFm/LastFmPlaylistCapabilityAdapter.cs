@@ -4,12 +4,12 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 
-namespace allstarr.Core.Providers.LastFm;
+namespace allstarr.Providers.LastFm;
 
 public sealed class LastFmPlaylistCapabilityAdapter(
     HttpClient http,

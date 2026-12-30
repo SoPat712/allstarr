@@ -1,8 +1,8 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Common;
 
-namespace allstarr.Core.Providers.AppleMusicKit;
+namespace allstarr.Providers.Apple;
 
 public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCapability
 {

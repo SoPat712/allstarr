@@ -96,7 +96,7 @@ public sealed class GlobalExceptionHandlerTests
         var context = new DefaultHttpContext();
         context.Request.Path = path;
         context.Response.Body = new MemoryStream();
-        var paused = new ProtocolProviderUnavailableException(new(allstarr.Core.Capabilities.ProviderErrorKind.CapabilityUnavailable,
+        var paused = new ProtocolProviderUnavailableException(new(allstarr.Providers.Contracts.ProviderErrorKind.CapabilityUnavailable,
             seconds is { } wait ? TimeSpan.FromSeconds(wait) : null));
 
         Assert.True(await handler.TryHandleAsync(context, paused, default));
@@ -127,7 +127,7 @@ public sealed class GlobalExceptionHandlerTests
         var handler = new GlobalExceptionHandler(logger);
         foreach (var exception in new Exception[]
                  {
-                     new ProtocolProviderUnavailableException(new(allstarr.Core.Capabilities.ProviderErrorKind.TransientFailure)),
+                     new ProtocolProviderUnavailableException(new(allstarr.Providers.Contracts.ProviderErrorKind.TransientFailure)),
                      new OperationCanceledException("fixture"),
                      new NotSupportedException("fixture")
                  })

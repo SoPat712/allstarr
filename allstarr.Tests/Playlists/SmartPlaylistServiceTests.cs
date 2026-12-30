@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Favorites;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
@@ -44,7 +43,7 @@ public sealed partial class SmartPlaylistServiceTests : IAsyncLifetime
             .ReturnsAsync(new BackendLibraryAccess(true, ["music"]));
         policies.Setup(item => item.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(new EffectiveProviderPolicySnapshot(
-                ImmutableDictionary<allstarr.Core.Capabilities.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
+                ImmutableDictionary<allstarr.Providers.Contracts.ProviderCapabilityKind, ImmutableArray<string>>.Empty,
                 ImmutableHashSet<string>.Empty, "Lossless", .07)
             { Preferences = new(filter) }));
         jobs = new DurableJobQueue(factory, new(), new(new()), clock);

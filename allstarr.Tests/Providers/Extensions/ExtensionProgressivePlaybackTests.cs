@@ -2,10 +2,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Collections.Concurrent;
 using System.Threading.Channels;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
-using allstarr.Core.Extensions;
-using allstarr.Services.Common;
+using allstarr.Providers.Extensions;
 using Moq;
 
 namespace allstarr.Tests;

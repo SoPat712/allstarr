@@ -31,6 +31,8 @@ for source in (engine, rules):
         renames.setdefault(name, "ReplayBaseline" + name)
 
 def renamed(source):
+    # The frozen copy names the namespace these contracts had at the time.
+    source = source.replace("allstarr.Core.Capabilities", "allstarr.Providers.Contracts")
     return re.sub(r"\b(" + "|".join(map(re.escape, renames)) + r")\b",
                   lambda match: renames[match.group()], source)
 

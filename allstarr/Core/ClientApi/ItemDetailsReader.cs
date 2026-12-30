@@ -3,7 +3,7 @@ using allstarr.Core.Caching;
 using allstarr.Core.Operations;
 using System.Diagnostics;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Favorites;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Downloads;

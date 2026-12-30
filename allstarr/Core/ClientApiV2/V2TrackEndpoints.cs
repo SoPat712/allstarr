@@ -150,7 +150,7 @@ public sealed class V2TrackEndpoints(V2TrackReader reader, V2TrackViewReader vie
             return value == null || value.Samples.Count + value.SampledBy.Count + value.Covers.Count + value.CoveredBy.Count == 0
                 ? (null, "none") : (value, "ok");
         }
-        catch (Exception error) when (error is allstarr.Services.MusicBrainz.MusicBrainzLookupException or HttpRequestException ||
+        catch (Exception error) when (error is allstarr.Providers.MusicBrainz.MusicBrainzLookupException or HttpRequestException ||
             error is OperationCanceledException && !execution.CancellationToken.IsCancellationRequested)
         {
             // MusicBrainz refused, was down or too slow; the track still answers and the app can ask again later.

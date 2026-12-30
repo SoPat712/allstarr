@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using allstarr.Services.Common;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 /// <summary>Which kinds of release a listener sees in New releases; the rest are listed as left out.</summary>
 public sealed record ReleaseContentSwitches(bool IncludeLive, bool IncludeRemixes, bool IncludeCompilations);

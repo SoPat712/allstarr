@@ -1,7 +1,7 @@
+using allstarr.Core.ListeningHistory;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using allstarr.Core.ClientApiV2;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Services.Jellyfin;

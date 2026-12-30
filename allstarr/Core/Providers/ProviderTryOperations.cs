@@ -1,7 +1,7 @@
 using allstarr.Core.Artwork;
 using System.Text.RegularExpressions;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Providers.Lyrics;
 using System.Globalization;
 

@@ -2,10 +2,10 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using static allstarr.Core.Intelligence.ListeningHistoryExportFields;
+using allstarr.Providers.Contracts;
+using static allstarr.Core.ListeningHistory.ListeningHistoryExportFields;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 // Apple's data export (privacy.apple.com, "Apple Media Services information"). Its play log has exact times but only
 // song and album names, so each play takes its artist and Apple song id from the daily history (same UTC day and hour)

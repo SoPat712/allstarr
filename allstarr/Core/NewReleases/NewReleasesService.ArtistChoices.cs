@@ -1,8 +1,8 @@
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Core.ListeningHistory;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 public sealed record ReleaseArtistCandidate(string ProviderId, string ArtistId, string DisplayName,
     string ServiceName, string? ImageUrl, string[] Hints);

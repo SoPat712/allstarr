@@ -2,9 +2,9 @@ using allstarr.Core.Playback;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Headers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
-namespace allstarr.Core.Providers.Monochrome;
+namespace allstarr.Providers.Monochrome;
 
 internal static class MonochromeAudioFormat
 {

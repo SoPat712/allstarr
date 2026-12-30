@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

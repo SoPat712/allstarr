@@ -1,7 +1,7 @@
 using System.Buffers.Text;
 using System.Text;
 
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 /// <summary>
 /// A stand-in id for an artist a service names without an id. It carries the name, so opening it finds the service's own

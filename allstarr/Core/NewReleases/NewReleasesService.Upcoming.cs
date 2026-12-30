@@ -2,10 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Storage;
 using allstarr.Services.Common;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 public sealed partial class NewReleasesService
 {

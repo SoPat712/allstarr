@@ -1,9 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
-using allstarr.Core.Routing;
 
 namespace allstarr.Core.Protocols;
 

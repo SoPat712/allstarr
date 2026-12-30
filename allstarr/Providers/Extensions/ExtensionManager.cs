@@ -1,4 +1,3 @@
-using allstarr.Core.Extensions;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;
@@ -9,7 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace allstarr.Services.Common;
+namespace allstarr.Providers.Extensions;
 
 public class ExtensionManager : IDisposable
 {

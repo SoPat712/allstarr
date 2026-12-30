@@ -1,11 +1,12 @@
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
 using allstarr.Core.Providers;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
-using allstarr.Models.Settings;
-using allstarr.Services.AppleMusic;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Operations;
 using allstarr.Core.Health;
 using allstarr.Core.Identity;
@@ -22,7 +23,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void TheFrozenBuiltInTidalSourceIsNotAKnownProviderUntilItIsRegistered()
     {
-        Assert.False(allstarr.Core.Providers.Tidal.TidalProviderRegistration.Offered);
+        Assert.False(allstarr.Providers.Tidal.TidalProviderRegistration.Offered);
         var manager = CreateManager(new Dictionary<string, string?>());
 
         Assert.False(manager.IsKnownProvider("tidal"));
@@ -233,7 +234,7 @@ public sealed partial class ProviderStatusManagerTests
             return response;
         });
         using var http = new HttpClient(handler);
-        var registry = new ProviderRegistry([allstarr.Core.Providers.Monochrome.MonochromeProviderRegistration.CreateRegistration(new(http))]);
+        var registry = new ProviderRegistry([allstarr.Providers.Monochrome.MonochromeProviderRegistration.CreateRegistration(new(http))]);
         var manager = CreateManager(new Dictionary<string, string?>(), providerRegistry: registry);
         Assert.True(manager.CanTestAccountFreeCapability("monochrome", "streaming"));
         var result = await manager.TestAccountFreeProviderCapabilityAsync("monochrome", "streaming");
@@ -433,7 +434,7 @@ public sealed partial class ProviderStatusManagerTests
         Assert.Equal(observationIsNewer ? 10 : 20, status.LatencyMilliseconds);
         Assert.Equal(observationIsNewer ? observationHealthy ? null : "transient-failure" : recorded.ReasonCode, status.ReasonCode);
         Assert.False(status.CircuitOpen);
-        Assert.Equal(allstarr.Core.Routing.ProviderRouteHealthState.Unknown,
+        Assert.Equal(allstarr.Providers.Contracts.ProviderRouteHealthState.Unknown,
             health.GetRouteStatus("deezer", null, ProviderCapabilityKind.Metadata).State);
     }
 
@@ -1075,7 +1076,7 @@ public sealed partial class ProviderStatusManagerTests
                 ? Json(HttpStatusCode.OK, "{\"lyrics\":{\"syncType\":\"UNSYNCED\",\"lines\":[{\"words\":\"Synthetic words\"}]}}") :
             SpotifyTime());
         var manager = CreateManager(new Dictionary<string, string?>(),
-            httpClientFactory: new HandlerHttpClientFactory(handler, allstarr.Core.Providers.Spotify.SpotifyPlaylistCapabilityAdapter.HttpClientName),
+            httpClientFactory: new HandlerHttpClientFactory(handler, allstarr.Providers.Spotify.SpotifyPlaylistCapabilityAdapter.HttpClientName),
             spotifySettings: new SpotifyApiSettings { Enabled = true, SessionCookie = "deployment-cookie" });
         var accountId = Guid.CreateVersion7();
         var secrets = new Dictionary<string, string> { ["sessioncookie"] = "account-cookie" };
@@ -1322,7 +1323,7 @@ public sealed partial class ProviderStatusManagerTests
             services: services ?? (providerRegistry == null
                 ? null
                 : new ServiceCollection().AddSingleton(providerRegistry)
-                    .AddSingleton(Mock.Of<allstarr.Core.Routing.IProviderRouteAccountResolver>())
+                    .AddSingleton(Mock.Of<allstarr.Providers.Contracts.IProviderRouteAccountResolver>())
                     .AddSingleton<ProviderDiagnosticExecutionFactory>().AddSingleton<ProviderTryOperations>()
                     .BuildServiceProvider()),
             clock: clock);

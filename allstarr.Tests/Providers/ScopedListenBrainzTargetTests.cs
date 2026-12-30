@@ -1,6 +1,7 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Net;
 using System.Text.Json;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Playback;
 using allstarr.Services.Scrobbling;
 
@@ -287,7 +288,7 @@ public sealed class ScopedLastFmTargetTests
     public async Task ProRequiredReadRefusalDoesNotStopScrobbles()
     {
         var handler = new CaptureHandler();
-        var readAccess = new allstarr.Core.Providers.LastFm.LastFmReadAccess();
+        var readAccess = new allstarr.Providers.LastFm.LastFmReadAccess();
         readAccess.Refused("key");
         var target = new LastFmScopedPlaybackScrobbleTarget(new HttpClient(handler), new AccountAccessor(), readAccess: readAccess);
 

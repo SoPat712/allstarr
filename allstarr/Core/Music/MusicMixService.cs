@@ -208,7 +208,7 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
             songs.Select(song => song.WithTasteReason(song.TasteReason)).ToArray();
     }
 
-    private sealed record StoredItemMix(Song[] Songs, TimeSpan?[] Durations, allstarr.Core.Capabilities.ProviderExternalResourceId[][] Routes);
+    private sealed record StoredItemMix(Song[] Songs, TimeSpan?[] Durations, allstarr.Providers.Contracts.ProviderExternalResourceId[][] Routes);
     private sealed record CachedItemMix(DateTimeOffset ExpiresAt, IReadOnlyList<Song> Songs);
 
     // Keep the same seed stable across retries and process restarts.

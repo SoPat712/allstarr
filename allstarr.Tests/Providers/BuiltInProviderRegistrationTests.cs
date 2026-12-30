@@ -1,13 +1,11 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Providers;
-using allstarr.Core.Providers.Deezer;
-using allstarr.Core.Providers.AppleMusicKit;
-using allstarr.Core.Providers.AppleDownload;
-using allstarr.Core.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Apple;
+using allstarr.Providers.Qobuz;
 using allstarr.Core.Downloads;
 using allstarr.Models.Settings;
-using allstarr.Services.AppleMusic;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Models.Lyrics;
 using Microsoft.Extensions.Configuration;
@@ -43,7 +41,7 @@ public sealed class BuiltInProviderRegistrationTests
         var services = new ServiceCollection();
         services.AddSingleton<allstarr.Core.Caching.IApplicationCache>(new TestMemoryApplicationCache());
         services.AddOptions<CacheSettings>();
-        services.AddSingleton<allstarr.Services.Lyrics.LrclibService>();
+        services.AddSingleton<allstarr.Providers.Lrclib.LrclibService>();
         services.AddSingleton(Mock.Of<IProviderAccountSecretAccessor>());
         services.AddSingleton(new AppleMusicKitMetadataCapabilityAdapter(AppleProviderTestFactory.Client()));
         services.AddSingleton(Mock.Of<allstarr.Core.Matching.ITrackIdentityService>());

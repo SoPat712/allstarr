@@ -1,11 +1,10 @@
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Extensions;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Extensions;
 using allstarr.Core.Downloads;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
@@ -364,7 +363,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(new HttpClient());
         var coordinator = new ExtensionRuntimeCoordinator(_factory, _service, registrationGate, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(),
                 new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "download-workspaces") }, audioVerifier: FixtureAudioVerifier.Instance),
             new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "download-workspaces") },
@@ -478,7 +477,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, false));
         var runtime = Path.Combine(_root, "extensions", ".runtime", package.ExtensionId);
         var source = Path.Combine(runtime, "sessions", "local");
-        var oldSandbox = new allstarr.Services.Common.ExtensionSandbox(package.PackagePath, package.ManifestJson,
+        var oldSandbox = new allstarr.Providers.Extensions.ExtensionSandbox(package.PackagePath, package.ManifestJson,
             await File.ReadAllTextAsync(Path.Combine(package.PackagePath, "index.js")), clients.Object, NullLogger.Instance,
             new(new HashSet<string>(["https://api.example.test/"]), new HashSet<string>(), new HashSet<string>()),
             runtime, protection.CreateProtector("allstarr.extensions.signed-session.v1"), source);
@@ -619,7 +618,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         var descriptorRegistry = new ProviderRegistry([]);
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "other-downloads") };
         var restored = new ExtensionRuntimeCoordinator(_factory, _service, descriptorRegistry, descriptorRegistry,
-            Mock.Of<IHttpClientFactory>(), Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<IHttpClientFactory>(), Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance), options,
             _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance, protection);
         await restored.StartAsync(default);
@@ -683,7 +682,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         clients.Setup(item => item.CreateClient(It.IsAny<string>()))
             .Returns(() => new HttpClient(new SignedSessionHandler(), disposeHandler: false));
         var coordinator = new ExtensionRuntimeCoordinator(_factory, _service, new PausedProviderRegistration(registry),
-            registry, clients.Object, Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            registry, clients.Object, Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(),
                 new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "download-workspaces") }, audioVerifier: FixtureAudioVerifier.Instance),
             new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "download-workspaces") },
@@ -775,7 +774,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, false));
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
         var coordinator = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance), options,
             _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
         package = await coordinator.ActivateAsync(package.Id, package.Revision);
@@ -1057,7 +1056,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, false));
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
         return new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, clients.Object,
-            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Mock.Of<allstarr.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance), options,
             _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance, protection);
     }

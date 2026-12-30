@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using Jint;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 internal sealed class ExtensionInvocationBudget : IDisposable
 {

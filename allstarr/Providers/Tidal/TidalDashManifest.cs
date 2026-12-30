@@ -5,7 +5,7 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace allstarr.Core.Providers.Tidal;
+namespace allstarr.Providers.Tidal;
 
 /// <summary>
 /// A Tidal DASH manifest flattened to its segment addresses. Hi-res FLAC arrives as fragmented MP4: the

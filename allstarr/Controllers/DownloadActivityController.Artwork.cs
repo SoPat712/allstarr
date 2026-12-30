@@ -1,7 +1,7 @@
 using allstarr.Core.Artwork;
 using allstarr.Core.Playback;
 using allstarr.Core.Downloads;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Admin;
 using allstarr.Core.Protocols;
 using Microsoft.EntityFrameworkCore;

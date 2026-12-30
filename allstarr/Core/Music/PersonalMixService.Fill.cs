@@ -1,9 +1,8 @@
 using allstarr.Core.AudioMuse;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;

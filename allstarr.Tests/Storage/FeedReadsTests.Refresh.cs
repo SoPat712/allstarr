@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
 using System.Collections.Immutable;
 using System.Diagnostics;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;

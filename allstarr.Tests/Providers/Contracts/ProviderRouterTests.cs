@@ -1,7 +1,6 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Moq;
 
@@ -145,7 +144,7 @@ public sealed partial class ProviderRouterTests
         var accounts = new FakeAccountResolver();
         var http = new HttpClient();
         var client = AppleProviderTestFactory.Client();
-        var router = Router([allstarr.Core.Providers.AppleMusicKit.AppleMusicKitPlaylistCapabilityAdapter.CreateRegistration(
+        var router = Router([allstarr.Providers.Apple.AppleMusicKitPlaylistCapabilityAdapter.CreateRegistration(
             new(client, http), new(client))], accounts);
         var actor = new ProviderActorContext(ProviderActorKind.PublicRead, null);
         var metadata = await router.PlanAsync<IProviderMetadataCapability>(Request(ProviderCapabilityKind.Metadata, ["apple-musickit"], actor: actor));
@@ -162,7 +161,7 @@ public sealed partial class ProviderRouterTests
     {
         var identity = new FakeIdentityService(ProviderIdentityVerification.Verified);
         var client = AppleProviderTestFactory.Client();
-        var router = Router([allstarr.Core.Providers.AppleMusicKit.AppleMusicKitPlaylistCapabilityAdapter.CreateRegistration(
+        var router = Router([allstarr.Providers.Apple.AppleMusicKitPlaylistCapabilityAdapter.CreateRegistration(
             new(client, new HttpClient()), new(client))], identity: identity);
         var allowed = await router.PlanAsync<IProviderMetadataCapability>(Request(ProviderCapabilityKind.Metadata,
             [alias, "apple-musickit"], source: Track(alias, "123"), policy: Policy(allowedProviders: [alias])));

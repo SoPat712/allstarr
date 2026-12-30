@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Settings;
 using allstarr.Filters;
 using allstarr.Services.Admin;

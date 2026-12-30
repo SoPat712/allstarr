@@ -1,7 +1,7 @@
 using System.Threading.Channels;
 using System.Collections.Concurrent;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
 using allstarr.Core.Jobs;
 using allstarr.Core.Protocols;

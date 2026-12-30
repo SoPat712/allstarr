@@ -1,4 +1,4 @@
-using allstarr.Core.Intelligence;
+using allstarr.Core.ListeningHistory;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Storage;

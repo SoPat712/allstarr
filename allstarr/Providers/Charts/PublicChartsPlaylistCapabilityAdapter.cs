@@ -4,11 +4,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Deezer;
 
-namespace allstarr.Core.Providers.Charts;
+namespace allstarr.Providers.Charts;
 
 /// <summary>
 /// Public charts a synced playlist can follow without an account: Deezer's playlists and genre charts and Apple Music's

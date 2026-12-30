@@ -1,29 +1,27 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Favorites;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.AppleMusicKit;
-using allstarr.Core.Routing;
+using allstarr.Providers.Apple;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Releases;
+namespace allstarr.Core.NewReleases;
 
 public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock,
     IProviderRouter router, IDurableRuntimeSettings settings, IClientEventPublisher? events = null, ILogger<NewReleasesService>? logger = null,
     LibraryArtistIndex? artistIndex = null, IProviderRegistry? registry = null, DurableJobQueue? jobs = null,
     IBackendLibraryAccessResolver? libraryAccess = null, IReleaseNotifications? notifications = null,
-    allstarr.Services.MusicBrainz.IMusicBrainzCatalogClient? musicBrainz = null)
+    allstarr.Providers.MusicBrainz.IMusicBrainzCatalogClient? musicBrainz = null)
 {
     public const string JobType = "releases.poll";
     private static readonly SemaphoreSlim Gate = new(1, 1);

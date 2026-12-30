@@ -1,6 +1,6 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
-using allstarr.Services.AppleMusic;
+using allstarr.Providers.Apple;
 using System.Net;
 using System.Text.Json;
 

@@ -1,12 +1,12 @@
+using allstarr.Core.ListeningHistory;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Playback;

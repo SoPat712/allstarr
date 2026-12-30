@@ -1,12 +1,11 @@
 using System.Collections.Immutable;
 using allstarr.Controllers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.Deezer;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Core.Routing;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.Extensions.Configuration;

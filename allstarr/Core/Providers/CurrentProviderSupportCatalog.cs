@@ -1,4 +1,5 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Tidal;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Admin;
 
 namespace allstarr.Core.Providers;
@@ -23,7 +24,7 @@ public static class CurrentProviderSupportCatalog
 
     // The built-in Tidal source is frozen for 3.0 (TidalProviderRegistration.Offered); it isn't listed while frozen.
     public static IReadOnlyList<AdminUiProviderSupport> All { get; } = Everything()
-        .Where(item => item.Id != Tidal.TidalProvider.StableProviderId || Tidal.TidalProviderRegistration.Offered).ToArray();
+        .Where(item => item.Id != TidalProvider.StableProviderId || TidalProviderRegistration.Offered).ToArray();
 
     // Every source this build has code for, frozen ones included.
     internal static IReadOnlyList<AdminUiProviderSupport> Everything() =>

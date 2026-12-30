@@ -1,4 +1,4 @@
-namespace allstarr.Core.Providers.Spotify;
+namespace allstarr.Providers.Spotify;
 
 public static class SpotifyUserReference
 {

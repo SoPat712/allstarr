@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Core.Operations;
 using allstarr.Core.Identity;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;

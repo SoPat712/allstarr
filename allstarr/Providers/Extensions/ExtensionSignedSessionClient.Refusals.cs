@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Net;
 
-namespace allstarr.Core.Extensions;
+namespace allstarr.Providers.Extensions;
 
 internal sealed partial class ExtensionSignedSessionClient
 {

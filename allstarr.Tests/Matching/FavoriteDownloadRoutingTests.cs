@@ -1,9 +1,8 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Core.Favorites;
 using allstarr.Core.Operations;
-using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using Moq;
 using Microsoft.Extensions.Configuration;

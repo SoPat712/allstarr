@@ -1,11 +1,12 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Globalization;
 using System.Text.Json;
 using allstarr.Core.Operations;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.LastFm;
+using allstarr.Providers.LastFm;
 using allstarr.Models.Settings;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Enrichment;

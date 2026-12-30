@@ -1,4 +1,4 @@
-namespace allstarr.Core.Capabilities;
+namespace allstarr.Providers.Contracts;
 
 public enum ProviderDownloadAvailabilityState
 {

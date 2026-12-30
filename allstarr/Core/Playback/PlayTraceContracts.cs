@@ -15,7 +15,7 @@ public sealed record PlayTraceResolution(Guid? CanonicalRecordingId = null, Guid
     string? Quality = null, Guid? AuthorityId = null, long? AuthorityRevision = null, string? AuthorityKind = null, string? ExternalId = null);
 public sealed record PlayTraceDelivery(long? MaxBitrate, int? MaxSampleRate, int? MaxChannels, int? MaxBitDepth,
     bool Converted, string? Container, string? Codec, long StartTimeTicks,
-    IReadOnlyList<string> Containers, IReadOnlyList<string> Codecs, allstarr.Core.Capabilities.ProviderMediaFormat? Output = null);
+    IReadOnlyList<string> Containers, IReadOnlyList<string> Codecs, allstarr.Providers.Contracts.ProviderMediaFormat? Output = null);
 public sealed record PlayTraceTiming(double ElapsedMs, double? HeadersMs, double? FirstByteMs,
     IReadOnlyList<PlaybackStartPhaseTiming> Phases, int OmittedPhases);
 public sealed record PlayTraceData(Guid OwnerUserId, PlayTraceRequest Request, PlayTraceResolution Resolution,

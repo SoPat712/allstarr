@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 
-namespace allstarr.Services.Common;
+namespace allstarr.Providers.Extensions;
 
 /// <summary>
 /// One file read range by range, for extensions that ask for it with <c>chunked</c>: some media servers slow down or

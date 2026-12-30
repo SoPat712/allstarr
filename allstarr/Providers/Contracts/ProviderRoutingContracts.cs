@@ -1,7 +1,6 @@
-using allstarr.Core.Capabilities;
 using allstarr.Core.Storage;
 
-namespace allstarr.Core.Routing;
+namespace allstarr.Providers.Contracts;
 
 public sealed record ProviderRouteAccountRequest(
     ProviderActorContext Actor,

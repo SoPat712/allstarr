@@ -1,8 +1,8 @@
 using allstarr.Core.Caching;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Contracts;
+using allstarr.Providers.Apple;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 

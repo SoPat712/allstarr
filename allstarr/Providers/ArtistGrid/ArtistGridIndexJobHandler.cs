@@ -1,8 +1,8 @@
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 
-namespace allstarr.Core.Providers.ArtistGrid;
+namespace allstarr.Providers.ArtistGrid;
 
 /// <param name="Refresh">Ask for every list again instead of only the ones that aren't stored yet.</param>
 public sealed record ArtistGridIndexPayload(bool Refresh = false);

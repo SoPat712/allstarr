@@ -1,16 +1,14 @@
+using allstarr.Core.Providers;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
-using allstarr.Core.Providers.AppleMusicKit;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
-using allstarr.Models.Settings;
-using allstarr.Services.AppleMusic;
+using allstarr.Providers.Contracts;
 using Microsoft.Extensions.Options;
 
-namespace allstarr.Core.Providers.AppleDownload;
+namespace allstarr.Providers.Apple;
 
 public sealed class AppleDownloadStreamingCapabilityAdapter : IProviderDownloadStreamingCapability, IProviderAudioFormatSource
 {

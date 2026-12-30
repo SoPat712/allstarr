@@ -1,6 +1,7 @@
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using allstarr.Core.Caching;
 using System.Text.Json;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Models.Settings;

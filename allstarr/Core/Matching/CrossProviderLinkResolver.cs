@@ -1,9 +1,10 @@
+using allstarr.Providers.Apple;
 using allstarr.Services.Common;
 using allstarr.Core.Caching;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
@@ -42,16 +43,16 @@ public sealed class CrossProviderLinkResolver(
         var policy = await policies.ResolveForUserAsync(userId, cancellationToken);
         if (!policy.IsAutomatic(recording.ProviderId)) return [];
         var allowMusicBrainz = policy.IsAutomatic("musicbrainz");
-        var disabled = policy.DisabledProviders.Select(Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId).ToHashSet(StringComparer.Ordinal);
+        var disabled = policy.DisabledProviders.Select(AppleMusicClient.NormalizeProviderId).ToHashSet(StringComparer.Ordinal);
         // Only services that can play the song for this listener are worth a link, which keeps each lookup to a few calls.
         var playable = policy.GetProviderOrder(ProviderCapabilityKind.Streaming)
-            .Select(Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId).ToHashSet(StringComparer.Ordinal);
+            .Select(AppleMusicClient.NormalizeProviderId).ToHashSet(StringComparer.Ordinal);
         var order = policy.GetProviderOrder(ProviderCapabilityKind.Metadata)
-            .Select(Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId)
+            .Select(AppleMusicClient.NormalizeProviderId)
             .Where(id => !disabled.Contains(id) && policy.IsAutomatic(id) && playable.Contains(id))
             .Distinct(StringComparer.Ordinal).Take(32).ToArray();
-        var known = verifiedIdentities.Select(item => Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(item.ProviderId))
-            .Append(Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(recording.ProviderId)).ToHashSet(StringComparer.Ordinal);
+        var known = verifiedIdentities.Select(item => AppleMusicClient.NormalizeProviderId(item.ProviderId))
+            .Append(AppleMusicClient.NormalizeProviderId(recording.ProviderId)).ToHashSet(StringComparer.Ordinal);
         var results = new List<CrossProviderLinkCandidate>();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -212,7 +213,7 @@ public sealed class CrossProviderLinkResolver(
     {
         foreach (var identity in identities.Take(3))
         {
-            var providerId = Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(identity.ProviderId);
+            var providerId = AppleMusicClient.NormalizeProviderId(identity.ProviderId);
             var descriptor = registry.Providers.FirstOrDefault(item => item.Id == providerId)?.Capabilities
                 .FirstOrDefault(item => item.Capability == ProviderCapabilityKind.Metadata);
             if (descriptor is not { HasUsableImplementation: true } || descriptor.AccountRequirement != ProviderAccountRequirement.None ||

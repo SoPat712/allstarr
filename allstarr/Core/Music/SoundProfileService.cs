@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using allstarr.Core.AudioMuse;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;

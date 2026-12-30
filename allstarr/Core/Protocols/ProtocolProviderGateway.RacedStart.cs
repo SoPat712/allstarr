@@ -1,12 +1,11 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
-using allstarr.Core.Routing;
 using allstarr.Core.Settings;
-using SourceOutcome = allstarr.Core.Capabilities.ProviderOutcome<(System.Net.Http.HttpResponseMessage Response,
-    allstarr.Core.Capabilities.ProviderStreamLease Lease)>;
-using SourcePlan = allstarr.Core.Routing.ProviderRoutePlan<allstarr.Core.Capabilities.IProviderStreamingCapability>;
+using SourceOutcome = allstarr.Providers.Contracts.ProviderOutcome<(System.Net.Http.HttpResponseMessage Response,
+    allstarr.Providers.Contracts.ProviderStreamLease Lease)>;
+using SourcePlan = allstarr.Providers.Contracts.ProviderRoutePlan<allstarr.Providers.Contracts.IProviderStreamingCapability>;
 
 namespace allstarr.Core.Protocols;
 

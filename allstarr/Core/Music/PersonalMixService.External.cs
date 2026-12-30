@@ -1,5 +1,7 @@
+using allstarr.Providers.LastFm;
+using allstarr.Providers.ListenBrainz;
 using System.Globalization;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Playlists;
@@ -18,8 +20,8 @@ public sealed partial class PersonalMixService
 
     internal static bool IsExternalLink(PlaylistLinkRecord link) => link.ImportMode == PlaylistImportMode.Linked &&
         (link.SourceProviderId == "listenbrainz" && (link.SourcePlaylistId.StartsWith("createdfor:", StringComparison.Ordinal) ||
-            link.SourcePlaylistId is Providers.ListenBrainz.ListenBrainzPlaylistCapabilityAdapter.Recommended
-                or Providers.ListenBrainz.ListenBrainzPlaylistCapabilityAdapter.FreshReleases) ||
+            link.SourcePlaylistId is ListenBrainzPlaylistCapabilityAdapter.Recommended
+                or ListenBrainzPlaylistCapabilityAdapter.FreshReleases) ||
          link.SourceProviderId == "lastfm" && (link.SourcePlaylistId is "loved" or "similar" ||
              link.SourcePlaylistId.StartsWith("top:", StringComparison.Ordinal)));
 
@@ -207,14 +209,14 @@ public sealed partial class PersonalMixService
     { SourceLabel = SourceName(registry, link.SourceProviderId), AppsUnavailableReason = "Preparing this mix for your apps." };
 
     private static string ExternalName(PlaylistLinkRecord link) => link.SourceProviderId is not ("lastfm" or "listenbrainz") ? "Service playlist" : link.SourceProviderId == "listenbrainz"
-        ? link.SourcePlaylistId == Providers.ListenBrainz.ListenBrainzPlaylistCapabilityAdapter.Recommended ? "Recommended for you"
-            : link.SourcePlaylistId == Providers.ListenBrainz.ListenBrainzPlaylistCapabilityAdapter.FreshReleases ? "Fresh releases"
+        ? link.SourcePlaylistId == ListenBrainzPlaylistCapabilityAdapter.Recommended ? "Recommended for you"
+            : link.SourcePlaylistId == ListenBrainzPlaylistCapabilityAdapter.FreshReleases ? "Fresh releases"
             : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(link.SourcePlaylistId[11..].Replace('-', ' '))
         : link.SourcePlaylistId switch
         {
             "loved" => "Loved on Last.fm",
             "similar" => "Similar to your top tracks",
-            _ => "Your top tracks — " + Providers.LastFm.LastFmPlaylistCapabilityAdapter.PeriodLabel(link.SourcePlaylistId.Split(':')[1])
+            _ => "Your top tracks — " + LastFmPlaylistCapabilityAdapter.PeriodLabel(link.SourcePlaylistId.Split(':')[1])
         };
 
     private async Task<bool> SetExternalInAppsAsync(UserRecord user, Guid id, bool enabled, CancellationToken token, string timeZoneId)

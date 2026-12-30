@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
 namespace allstarr.Core.Providers;
 
@@ -85,7 +85,7 @@ public sealed record ProviderRuntimeStatus
         "not-found" or "not_found" or "NotFound" or "metadata-not-found" or "playlist-not-found" or "playlist-empty" or
         "playlist-sample-unavailable" or "probe-limit-exceeded" or "http-404" or "http-410" or "incompatible-media" or "IncompatibleMedia" or
         ProviderCheckSignIn.ConnectionNotUsed or
-        allstarr.Core.Capabilities.ProviderError.LastFmProRequiredCode ||
+        allstarr.Providers.Contracts.ProviderError.LastFmProRequiredCode ||
         reason?.Contains("has no song to test with", StringComparison.Ordinal) == true ||
         reason?.StartsWith("No verified catalog recordings", StringComparison.Ordinal) == true ||
         reason?.StartsWith("The provider could not resolve any of the sampled catalog recordings", StringComparison.Ordinal) == true;

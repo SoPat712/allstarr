@@ -1,8 +1,7 @@
-using allstarr.Core.Routing;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 
 namespace allstarr.Core.Providers.Lyrics;
 

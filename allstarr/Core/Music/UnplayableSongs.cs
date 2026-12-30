@@ -1,4 +1,4 @@
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using allstarr.Models.Domain;
 
 namespace allstarr.Core.Music;

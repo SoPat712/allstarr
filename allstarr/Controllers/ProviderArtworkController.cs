@@ -1,5 +1,5 @@
 using allstarr.Core.Artwork;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Filters;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;

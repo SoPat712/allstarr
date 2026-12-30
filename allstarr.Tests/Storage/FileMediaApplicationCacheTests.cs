@@ -1,5 +1,5 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json.Nodes;
 using System.Reflection;

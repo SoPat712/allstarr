@@ -1,7 +1,7 @@
-using allstarr.Core.Storage;
+using allstarr.Core.ListeningHistory;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.Storage;
 
 public static class IntelligenceModelConfiguration
 {

@@ -1,10 +1,10 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists.Sources;
-using allstarr.Core.Providers.ListenBrainz;
-using allstarr.Core.Providers.Spotify;
+using allstarr.Providers.ListenBrainz;
+using allstarr.Providers.Spotify;
 using allstarr.Core.Storage;
 
 namespace allstarr.Tests;

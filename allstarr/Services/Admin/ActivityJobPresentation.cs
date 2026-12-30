@@ -1,3 +1,7 @@
+using allstarr.Core.Jobs;
+using allstarr.Core.ListeningHistory;
+using allstarr.Providers.ArtistGrid;
+using allstarr.Providers.Extensions;
 using System.Text.Json;
 using allstarr.Core.Favorites;
 using allstarr.Core.Health;
@@ -28,7 +32,7 @@ internal static class ActivityJobPresentation
         Core.Jobs.UpkeepSchedules.RecordingDiscoveryJobType, Core.Jobs.UpkeepSchedules.WantedSongsJobType,
         Core.Jobs.UpkeepSchedules.NewVersionJobType,
         // An update that took place, waits for its review or didn't work writes its own event with both versions.
-        Core.Jobs.UpkeepSchedules.ExtensionUpdatesJobType, Core.Extensions.ExtensionUpdateJobHandler.Type,
+        UpkeepSchedules.ExtensionUpdatesJobType, ExtensionUpdateJobHandler.Type,
         // Each successful scan writes its own "Library scanned" event with the counts; its job row would repeat it.
         "library.index"
     ];
@@ -67,7 +71,7 @@ internal static class ActivityJobPresentation
         (audit.Action != "checking-matches" || job.State is not (DurableJobState.Failed or DurableJobState.Cancelled)) &&
         (audit.Category is not ("job-attempt" or "job-progress") || FailureOutcomes.Contains(audit.Outcome, StringComparer.OrdinalIgnoreCase) ||
         !(RoutineJobTypes.Contains(job.Type, StringComparer.OrdinalIgnoreCase) ||
-          job.Type == Core.Intelligence.ListeningHistoryResolution.JobTypeName &&
+          job.Type == ListeningHistoryResolution.JobTypeName &&
           audit.Category == "job-progress" && audit.Action == "history-resolution-current"));
 
     public static async Task<IReadOnlyDictionary<Guid, ActivityJobDisplay>> ResolveAsync(
@@ -152,7 +156,7 @@ internal static class ActivityJobPresentation
              job.Type.Equals("storage.backup", StringComparison.OrdinalIgnoreCase) ? "Backup archive" : null);
         var summary = Summary(job, favorite, health, playlistName);
         var activityState = ActivityPresentation.NormalizeState(job.State.ToString());
-        var severity = job.Type == Core.Intelligence.ListeningHistoryResolution.JobTypeName &&
+        var severity = job.Type == ListeningHistoryResolution.JobTypeName &&
             job.LastAttemptOutcome == "deferred" && job.LastErrorCode == null ||
             job.Type == Core.Matching.TrackRematchJobHandler.Type && job.State == DurableJobState.RetryScheduled &&
             job.LastAttemptOutcome == "deferred" &&
@@ -197,7 +201,7 @@ internal static class ActivityJobPresentation
     private static string Summary(DurableJobRecord job, FavoriteContext? favorite,
         HealthContext? health, string? playlistName)
     {
-        if (job.Type == Core.Intelligence.ListeningHistoryResolution.JobTypeName)
+        if (job.Type == ListeningHistoryResolution.JobTypeName)
         {
             try
             {
@@ -404,7 +408,7 @@ internal static class ActivityJobPresentation
         "recording.odesli.enrich" => "Find recording links",
         "downloads.quality-check" => "Audio quality check",
         "extension.session.verify" => "Verify source sign-in",
-        Core.Extensions.ExtensionUpdateJobHandler.Type => "Extension update",
+        ExtensionUpdateJobHandler.Type => "Extension update",
         Core.Jobs.UpkeepSchedules.ExtensionUpdatesJobType => "Extension updates",
         "problem-alert.delivery" => "Send problem alert",
         "recommendation.generate" => "Generate recommendations",
@@ -421,7 +425,7 @@ internal static class ActivityJobPresentation
         Core.Jobs.UpkeepSchedules.WantedSongsJobType => "Wanted song retries",
         Core.Jobs.UpkeepSchedules.NewVersionJobType => "Check for a new version",
         Core.Wanted.WantedSongs.JobType => "Look for wanted songs",
-        Core.Providers.ArtistGrid.ArtistGridIndexJobHandler.Type => "Store ArtistGrid's lists for title search",
+        ArtistGridIndexJobHandler.Type => "Store ArtistGrid's lists for title search",
         _ => "Background task"
     };
 

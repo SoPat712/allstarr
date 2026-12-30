@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
-using static allstarr.Core.Intelligence.ListeningHistoryExportFields;
+using static allstarr.Core.ListeningHistory.ListeningHistoryExportFields;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
 {

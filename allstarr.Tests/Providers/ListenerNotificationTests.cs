@@ -331,7 +331,7 @@ public sealed class ListenerNotificationTests : IAsyncLifetime
     {
         var recorded = new RecordingListenerNotifications();
         var releases = new ReleaseNotifications(recorded);
-        var notice = new allstarr.Core.Releases.ReleaseNotice(_owner, "entry-1", "Heligoland", "Massive Attack", "album", "2026-03-01", "deezer", "album-1");
+        var notice = new allstarr.Core.NewReleases.ReleaseNotice(_owner, "entry-1", "Heligoland", "Massive Attack", "album", "2026-03-01", "deezer", "album-1");
         await releases.NewReleaseAsync(notice, default);
         var addition = Guid.NewGuid();
         await releases.ReleaseAddedAsync(notice, addition, "waitingForApproval", default);

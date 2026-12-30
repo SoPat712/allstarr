@@ -1,9 +1,9 @@
+using allstarr.Core.ListeningHistory;
 using System.Diagnostics;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;

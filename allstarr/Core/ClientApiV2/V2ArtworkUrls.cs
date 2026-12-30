@@ -1,5 +1,5 @@
 using System.Text;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;

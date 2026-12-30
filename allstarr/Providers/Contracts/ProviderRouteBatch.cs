@@ -1,8 +1,7 @@
 using System.Collections.Concurrent;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Storage;
 
-namespace allstarr.Core.Routing;
+namespace allstarr.Providers.Contracts;
 
 /// <summary>
 /// What the routes of one listing share: the accounts and the recordings' linked sources, read once instead of per song.

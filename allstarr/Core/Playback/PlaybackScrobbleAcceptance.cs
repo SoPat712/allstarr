@@ -18,7 +18,7 @@ public sealed class PlaybackScrobbleAcceptance(IDbContextFactory<AllstarrDbConte
                 x.OwnerUserId == payload.Scope.OwnerUserId && x.IdempotencyKey == request.IdempotencyKey, token);
             if (existing != null) return new(existing.Id, false);
         }
-        var selected = new List<(IBoundPlaybackScrobbleTarget Target, allstarr.Core.Capabilities.ProviderAccountContext Account)>();
+        var selected = new List<(IBoundPlaybackScrobbleTarget Target, allstarr.Providers.Contracts.ProviderAccountContext Account)>();
         if (payload.RelayExternally)
             foreach (var target in targets.OfType<IBoundPlaybackScrobbleTarget>())
                 if (await target.FindDestinationAsync(payload.Scope, token) is { } account)
@@ -40,7 +40,7 @@ public sealed class PlaybackScrobbleAcceptance(IDbContextFactory<AllstarrDbConte
                 var prior = await db.PlaybackDeliveryCheckpoints.SingleOrDefaultAsync(x =>
                     x.OwnerUserId == payload.Scope.OwnerUserId && x.SignalKey == completionKey && x.TargetId == target.ProviderId, token);
                 var frozen = prior?.DestinationJson == null ? account :
-                    System.Text.Json.JsonSerializer.Deserialize<allstarr.Core.Capabilities.ProviderAccountContext>(prior.DestinationJson)!;
+                    System.Text.Json.JsonSerializer.Deserialize<allstarr.Providers.Contracts.ProviderAccountContext>(prior.DestinationJson)!;
                 if (prior == null)
                 {
                     var completion = BoundPlaybackScrobbleDelivery.New(payload, completionKey, PlaybackScrobbleDeliveryKind.Completed, target.ProviderId, frozen);

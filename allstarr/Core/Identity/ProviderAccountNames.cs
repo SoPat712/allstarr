@@ -1,5 +1,5 @@
 using allstarr.Core.Providers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 
 namespace allstarr.Core.Identity;

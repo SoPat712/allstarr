@@ -1,10 +1,10 @@
+using allstarr.Core.ListeningHistory;
 using allstarr.Core.Caching;
 using System.Collections.Concurrent;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Routing;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
@@ -123,7 +123,7 @@ public sealed partial class ProtocolProviderGateway
         var scope = JsonSerializer.Serialize(new { context.Actor, context.Policy });
         var key = CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId,
             context.Account?.Revision, scope, query, limit, songs, albums, artists);
-        var history = Intelligence.HistoryRequestBudget.Current != null;
+        var history = HistoryRequestBudget.Current != null;
         var search = new ProviderSearch(candidate, key, query, limit, songs, albums, artists, settings,
             backgroundWork || history || ProviderRequestPriority.IsBackground, history, refresh);
         // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.

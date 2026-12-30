@@ -1,13 +1,12 @@
 using System.Net.Http.Headers;
 using allstarr.Core.Caching;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Health;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
-using allstarr.Core.Routing;
 using allstarr.Core.Settings;
-using SourcePlan = allstarr.Core.Routing.ProviderRoutePlan<allstarr.Core.Capabilities.IProviderStreamingCapability>;
+using SourcePlan = allstarr.Providers.Contracts.ProviderRoutePlan<allstarr.Providers.Contracts.IProviderStreamingCapability>;
 
 namespace allstarr.Core.Protocols;
 

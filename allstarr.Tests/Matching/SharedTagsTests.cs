@@ -2,7 +2,7 @@ using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using allstarr.Controllers;
 using allstarr.Services.Admin;
@@ -212,7 +212,7 @@ public sealed class SharedTagsTests
                 SourceKind = "import",
                 OccurrenceKey = "past",
                 CanonicalRecordingId = recording,
-                State = allstarr.Core.Intelligence.ListeningEventState.Completed,
+                State = allstarr.Core.Storage.ListeningEventState.Completed,
                 Artist = "Singer",
                 Title = "Song"
             });

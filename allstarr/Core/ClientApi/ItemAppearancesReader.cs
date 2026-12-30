@@ -1,7 +1,7 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Operations;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Playlists;

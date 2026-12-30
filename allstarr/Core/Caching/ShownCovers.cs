@@ -1,4 +1,4 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace allstarr.Core.Caching;

@@ -1,8 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
-using allstarr.Core.Routing;
 using Moq;
 
 namespace allstarr.Tests;

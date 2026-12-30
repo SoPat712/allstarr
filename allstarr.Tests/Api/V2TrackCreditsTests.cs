@@ -3,7 +3,7 @@ using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Services.MusicBrainz;
+using allstarr.Providers.MusicBrainz;
 using Moq;
 
 namespace allstarr.Tests;

@@ -1,6 +1,6 @@
 using allstarr.Core.Artwork;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;

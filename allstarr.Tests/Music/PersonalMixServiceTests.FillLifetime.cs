@@ -1,6 +1,8 @@
+using allstarr.Core.Storage;
+using allstarr.Core.ListeningHistory;
+using allstarr.Core.Identity;
 using System.Text.Json;
-using allstarr.Core.Capabilities;
-using allstarr.Core.Intelligence;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
@@ -79,7 +81,7 @@ public sealed partial class PersonalMixServiceTests
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(deezer, false));
         similarSongs = new SimilarSongSources(lastFmTags: tagSources,
-            deezer: new allstarr.Core.Providers.Deezer.DeezerPublicCatalog(clients.Object, new TestMemoryApplicationCache()));
+            deezer: new allstarr.Providers.Deezer.DeezerPublicCatalog(clients.Object, new TestMemoryApplicationCache()));
         service = NewService();
         var id = (await service.ListAsync(owner)).Single(x => x.Kind == "chill").Id;
 

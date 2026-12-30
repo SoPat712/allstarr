@@ -2,7 +2,6 @@ using Moq;
 using System.Data.Common;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
-using allstarr.Core.Intelligence;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;

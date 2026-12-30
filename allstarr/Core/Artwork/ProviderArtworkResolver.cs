@@ -1,8 +1,7 @@
 using allstarr.Providers.Extensions;
 using System.Collections.Concurrent;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
-using allstarr.Core.Extensions;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;

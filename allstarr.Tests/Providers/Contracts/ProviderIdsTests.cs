@@ -1,9 +1,9 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Matching;
 using allstarr.Core.Providers;
-using allstarr.Core.Providers.AppleMusicKit;
-using allstarr.Services.Spotify;
+using allstarr.Providers.Apple;
+using allstarr.Providers.Spotify;
 
 namespace allstarr.Tests;
 

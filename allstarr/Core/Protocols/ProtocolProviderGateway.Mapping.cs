@@ -1,5 +1,5 @@
 using allstarr.Core.Artwork;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 
@@ -138,7 +138,7 @@ public sealed partial class ProtocolProviderGateway
     };
 
     private static string PublicProviderId(ProviderExternalResourceId id) =>
-        id.ProviderId == ProviderIds.AppleMusicKit && !allstarr.Core.Providers.AppleMusicKit.AppleMusicKitMetadataCapabilityAdapter.IsLibrary(id.Value)
+        id.ProviderId == ProviderIds.AppleMusicKit && !allstarr.Providers.Apple.AppleMusicKitMetadataCapabilityAdapter.IsLibrary(id.Value)
             ? ProviderIds.AppleDownload : id.ProviderId;
 
     private static int? ReleaseYear(string? date) =>

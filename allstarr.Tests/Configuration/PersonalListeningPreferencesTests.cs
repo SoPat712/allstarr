@@ -267,7 +267,7 @@ public sealed class PersonalListeningPreferencesTests : IAsyncLifetime
         Assert.Equal("musixmatch,lrclib,spotify", current.Values.LyricsOrder);
         Assert.Equal(new[] { "musixmatch", "lrclib", "spotify" },
             (await new EffectiveProviderPolicyResolver(CreateService()).ResolveForUserAsync(_userA))
-                .GetProviderOrder(allstarr.Core.Capabilities.ProviderCapabilityKind.Lyrics));
+                .GetProviderOrder(allstarr.Providers.Contracts.ProviderCapabilityKind.Lyrics));
         var updated = await service.UpdatePreferencesAsync(_userA, new("All", true, true, "spotify,lrclib"), current.Revision);
         Assert.Equal("musixmatch,lrclib,spotify", updated.Values.LyricsOrder);
         var reset = await service.UpdatePreferencesAsync(_userA, null, updated.Revision);
@@ -446,7 +446,7 @@ public sealed class PersonalListeningPreferencesTests : IAsyncLifetime
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
 
-    private static string DefaultLyricsOrder => ProviderOrderPolicyCatalog.Find(allstarr.Core.Capabilities.ProviderCapabilityKind.Lyrics)!.DefaultValue;
+    private static string DefaultLyricsOrder => ProviderOrderPolicyCatalog.Find(allstarr.Providers.Contracts.ProviderCapabilityKind.Lyrics)!.DefaultValue;
 
     private DurableRuntimeSettingsService CreateService(RuntimeSettingsChangeSignal? signal = null)
     {

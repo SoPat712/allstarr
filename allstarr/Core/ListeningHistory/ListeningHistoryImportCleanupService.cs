@@ -3,7 +3,7 @@ using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace allstarr.Core.Intelligence;
+namespace allstarr.Core.ListeningHistory;
 
 public sealed class ListeningHistoryImportCleanupService(
     IDbContextFactory<AllstarrDbContext> factory,

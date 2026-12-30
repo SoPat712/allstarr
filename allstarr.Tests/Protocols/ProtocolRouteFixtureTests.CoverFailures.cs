@@ -1,6 +1,6 @@
 using allstarr.Core.Artwork;
 using System.Net;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Controllers;
 using allstarr.Models.Domain;
 using Microsoft.AspNetCore.Http;

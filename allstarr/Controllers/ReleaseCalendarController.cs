@@ -1,4 +1,4 @@
-using allstarr.Core.Releases;
+using allstarr.Core.NewReleases;
 using allstarr.Filters;
 using Microsoft.AspNetCore.Mvc;
 

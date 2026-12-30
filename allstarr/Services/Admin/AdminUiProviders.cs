@@ -1,10 +1,12 @@
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Spotify;
+using allstarr.Providers.Qobuz;
+using allstarr.Providers.Deezer;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
 using allstarr.Core.Providers;
-using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Providers.Apple;
 using allstarr.Core.Settings;
 using allstarr.Models.Admin;
-using allstarr.Models.Settings;
 using static allstarr.Services.Admin.AdminUiConfigSections;
 
 namespace allstarr.Services.Admin;

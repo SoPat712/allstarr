@@ -1,9 +1,9 @@
 using System.Net;
 using System.Collections.Immutable;
 using allstarr.Core.Settings;
-using allstarr.Core.Capabilities;
+using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
-using allstarr.Core.Providers.Deezer;
+using allstarr.Providers.Deezer;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
