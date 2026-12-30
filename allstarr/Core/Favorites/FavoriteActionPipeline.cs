@@ -123,18 +123,7 @@ public sealed partial class FavoriteActionPipeline(
         LinkedProviderFavoriteStateRecord? shared = null;
         var changed = false;
         if (member != null)
-        {
-            shared = await FavoriteLinkScope.StateQuery(context, member.LinkId, key!).SingleOrDefaultAsync(cancellationToken);
-            if (shared == null) { shared = FavoriteLinkScope.NewState(member.LinkId, key!, request.Operation == FavoriteOperation.Favorite, now); context.Add(shared); }
-            else if (shared.IsFavorite != (request.Operation == FavoriteOperation.Favorite))
-            {
-                shared.IsFavorite = !shared.IsFavorite;
-                shared.LifecycleVersion++;
-                shared.Revision++;
-                shared.EffectiveAt = now;
-                changed = true;
-            }
-        }
+            (shared, changed) = await UpdateSharedStateAsync(context, member.LinkId, key!, request.Operation == FavoriteOperation.Favorite, now, cancellationToken);
         var scopedRevision = member != null ? $"{sourceRevision}:link:{member.LinkId:N}:{shared!.LifecycleVersion}" :
             key != null ? $"{sourceRevision}:{(synthetic ? "synthetic" : "private")}:{FavoriteLinkScope.Fingerprint(user)}" : sourceRevision;
         var eventKey = HashKey(userId, protocol, backend, itemId, request.Operation, scopedRevision);
@@ -151,11 +140,7 @@ public sealed partial class FavoriteActionPipeline(
             latest.SharedLinkId == member.LinkId && latest.SharedLifecycleVersion == shared!.LifecycleVersion);
         if (latest != null && latest.Operation == request.Operation &&
             latest.SourceRevision.Equals(sourceRevision, StringComparison.Ordinal) && sameScope)
-        {
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return (new(latest.Id, latest.JobId, false, latest.State), false);
-        }
+            return await AlreadyRecordedAsync(latest);
         // A changed intent or provider scope starts a new own-profile lifecycle even
         // when the backend revision is unchanged. The current pointer also fences
         // a replacement principal without reading its private metadata.
@@ -167,12 +152,7 @@ public sealed partial class FavoriteActionPipeline(
         }
         var existing = await context.Set<FavoriteEventRecord>().AsNoTracking()
             .SingleOrDefaultAsync(item => item.EventKey == eventKey, cancellationToken);
-        if (existing != null)
-        {
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return (new(existing.Id, existing.JobId, false, existing.State), false);
-        }
+        if (existing != null) return await AlreadyRecordedAsync(existing);
 
         var eventId = Guid.CreateVersion7();
         IReadOnlyList<FavoriteStateRecord> linkedTargets = [];
@@ -182,10 +162,7 @@ public sealed partial class FavoriteActionPipeline(
             await CancelLinkedWorkAsync(context, member.LinkId, linkedTargets, now, cancellationToken);
         }
         await CancelSupersededWorkAsync(context, userId, protocol, backend, itemId, now, cancellationToken, synthetic);
-        var heartActionJson = await context.RuntimeSettings.AsNoTracking().Where(item =>
-            item.Key == ListeningPreferenceKeys.HeartAction && (item.OwnerUserId == userId || item.OwnerUserId == null))
-            .OrderByDescending(item => item.OwnerUserId != null).Select(item => item.ValueJson).FirstOrDefaultAsync(cancellationToken);
-        var heartAction = heartActionJson == null ? "keep" : JsonSerializer.Deserialize<string>(heartActionJson)!;
+        var heartAction = await HeartActionAsync(context, userId, cancellationToken);
         IReadOnlyList<string> actionTypes = synthetic || spotifyImport ? [VirtualLikedAction] :
             BuildActions(request.Operation, itemId, heartAction);
         var job = await jobs.EnqueueInExistingTransactionAsync(
@@ -241,18 +218,7 @@ public sealed partial class FavoriteActionPipeline(
         currentState.LastEventId = eventId;
         currentState.UpdatedAt = now;
         currentState.Revision++;
-        context.Set<FavoriteActionRecord>().AddRange(actionTypes.Select(actionType => new FavoriteActionRecord
-        {
-            Id = Guid.CreateVersion7(),
-            EventId = eventId,
-            OwnerUserId = userId,
-            ActionType = actionType,
-            IdempotencyKey = $"{eventKey}:{actionType}",
-            Reversible = actionType == VirtualLikedAction,
-            State = FavoriteActionState.Pending,
-            CreatedAt = now,
-            UpdatedAt = now
-        }));
+        AddActions(context, record, actionTypes);
         try
         {
             if (keptFiles != null && !synthetic && !spotifyImport &&
@@ -272,7 +238,56 @@ public sealed partial class FavoriteActionPipeline(
             return (new(eventId, job.JobId, true, FavoriteEventState.Pending), spotifyImport);
         }
         catch { await transaction.RollbackAsync(cancellationToken); throw; }
+
+        async Task<(FavoriteEventReceipt? Receipt, bool Imported)> AlreadyRecordedAsync(FavoriteEventRecord known)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (new(known.Id, known.JobId, false, known.State), false);
+        }
     }
+
+    // The heart that linked listeners share for one song; a change to it starts a new lifecycle.
+    private static async Task<(LinkedProviderFavoriteStateRecord Shared, bool Changed)> UpdateSharedStateAsync(AllstarrDbContext context,
+        Guid linkId, FavoriteResourceKey key, bool favorite, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var shared = await FavoriteLinkScope.StateQuery(context, linkId, key).SingleOrDefaultAsync(cancellationToken);
+        if (shared == null)
+        {
+            shared = FavoriteLinkScope.NewState(linkId, key, favorite, now);
+            context.Add(shared);
+            return (shared, false);
+        }
+        if (shared.IsFavorite == favorite) return (shared, false);
+        shared.IsFavorite = favorite;
+        shared.LifecycleVersion++;
+        shared.Revision++;
+        shared.EffectiveAt = now;
+        return (shared, true);
+    }
+
+    // What a heart does for this listener: their own choice, or else the household's.
+    private static async Task<string> HeartActionAsync(AllstarrDbContext context, Guid userId, CancellationToken cancellationToken)
+    {
+        var saved = await context.RuntimeSettings.AsNoTracking().Where(item =>
+            item.Key == ListeningPreferenceKeys.HeartAction && (item.OwnerUserId == userId || item.OwnerUserId == null))
+            .OrderByDescending(item => item.OwnerUserId != null).Select(item => item.ValueJson).FirstOrDefaultAsync(cancellationToken);
+        return saved == null ? "keep" : JsonSerializer.Deserialize<string>(saved)!;
+    }
+
+    private static void AddActions(AllstarrDbContext context, FavoriteEventRecord heart, IEnumerable<string> actionTypes) =>
+        context.Set<FavoriteActionRecord>().AddRange(actionTypes.Select(actionType => new FavoriteActionRecord
+        {
+            Id = Guid.CreateVersion7(),
+            EventId = heart.Id,
+            OwnerUserId = heart.OwnerUserId,
+            ActionType = actionType,
+            IdempotencyKey = $"{heart.EventKey}:{actionType}",
+            Reversible = actionType == VirtualLikedAction,
+            State = FavoriteActionState.Pending,
+            CreatedAt = heart.CreatedAt,
+            UpdatedAt = heart.CreatedAt
+        }));
 
     // The answer when an imported like changes nothing: it was imported before, taken back since, or is already a heart.
     private static async Task<(FavoriteEventReceipt? Receipt, bool Imported)?> ImportedBeforeAsync(
