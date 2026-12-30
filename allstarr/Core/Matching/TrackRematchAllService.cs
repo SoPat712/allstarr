@@ -456,16 +456,8 @@ public sealed class TrackRematchAllJobHandler(
         DurableJobExecutionContext context,
         CancellationToken cancellationToken)
     {
-        TrackRematchAllJobPayload? payload;
-        try { payload = context.Claim.Payload.Deserialize<TrackRematchAllJobPayload>(); }
-        catch (JsonException) { payload = null; }
-        if (payload == null ||
-            payload.OperationId == Guid.Empty ||
-            payload.SnapshotCutoff == default ||
-            payload.SnapshotFingerprint is not { Length: 64 } ||
-            payload.ApprovedCount < 1 ||
-            payload.TargetAlgorithmVersion != TrackMatchDecisionEngine.AlgorithmVersion ||
-            !context.Claim.OwnerUserId.HasValue)
+        var payload = ReadPayload(context);
+        if (payload == null || !context.Claim.OwnerUserId.HasValue)
             return DurableJobCompletion.Failure(
                 "track_rematch_payload_invalid",
                 "The rematch request is invalid or targets a retired matching algorithm.");
@@ -488,12 +480,7 @@ public sealed class TrackRematchAllJobHandler(
             return DurableJobCompletion.Success();
         }
 
-        await using var budgetDb = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var budget = await budgetDb.Jobs.AsNoTracking().Where(item => item.Id == context.Claim.JobId)
-            .Select(item => new { item.FailureCount, item.MaxAttempts, item.DeferralCount, item.MaxDeferrals })
-            .SingleOrDefaultAsync(cancellationToken);
-        var exhausted = !payload.Force && budget != null &&
-                        (budget.FailureCount + 1 >= budget.MaxAttempts || budget.DeferralCount >= budget.MaxDeferrals);
+        var lastTry = await IsLastTryAsync(context, payload, cancellationToken);
         var batch = work.Pending.Take(BatchSize).ToArray();
         var runtimes = await LoadRuntimesAsync(
             batch.Select(item => item.Snapshot.OwnerUserId).Distinct().ToArray(),
@@ -512,68 +499,17 @@ public sealed class TrackRematchAllJobHandler(
         foreach (var item in batch)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (protectedIds.Contains(item.Snapshot.Id))
-            {
-                audits.Add(Audit(context, item, "skipped_manual", null));
-                completed++;
-                continue;
-            }
+            RowOutcome outcome;
+            if (protectedIds.Contains(item.Snapshot.Id)) outcome = new(true, "skipped_manual");
+            else if (runtimes.TryGetValue(item.Snapshot.OwnerUserId, out var runtime) &&
+                CreateExecution(context, runtime, item.Snapshot, cancellationToken) is { } execution)
+                outcome = await RematchAsync(execution, item.Snapshot.Id, work.OperationCorrelation, payload.Force, lastTry, cancellationToken);
+            else outcome = new(false, "retry_identity_unavailable");
 
-            var execution = runtimes.TryGetValue(item.Snapshot.OwnerUserId, out var runtime)
-                ? CreateExecution(context, runtime, item.Snapshot, cancellationToken)
-                : null;
-            if (execution == null)
-            {
-                audits.Add(Audit(context, item, "retry_identity_unavailable", null));
-                transientFailures++;
-                continue;
-            }
-
-            try
-            {
-                var result = await trackMatches.RematchSnapshotAsync(
-                    execution,
-                    item.Snapshot.Id,
-                    work.OperationCorrelation,
-                    payload.Force
-                        ? TrackRematchAllService.ForcePolicyVersion
-                        : exhausted
-                            ? TrackRematchAllService.RolloutFallbackPolicyVersion
-                            : TrackRematchAllService.RolloutPolicyVersion,
-                    cancellationToken);
-                // A lasting conflict waits for a person, so retrying it every minute only fails the whole run.
-                var permanent = result.Failure is TrackMatchCommandFailure.Invalid or
-                    TrackMatchCommandFailure.NotFound or TrackMatchCommandFailure.Forbidden || result.Lasting;
-                var unanswered = exhausted && result.Failure == TrackMatchCommandFailure.ServicesUnavailable;
-                if (!result.Succeeded)
-                    audits.Add(Audit(
-                        context,
-                        item,
-                        permanent
-                            ? $"skipped_{result.Failure.ToString().ToLowerInvariant()}"
-                            : unanswered ? TrackRematchAllService.UnansweredOutcome
-                            : result.Failure switch
-                            {
-                                TrackMatchCommandFailure.LocalLibraryUnavailable => "retry_local_library_unavailable",
-                                TrackMatchCommandFailure.ServicesUnavailable => "retry_services_unavailable",
-                                _ => "retry_conflict"
-                            },
-                        null));
-                if (result.Succeeded || permanent || unanswered) completed++;
-                else transientFailures++;
-            }
-            catch (ProtocolProviderUnavailableException) when (!cancellationToken.IsCancellationRequested)
-            {
-                audits.Add(Audit(context, item, exhausted ? TrackRematchAllService.UnansweredOutcome : "retry_services_unavailable", null));
-                if (exhausted) completed++;
-                else transientFailures++;
-            }
-            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
-            {
-                audits.Add(Audit(context, item, "retry_exception", null));
-                errors.Add(error.GetBaseException());
-                transientFailures++;
-            }
+            if (outcome.Audit != null) audits.Add(Audit(context, item, outcome.Audit, null));
+            if (outcome.Error != null) errors.Add(outcome.Error);
+            if (outcome.Done) completed++;
+            else transientFailures++;
         }
         // One line a run, without the message: it can hold a song's name.
         if (errors.Count > 0)
@@ -608,6 +544,66 @@ public sealed class TrackRematchAllJobHandler(
                 "track_rematch_batch_pending",
                 "The next bounded rematch batch is scheduled.",
                 TimeSpan.FromSeconds(2));
+    }
+
+    private static TrackRematchAllJobPayload? ReadPayload(DurableJobExecutionContext context)
+    {
+        TrackRematchAllJobPayload? payload;
+        try { payload = context.Claim.Payload.Deserialize<TrackRematchAllJobPayload>(); }
+        catch (JsonException) { return null; }
+        return payload == null ||
+            payload.OperationId == Guid.Empty ||
+            payload.SnapshotCutoff == default ||
+            payload.SnapshotFingerprint is not { Length: 64 } ||
+            payload.ApprovedCount < 1 ||
+            payload.TargetAlgorithmVersion != TrackMatchDecisionEngine.AlgorithmVersion ? null : payload;
+    }
+
+    // On its last try a rollout settles songs whose services don't answer, instead of failing the whole run.
+    private async Task<bool> IsLastTryAsync(DurableJobExecutionContext context, TrackRematchAllJobPayload payload,
+        CancellationToken cancellationToken)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var budget = await db.Jobs.AsNoTracking().Where(item => item.Id == context.Claim.JobId)
+            .Select(item => new { item.FailureCount, item.MaxAttempts, item.DeferralCount, item.MaxDeferrals })
+            .SingleOrDefaultAsync(cancellationToken);
+        return !payload.Force && budget != null &&
+            (budget.FailureCount + 1 >= budget.MaxAttempts || budget.DeferralCount >= budget.MaxDeferrals);
+    }
+
+    // Done: this song needs no other try. Audit is what the activity list records; a plain success records nothing here.
+    private readonly record struct RowOutcome(bool Done, string? Audit, Exception? Error = null);
+
+    private async Task<RowOutcome> RematchAsync(ProtocolExecutionContext execution, Guid snapshotId, string operation,
+        bool force, bool lastTry, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await trackMatches.RematchSnapshotAsync(execution, snapshotId, operation,
+                force ? TrackRematchAllService.ForcePolicyVersion
+                    : lastTry ? TrackRematchAllService.RolloutFallbackPolicyVersion
+                    : TrackRematchAllService.RolloutPolicyVersion, cancellationToken);
+            if (result.Succeeded) return new(true, null);
+            // A lasting conflict waits for a person, so retrying it every minute only fails the whole run.
+            if (result.Failure is TrackMatchCommandFailure.Invalid or TrackMatchCommandFailure.NotFound or
+                    TrackMatchCommandFailure.Forbidden || result.Lasting)
+                return new(true, $"skipped_{result.Failure.ToString().ToLowerInvariant()}");
+            return result.Failure switch
+            {
+                TrackMatchCommandFailure.ServicesUnavailable when lastTry => new(true, TrackRematchAllService.UnansweredOutcome),
+                TrackMatchCommandFailure.ServicesUnavailable => new(false, "retry_services_unavailable"),
+                TrackMatchCommandFailure.LocalLibraryUnavailable => new(false, "retry_local_library_unavailable"),
+                _ => new(false, "retry_conflict")
+            };
+        }
+        catch (ProtocolProviderUnavailableException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return lastTry ? new(true, TrackRematchAllService.UnansweredOutcome) : new(false, "retry_services_unavailable");
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new(false, "retry_exception", error.GetBaseException());
+        }
     }
 
     private async Task SaveRolloutActivityAsync(DurableJobExecutionContext context, TrackRematchAllJobPayload payload,
