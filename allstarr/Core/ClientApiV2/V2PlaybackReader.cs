@@ -48,9 +48,8 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         var quality = tier is "lossless" or "original" ? ProviderAudioQuality.Any : ProviderAudioQuality.Lossy;
         quality = AudioQualityPolicy.Limit(quality, step);
         var routed = parsed.isExternal ? await InspectAsync(held: false) : null;
-        // Some services only know a song's format once they have fetched it. A download is promised a format and byte
-        // ranges, so its song is fetched first and the copy the server then holds is asked what it is; anything else
-        // starts at once and is judged when it opens.
+        // Some services only know a song's format once they have fetched it, and a download is promised one, so its song is fetched
+        // first. Anything else starts at once and is judged when it opens.
         if (routed is { Response.IsSuccessStatusCode: true } && request.Purpose == "download" && Unknown(routed.FileFacts.Media ?? routed.Lease.Media))
         {
             routed.Response.Dispose();
@@ -68,8 +67,7 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
             throw new HttpRequestException("No playback source is available.");
         }
         var source = routed?.FileFacts.Media ?? routed?.Lease.Media ?? Media(track.Format);
-        if (tier == "original" && (step == "CdLossless" && (source.SampleRate > 44100 || source.BitDepth > 16) ||
-            step == "HiResLossless" && source.SampleRate > 96000)) tier = "lossless";
+        if (tier == "original" && LimitChanged(source, step, tier)) tier = "lossless";
         var delivery = Delivery(tier, request.Client, source, step);
         var decision = delivery.Decide(source, inspected.Content.Headers.ContentLength);
         if (!decision.Supported || decision.Media == null) throw new ProviderAudioProfileException("No supported playback format is available.");
@@ -83,9 +81,8 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         var key = Hash(JsonSerializer.Serialize(new { track.Id, tier = request.Tier, delivered = Format(delivered), delivered.Channels, sourceKey }));
         var playback = Guid.NewGuid().ToString("N");
         var expires = clock.GetUtcNow().AddHours(12);
-        // A download of a converted tier is made once into a file and served from it, so it has a length and can resume.
-        // A service song's copy is named by the song at the service, not by where its source sits: the first download
-        // moves the source into the server's cache, and a link resolved after that must still find the same copy.
+        // A download of a converted tier is served from a file. The copy is named by the song at its service, not by where its source
+        // sits: the first download moves that into the server's cache, and a later link must still find the copy.
         var copy = !converted || request.Purpose != "download" || downloads == null ? null
             : routed == null ? key
             : Hash(JsonSerializer.Serialize(new
@@ -204,11 +201,7 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         catch { response.Dispose(); throw; }
     }
 
-    /// <summary>
-    /// Notes each stream request once it has ended: what was asked for and how much of it went out. A request the
-    /// listener's app cut off leaves no other trace, and on a poor connection the question is whether the next request
-    /// picked up where this one stopped or started over.
-    /// </summary>
+    /// <summary>Logs what each stream request asked for and how much of it went out: a request an app cut off leaves no other trace.</summary>
     private void Note(HttpContext http, V2PlaybackTicket ticket)
     {
         if (logger == null) return;
@@ -229,9 +222,8 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
     }
 
     /// <summary>
-    /// A download's converted copy as a file with a length and byte ranges, made first when it is not held yet: the
-    /// conversion is read from this server's own stream route, so it is the stream a listener would have been sent.
-    /// Null for a HEAD before the copy exists, which is answered as any conversion is.
+    /// A download's converted copy as a file, made first from this server's own stream route when it isn't held yet. Null for a HEAD
+    /// before the copy exists, which is answered as any conversion is.
     /// </summary>
     private async Task<IActionResult?> OpenCopyAsync(HttpContext http, V2PlaybackTicket ticket, ProviderAudioConversion conversion)
     {
@@ -297,10 +289,8 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         ? throw new ProviderAudioProfileException("Library audio format is unavailable.")
         : new("application/octet-stream", container, codec, format.Bitrate, format.SampleRate, format.BitDepth, format.Channels);
     private static bool Unknown(ProviderMediaFormat media) => media.Codec == "unknown" || media.Container == "unknown";
-    // A link is pinned to the format resolve promised, so that a source that changed is converted back to it. That
-    // cannot be done for a format not known yet, and must not be done for a service song asked for as it is: what a
-    // service says about a song before sending it is approximate, nothing may be converted, and so any difference
-    // would refuse the song. Such a link carries the tier's own limits and is judged when it opens.
+    // Whether a source that changed is converted back to the format resolve promised. Not one whose format isn't known yet, nor a
+    // service song asked for as it is: what a service says of a song beforehand is approximate, and nothing may be converted.
     private static bool Pinned(bool service, string tier, ProviderMediaFormat source) => !Unknown(source) && !(service && tier == "original");
     private static ProviderAudioDeliveryRequest Freeze(ProviderAudioDeliveryRequest request, ProviderMediaFormat media) => request with
     {

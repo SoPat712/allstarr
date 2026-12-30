@@ -157,129 +157,28 @@ public sealed class KaraokeModelService : IKaraokeModelService, IHostedService, 
         try
         {
             EnsureWatcher();
-            var newValidatedModels = new Dictionary<string, ValidatedKaraokeModel>(StringComparer.Ordinal);
-            string? failureReason = null;
-
-            if (!Directory.Exists(_modelsDirectory))
-            {
-                failureReason = "Karaoke models directory does not exist.";
-            }
+            var models = new Dictionary<string, ValidatedKaraokeModel>(StringComparer.Ordinal);
+            var reason = "No karaoke model versions found.";
+            if (!Directory.Exists(_modelsDirectory)) reason = "Karaoke models directory does not exist.";
             else
-            {
-                var directories = Directory.EnumerateDirectories(_modelsDirectory).ToArray();
-                if (directories.Length == 0)
+                foreach (var directory in Directory.EnumerateDirectories(_modelsDirectory).ToArray())
                 {
-                    failureReason = "No karaoke model versions found.";
+                    var (model, problem) = await ReadModelAsync(directory, cancellationToken);
+                    if (model != null) models[model.Version] = model;
+                    else reason = problem;
                 }
 
-                foreach (var dir in directories)
-                {
-                    var dirName = Path.GetFileName(dir);
-                    if (!IsSafePathSegment(dirName))
-                    {
-                        failureReason = $"Directory '{dirName}' is not a safe version path segment.";
-                        continue;
-                    }
-
-                    var manifestPath = Path.Combine(dir, "manifest.json");
-                    if (!File.Exists(manifestPath))
-                    {
-                        failureReason = $"manifest.json missing in '{dirName}'.";
-                        continue;
-                    }
-
-                    KaraokeManifest? manifest;
-                    try
-                    {
-                        await using var stream = File.OpenRead(manifestPath);
-                        manifest = await JsonSerializer.DeserializeAsync<KaraokeManifest>(stream, ClientApiContract.JsonOptions, cancellationToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        failureReason = $"Failed to parse manifest.json in '{dirName}': {ex.Message}";
-                        continue;
-                    }
-
-                    if (manifest == null ||
-                        string.IsNullOrWhiteSpace(manifest.Version) ||
-                        !IsSafePathSegment(manifest.Version) ||
-                        !string.Equals(manifest.Version, dirName, StringComparison.Ordinal) ||
-                        string.IsNullOrWhiteSpace(manifest.Sha256) ||
-                        manifest.SizeBytes <= 0 ||
-                        string.IsNullOrWhiteSpace(manifest.ComputeUnits) ||
-                        string.IsNullOrWhiteSpace(manifest.File) ||
-                        !IsSafePathSegment(manifest.File) ||
-                        string.IsNullOrWhiteSpace(manifest.Format) ||
-                        string.IsNullOrWhiteSpace(manifest.License))
-                    {
-                        failureReason = $"Invalid manifest.json content in '{dirName}'.";
-                        continue;
-                    }
-
-                    var modelFilePath = Path.Combine(dir, manifest.File);
-                    if (!File.Exists(modelFilePath))
-                    {
-                        failureReason = $"Model file '{manifest.File}' does not exist in '{dirName}'.";
-                        continue;
-                    }
-
-                    var fileInfo = new FileInfo(modelFilePath);
-                    if (fileInfo.Length != manifest.SizeBytes)
-                    {
-                        failureReason = $"Model file size mismatch in '{dirName}': expected {manifest.SizeBytes}, found {fileInfo.Length}.";
-                        continue;
-                    }
-
-                    string actualSha256;
-                    try
-                    {
-                        await using var fileStream = File.OpenRead(modelFilePath);
-                        Interlocked.Increment(ref _hashedFiles);
-                        var hashBytes = await SHA256.HashDataAsync(fileStream, cancellationToken);
-                        actualSha256 = Convert.ToHexString(hashBytes).ToLowerInvariant();
-                    }
-                    catch (Exception ex)
-                    {
-                        failureReason = $"Failed to hash model file in '{dirName}': {ex.Message}";
-                        continue;
-                    }
-
-                    if (!string.Equals(actualSha256, manifest.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
-                    {
-                        failureReason = $"Model file SHA-256 mismatch in '{dirName}': expected {manifest.Sha256}, calculated {actualSha256}.";
-                        continue;
-                    }
-
-                    var manifestMtime = File.GetLastWriteTimeUtc(manifestPath);
-                    newValidatedModels[manifest.Version] = new ValidatedKaraokeModel(
-                        manifest.Version,
-                        actualSha256,
-                        manifest.SizeBytes,
-                        manifest.ComputeUnits,
-                        manifest.Format,
-                        manifest.License,
-                        manifest.File,
-                        modelFilePath,
-                        manifestMtime);
-                }
-            }
-
-            _validatedModels = newValidatedModels;
-            if (newValidatedModels.Count > 0)
+            _validatedModels = models;
+            _activeModel = models.Values.OrderByDescending(model => model.ManifestLastWriteTimeUtc).FirstOrDefault();
+            if (_activeModel != null)
             {
-                _activeModel = newValidatedModels.Values.OrderByDescending(m => m.ManifestLastWriteTimeUtc).First();
                 _lastLoggedReason = null;
                 _logger.LogInformation("Karaoke model '{Version}' is available.", _activeModel.Version);
             }
-            else
+            else if (_lastLoggedReason != reason)
             {
-                _activeModel = null;
-                var reason = failureReason ?? "No valid karaoke model found.";
-                if (!string.Equals(_lastLoggedReason, reason, StringComparison.Ordinal))
-                {
-                    _lastLoggedReason = reason;
-                    _logger.LogInformation("Karaoke model is not available: {Reason}", reason);
-                }
+                _lastLoggedReason = reason;
+                _logger.LogInformation("Karaoke model is not available: {Reason}", reason);
             }
 
             _lastMtimeFingerprint = GetFolderMtimeFingerprint();
@@ -289,6 +188,45 @@ public sealed class KaraokeModelService : IKaraokeModelService, IHostedService, 
         {
             _scanLock.Release();
         }
+    }
+
+    // The model in one version's directory, or why it can't be used.
+    private async Task<(ValidatedKaraokeModel? Model, string Problem)> ReadModelAsync(string directory, CancellationToken cancellationToken)
+    {
+        var name = Path.GetFileName(directory);
+        if (!IsSafePathSegment(name)) return (null, $"Directory '{name}' is not a safe version path segment.");
+        var manifestPath = Path.Combine(directory, "manifest.json");
+        if (!File.Exists(manifestPath)) return (null, $"manifest.json missing in '{name}'.");
+
+        KaraokeManifest? manifest;
+        try
+        {
+            await using var stream = File.OpenRead(manifestPath);
+            manifest = await JsonSerializer.DeserializeAsync<KaraokeManifest>(stream, ClientApiContract.JsonOptions, cancellationToken);
+        }
+        catch (Exception ex) { return (null, $"Failed to parse manifest.json in '{name}': {ex.Message}"); }
+        if (manifest == null || !IsSafePathSegment(manifest.Version) || manifest.Version != name || string.IsNullOrWhiteSpace(manifest.Sha256) ||
+            manifest.SizeBytes <= 0 || string.IsNullOrWhiteSpace(manifest.ComputeUnits) || !IsSafePathSegment(manifest.File) ||
+            string.IsNullOrWhiteSpace(manifest.Format) || string.IsNullOrWhiteSpace(manifest.License))
+            return (null, $"Invalid manifest.json content in '{name}'.");
+
+        var file = new FileInfo(Path.Combine(directory, manifest.File));
+        if (!file.Exists) return (null, $"Model file '{manifest.File}' does not exist in '{name}'.");
+        if (file.Length != manifest.SizeBytes)
+            return (null, $"Model file size mismatch in '{name}': expected {manifest.SizeBytes}, found {file.Length}.");
+        string sha256;
+        try
+        {
+            await using var stream = file.OpenRead();
+            Interlocked.Increment(ref _hashedFiles);
+            sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
+        }
+        catch (Exception ex) { return (null, $"Failed to hash model file in '{name}': {ex.Message}"); }
+        if (!string.Equals(sha256, manifest.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
+            return (null, $"Model file SHA-256 mismatch in '{name}': expected {manifest.Sha256}, calculated {sha256}.");
+
+        return (new(manifest.Version, sha256, manifest.SizeBytes, manifest.ComputeUnits, manifest.Format, manifest.License, manifest.File,
+            Path.Combine(directory, manifest.File), File.GetLastWriteTimeUtc(manifestPath)), "");
     }
 
     private void EnsureWatcher()

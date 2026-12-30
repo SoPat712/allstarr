@@ -111,15 +111,8 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         return new(followed, new(visibleId, artist.DisplayName, ArtistImage(visibleId, artist.LibraryImageTag)));
     }
 
-    /// <summary>Whether this listener follows the library or service artist, without resolving it.</summary>
-    public async Task<bool> IsFollowingAsync(ProtocolExecutionContext execution, string artistId)
-    {
-        var follows = await releases.ListAsync(execution.RequireActor().EffectiveUserId!.Value, execution.CancellationToken);
-        var parsed = LocalLibraryService.ParseExternalResource(artistId);
-        if (!parsed.isExternal) return follows.Any(item => SameNativeId(item.LibraryArtistId, artistId));
-        var provider = registry.TryGet(parsed.provider!, out var descriptor) ? descriptor!.Id : parsed.provider;
-        return follows.Any(item => item.LibraryArtistId == null && registry.ResolveProviderId(item.ProviderId) == provider && item.ArtistId == parsed.externalId);
-    }
+    public async Task<bool> IsFollowingAsync(ProtocolExecutionContext execution, string artistId) =>
+        await FindFollowAsync(execution, artistId) != null;
 
     /// <summary>This listener's follow of a library or service artist, or null when they do not follow it.</summary>
     public async Task<FollowedReleaseArtist?> FindFollowAsync(ProtocolExecutionContext execution, string artistId)
@@ -127,7 +120,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         if (artistId.Length > 500 || artistId.Any(char.IsControl)) return null;
         var follows = await releases.ListAsync(execution.RequireActor().EffectiveUserId!.Value, execution.CancellationToken);
         var parsed = LocalLibraryService.ParseExternalResource(artistId);
-        if (!parsed.isExternal) return follows.FirstOrDefault(item => SameNativeId(item.LibraryArtistId, artistId));
+        if (!parsed.isExternal) return follows.FirstOrDefault(item => LibraryItemAccess.Same(item.LibraryArtistId, artistId));
         var provider = registry.TryGet(parsed.provider!, out var descriptor) ? descriptor!.Id : parsed.provider;
         return follows.FirstOrDefault(item => item.LibraryArtistId == null && registry.ResolveProviderId(item.ProviderId) == provider &&
             item.ArtistId == parsed.externalId);
@@ -172,7 +165,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         if (status is 400 or 401 or 403 or 404) return null;
         if (status != 200 || body == null) throw new HttpRequestException("Library artist details are unavailable.");
         var root = body.RootElement;
-        if (!root.TryGetProperty("Id", out var id) || !SameNativeId(id.GetString(), artistId) ||
+        if (!root.TryGetProperty("Id", out var id) || !LibraryItemAccess.Same(id.GetString(), artistId) ||
             !root.TryGetProperty("Type", out var type) || type.GetString() != "MusicArtist" ||
             !root.TryGetProperty("Name", out var name) || string.IsNullOrWhiteSpace(name.GetString())) return null;
         var nativeId = id.GetString()!;
@@ -181,7 +174,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         var mbid = root.TryGetProperty("ProviderIds", out var ids) && ids.ValueKind == JsonValueKind.Object ? ids.EnumerateObject()
             .FirstOrDefault(item => item.Name.Equals("MusicBrainzArtist", StringComparison.OrdinalIgnoreCase)).Value : default;
         var libraryMbid = mbid.ValueKind == JsonValueKind.String ? mbid.GetString() : null;
-        var libraryFollow = follows.FirstOrDefault(item => SameNativeId(item.LibraryArtistId, nativeId));
+        var libraryFollow = follows.FirstOrDefault(item => LibraryItemAccess.Same(item.LibraryArtistId, nativeId));
         var identifierChanged = !string.Equals(libraryFollow?.LibraryMusicBrainzArtistId, libraryMbid, StringComparison.OrdinalIgnoreCase);
         if (libraryFollow?.ListenerConfirmed == true)
             return libraryFollow with { LibraryArtistId = nativeId, DisplayName = nativeName, LibraryImageTag = tag, LibraryMusicBrainzArtistId = libraryMbid };
@@ -227,6 +220,7 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTimeOffset> FavoritesChecked = new();
     private static readonly SemaphoreSlim FavoritesGate = new(1, 1);
+    private const int ArtistsPerCheck = 10;
 
     public async Task FollowFavoriteArtistsAsync(Guid owner, CancellationToken token)
     {
@@ -259,64 +253,10 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
             FavoritesChecked[owner] = now;
             try
             {
-                foreach (var library in (await releases.ListAsync(owner, execution.CancellationToken)).Where(item => item.LibraryArtistId != null))
-                {
-                    try
-                    {
-                        var refreshed = await ResolveArtistAsync(http, execution, library.LibraryArtistId!, true);
-                        if (refreshed != null && (refreshed.DisplayName != library.DisplayName || refreshed.LibraryImageTag != library.LibraryImageTag ||
-                            refreshed.LibraryMusicBrainzArtistId != library.LibraryMusicBrainzArtistId))
-                            await releases.FollowAsync(owner, refreshed, execution.CancellationToken);
-                    }
-                    catch (Exception exception) when (exception is not OperationCanceledException) { }
-                }
+                await RefreshLibraryFollowsAsync(http, execution, owner);
                 await releases.FollowFavoriteArtistsAsync(owner, execution.CancellationToken);
-                var legacy = (await releases.ListAsync(owner, execution.CancellationToken))
-                    .Where(item => item.LibraryArtistId == null && item.IsDirectFollow == null).ToArray();
-                var repaired = 0;
-                foreach (var follow in legacy)
-                {
-                    if (repaired == 10) break;
-                    var (matches, matchStatus) = await jellyfin.GetJsonAsync(
-                        JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
-                        new() { ["SearchTerm"] = follow.DisplayName, ["IncludeItemTypes"] = "MusicArtist", ["Recursive"] = "true", ["Limit"] = "200" },
-                        http.Request.Headers, execution.CancellationToken);
-                    using (matches)
-                    {
-                        if (matchStatus != 200 || matches?.RootElement.TryGetProperty("Items", out var items) != true) continue;
-                        foreach (var item in items.EnumerateArray())
-                        {
-                            if (!item.TryGetProperty("Type", out var kind) || kind.GetString() != "MusicArtist" ||
-                                !item.TryGetProperty("Name", out var name) || string.IsNullOrWhiteSpace(name.GetString()) ||
-                                FuzzyMatcher.NormalizeForMatching(name.GetString()!) != FuzzyMatcher.NormalizeForMatching(follow.DisplayName) ||
-                                !item.TryGetProperty("Id", out var id) || string.IsNullOrWhiteSpace(id.GetString())) continue;
-                            var artist = await ResolveArtistAsync(http, execution, id.GetString()!, true);
-                            if (artist?.LibraryArtistId == null) continue;
-                            await releases.FollowAsync(owner, artist, execution.CancellationToken, follow);
-                            repaired++;
-                            break;
-                        }
-                    }
-                }
-                var (body, status) = await jellyfin.GetJsonAsync(
-                    JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
-                    new() { ["IsFavorite"] = "true", ["IncludeItemTypes"] = "MusicArtist", ["Recursive"] = "true", ["Limit"] = "200" },
-                    http.Request.Headers, execution.CancellationToken);
-                using (body)
-                {
-                    if (status != 200 || body?.RootElement.TryGetProperty("Items", out var items) != true) return;
-                    var follows = await releases.ListAsync(owner, execution.CancellationToken);
-                    var added = 0;
-                    foreach (var item in items.EnumerateArray())
-                    {
-                        if (added == 10) break;
-                        if (!item.TryGetProperty("Id", out var id) || id.GetString() is not { } artistId ||
-                            !item.TryGetProperty("Name", out var name) || string.IsNullOrWhiteSpace(name.GetString()) ||
-                            follows.Any(follow => SameNativeId(follow.LibraryArtistId, artistId) ||
-                                follow.LibraryArtistId == null && $"ext-{follow.ProviderId}-artist-{follow.ArtistId}" == artistId)) continue;
-                        if (await FollowAsync(http, execution, artistId, true) != null) added++;
-                    }
-                }
+                await RepairLegacyFollowsAsync(http, execution, owner);
+                await FollowLibraryHeartsAsync(http, execution, owner);
             }
             // Following favourites is a convenience; the releases list never fails because of it.
             catch (Exception exception) when (exception is not OperationCanceledException) { }
@@ -324,6 +264,72 @@ public sealed class ReleaseReader(NewReleasesService releases, IProtocolProvider
         finally { FavoritesGate.Release(); }
     }
 
-    private static bool SameNativeId(string? first, string second) => first == second ||
-        Guid.TryParse(first, out var firstId) && Guid.TryParse(second, out var secondId) && firstId == secondId;
+    private async Task RefreshLibraryFollowsAsync(HttpContext http, ProtocolExecutionContext execution, Guid owner)
+    {
+        foreach (var library in (await releases.ListAsync(owner, execution.CancellationToken)).Where(item => item.LibraryArtistId != null))
+        {
+            try
+            {
+                var refreshed = await ResolveArtistAsync(http, execution, library.LibraryArtistId!, true);
+                if (refreshed != null && (refreshed.DisplayName != library.DisplayName || refreshed.LibraryImageTag != library.LibraryImageTag ||
+                    refreshed.LibraryMusicBrainzArtistId != library.LibraryMusicBrainzArtistId))
+                    await releases.FollowAsync(owner, refreshed, execution.CancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException) { }
+        }
+    }
+
+    // Follows from before library artists were told apart are joined to the library artist of the same name.
+    private async Task RepairLegacyFollowsAsync(HttpContext http, ProtocolExecutionContext execution, Guid owner)
+    {
+        var legacy = (await releases.ListAsync(owner, execution.CancellationToken))
+            .Where(item => item.LibraryArtistId == null && item.IsDirectFollow == null).ToArray();
+        var repaired = 0;
+        foreach (var follow in legacy)
+        {
+            if (repaired == ArtistsPerCheck) break;
+            using var matches = await LibraryArtistsAsync(http, execution, "SearchTerm", follow.DisplayName);
+            if (matches?.RootElement.TryGetProperty("Items", out var items) != true) continue;
+            foreach (var item in items.EnumerateArray())
+            {
+                if (!item.TryGetProperty("Type", out var kind) || kind.GetString() != "MusicArtist" ||
+                    !item.TryGetProperty("Name", out var name) || string.IsNullOrWhiteSpace(name.GetString()) ||
+                    FuzzyMatcher.NormalizeForMatching(name.GetString()!) != FuzzyMatcher.NormalizeForMatching(follow.DisplayName) ||
+                    !item.TryGetProperty("Id", out var id) || string.IsNullOrWhiteSpace(id.GetString())) continue;
+                var artist = await ResolveArtistAsync(http, execution, id.GetString()!, true);
+                if (artist?.LibraryArtistId == null) continue;
+                await releases.FollowAsync(owner, artist, execution.CancellationToken, follow);
+                repaired++;
+                break;
+            }
+        }
+    }
+
+    private async Task FollowLibraryHeartsAsync(HttpContext http, ProtocolExecutionContext execution, Guid owner)
+    {
+        using var hearts = await LibraryArtistsAsync(http, execution, "IsFavorite", "true");
+        if (hearts?.RootElement.TryGetProperty("Items", out var items) != true) return;
+        var follows = await releases.ListAsync(owner, execution.CancellationToken);
+        var added = 0;
+        foreach (var item in items.EnumerateArray())
+        {
+            if (added == ArtistsPerCheck) break;
+            if (!item.TryGetProperty("Id", out var id) || id.GetString() is not { } artistId ||
+                !item.TryGetProperty("Name", out var name) || string.IsNullOrWhiteSpace(name.GetString()) ||
+                follows.Any(follow => LibraryItemAccess.Same(follow.LibraryArtistId, artistId) ||
+                    follow.LibraryArtistId == null && $"ext-{follow.ProviderId}-artist-{follow.ArtistId}" == artistId)) continue;
+            if (await FollowAsync(http, execution, artistId, true) != null) added++;
+        }
+    }
+
+    // The library's artists by one condition, or null when the media server doesn't give them.
+    private async Task<JsonDocument?> LibraryArtistsAsync(HttpContext http, ProtocolExecutionContext execution, string by, string value)
+    {
+        var (body, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Items(execution.VerifiedBackendPrincipalId),
+            new() { [by] = value, ["IncludeItemTypes"] = "MusicArtist", ["Recursive"] = "true", ["Limit"] = "200" },
+            http.Request.Headers, execution.CancellationToken);
+        if (status == 200) return body;
+        body?.Dispose();
+        return null;
+    }
 }

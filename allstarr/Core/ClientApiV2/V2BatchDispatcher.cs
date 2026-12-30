@@ -1,3 +1,4 @@
+using System.Globalization;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.WebUtilities;
@@ -6,9 +7,8 @@ using Microsoft.Extensions.Primitives;
 namespace allstarr.Core.ClientApiV2;
 
 /// <summary>
-/// Runs several v2 reads in one round trip. It only dispatches to a fixed list of read routes inside this process: it
-/// never makes an HTTP call, never follows an arbitrary path and has no writes. Each read gets its own copy of the
-/// request state and its own services, so reads can run side by side without sharing per-request caches.
+/// Runs several v2 reads in one round trip: only routes from a fixed list, inside this process, never a write. Each read gets
+/// its own request state and services, so they can run side by side.
 /// </summary>
 public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2BatchDispatcher> logger)
 {
@@ -61,14 +61,13 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
         await using var scope = scopes.CreateAsyncScope();
         var http = SubRequest(parent, scope.ServiceProvider);
         http.Request.Path = Prefix + route;
-        http.Request.QueryString = new(queryStart < 0 ? "" : path[queryStart..]);
-        http.Request.Path = Prefix + route;
         http.Request.QueryString = QueryString.Create(query);
-        var tracks = scope.ServiceProvider.GetRequiredService<V2TrackEndpoints>();
-        var resources = scope.ServiceProvider.GetRequiredService<V2TrackResources>();
+        T Get<T>() where T : notnull => scope.ServiceProvider.GetRequiredService<T>();
+        var tracks = Get<V2TrackEndpoints>();
+        var resources = Get<V2TrackResources>();
         return segments switch
         {
-            ["session"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2SessionReader>().ReadAsync(http, execution),
+            ["session"] when Allowed(query, []) => await Get<V2SessionReader>().ReadAsync(http, execution),
             ["session"] => new(400, null),
             ["tracks", var id, "lyrics"] when Allowed(query, ["sourceId"]) =>
                 await resources.LyricsAsync(http, execution, id, query.ContainsKey("sourceId") ? Value(query, "sourceId") ?? "" : null),
@@ -80,69 +79,59 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
             ["tracks", var id, "match"] when Allowed(query, []) => await resources.MatchAsync(http, execution, id, search: false),
             ["tracks", var id, "appearances"] when Allowed(query, []) => await resources.AppearancesAsync(http, execution, id),
             ["tracks", _, "match"] or ["tracks", _, "appearances"] => new(400, null),
-            ["albums", var id, "similar"] when Allowed(query, ["limit"]) && int.TryParse(Value(query, "limit") ?? "12",
-                System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var similarLimit) =>
-                await scope.ServiceProvider.GetRequiredService<V2AlbumEndpoints>().SimilarAsync(http, execution, id, similarLimit),
+            ["albums", var id, "similar"] when Allowed(query, ["limit"]) && Limit(query, 12, out var similarLimit) =>
+                await Get<V2AlbumEndpoints>().SimilarAsync(http, execution, id, similarLimit),
             ["albums", _, "similar"] => new(400, null),
             ["albums", var id, "appearances"] when Allowed(query, []) => await resources.AlbumAppearancesAsync(http, execution, id),
             ["albums", _, "appearances"] => new(400, null),
             ["playback", "resolve"] => new(404, null),
-            ["playback", var id] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2PlaybackStatusReader>().ReadAsync(http, execution, id),
+            ["playback", var id] when Allowed(query, []) => await Get<V2PlaybackStatusReader>().ReadAsync(http, execution, id),
             ["playback", _] => new(400, null),
-            ["mixes"] when Allowed(query, ["timeZoneId"]) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>()
-                .MixesAsync(http, execution, Value(query, "timeZoneId")),
-            ["mixes", var id, "tracks"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>()
-                .MixTracksAsync(http, execution, id),
-            ["mixes", var id, "rows"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>()
-                .MixRowsAsync(http, execution, id),
-            ["smart-playlists"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2SmartPlaylistEndpoints>().ListAsync(execution),
+            ["mixes"] when Allowed(query, ["timeZoneId"]) => await Get<V2LibraryEndpoints>().MixesAsync(http, execution, Value(query, "timeZoneId")),
+            ["mixes", var id, "tracks"] when Allowed(query, []) => await Get<V2LibraryEndpoints>().MixTracksAsync(http, execution, id),
+            ["mixes", var id, "rows"] when Allowed(query, []) => await Get<V2LibraryEndpoints>().MixRowsAsync(http, execution, id),
+            ["smart-playlists"] when Allowed(query, []) => await Get<V2SmartPlaylistEndpoints>().ListAsync(execution),
             ["smart-playlists", "fields"] when Allowed(query, []) => V2SmartPlaylistEndpoints.Fields(),
-            ["smart-playlists", var id] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2SmartPlaylistEndpoints>().GetAsync(execution, id),
-            ["smart-playlists", var id, "tracks"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2SmartPlaylistEndpoints>()
-                .TracksAsync(http, execution, id),
+            ["smart-playlists", var id] when Allowed(query, []) => await Get<V2SmartPlaylistEndpoints>().GetAsync(execution, id),
+            ["smart-playlists", var id, "tracks"] when Allowed(query, []) => await Get<V2SmartPlaylistEndpoints>().TracksAsync(http, execution, id),
             ["smart-playlists"] or ["smart-playlists", _] or ["smart-playlists", _, "tracks"] => new(400, null),
-            ["releases"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>().ReleasesAsync(http, execution),
-            ["library", "additions"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>().AdditionsAsync(execution),
-            ["library", "additions", "allowance"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibraryAllowanceReader>().ReadAsync(execution),
+            ["releases"] when Allowed(query, []) => await Get<V2LibraryEndpoints>().ReleasesAsync(http, execution),
+            ["library", "additions"] when Allowed(query, []) => await Get<V2LibraryEndpoints>().AdditionsAsync(execution),
+            ["library", "additions", "allowance"] when Allowed(query, []) => await Get<V2LibraryAllowanceReader>().ReadAsync(execution),
             ["library", "additions", "allowance"] => new(400, null),
-            ["library", "size"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LibrarySizeReader>().ReadAsync(http, execution),
-            ["models", "karaoke"] when Allowed(query, []) => scope.ServiceProvider.GetRequiredService<V2LibraryEndpoints>().Karaoke(),
+            ["library", "size"] when Allowed(query, []) => await Get<V2LibrarySizeReader>().ReadAsync(http, execution),
+            ["models", "karaoke"] when Allowed(query, []) => Get<V2LibraryEndpoints>().Karaoke(),
             ["mixes"] or ["mixes", _, "tracks"] or ["mixes", _, "rows"] or ["releases"] or ["library", "additions"] or ["library", "size"] or ["models", "karaoke"] => new(400, null),
             ["tracks"] when Allowed(query, ListKeys) => await tracks.ListAsync(http, execution, Value(query, "ids"), Value(query, "include"), Value(query, "views")),
             ["tracks", "facts"] when Allowed(query, ["ids"]) => await tracks.FactsAsync(http, execution, Value(query, "ids")),
             ["tracks", "facts"] => new(400, null),
-            ["albums", var id] when Allowed(query, AlbumKeys) => await scope.ServiceProvider.GetRequiredService<V2AlbumEndpoints>()
-                .GetAsync(http, execution, id, Value(query, "include"), Value(query, "views")),
-            ["artists", var id] when Allowed(query, ArtistKeys) => await scope.ServiceProvider.GetRequiredService<V2ArtistEndpoints>()
-                .GetAsync(http, execution, id, Value(query, "include")),
+            ["albums", var id] when Allowed(query, AlbumKeys) => await Get<V2AlbumEndpoints>().GetAsync(http, execution, id, Value(query, "include"), Value(query, "views")),
+            ["artists", var id] when Allowed(query, ArtistKeys) => await Get<V2ArtistEndpoints>().GetAsync(http, execution, id, Value(query, "include")),
             ["tracks", var id] when Allowed(query, TrackKeys) => await tracks.GetAsync(http, execution, id, Value(query, "include"), Value(query, "views")),
             ["tracks", var id, "lyrics", "translation"] when Allowed(query, ["to"]) => await tracks.TranslationAsync(http, execution, id, Value(query, "to")),
             ["tracks", _, "lyrics", "translation"] => new(400, null),
-            ["tracks", var id, "autoplay"] when Allowed(query, AutoplayKeys) && int.TryParse(Value(query, "limit") ?? "25",
-                System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var limit) =>
+            ["tracks", var id, "autoplay"] when Allowed(query, AutoplayKeys) && Limit(query, 25, out var limit) =>
                 await tracks.AutoplayAsync(http, execution, id, Value(query, "cursor"), limit, [Value(query, "seed")], [Value(query, "exclude")]),
             ["tracks", _, "autoplay"] => new(400, null),
-            ["me", "history"] when Allowed(query, ["limit", "before"]) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "history"),
-            ["me", "history", "rows"] when Allowed(query, ["limit", "before"]) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "history/rows"),
-            ["me", "history", "imports"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "history/imports"),
-            ["me", "history", "imports", "recheck"] when Allowed(query, ["examples"]) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "history/imports/recheck"),
-            ["me", "stats"] when Allowed(query, ["period", "year", "timeZoneId"]) => await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, "stats"),
-            ["me", "wanted"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2WantedEndpoints>().ListAsync(execution),
+            ["me", "history"] when Allowed(query, ["limit", "before"]) => await Get<V2MeEndpoints>().ReadAsync(http, execution, "history"),
+            ["me", "history", "rows"] when Allowed(query, ["limit", "before"]) => await Get<V2MeEndpoints>().ReadAsync(http, execution, "history/rows"),
+            ["me", "history", "imports"] when Allowed(query, []) => await Get<V2MeEndpoints>().ReadAsync(http, execution, "history/imports"),
+            ["me", "history", "imports", "recheck"] when Allowed(query, ["examples"]) => await Get<V2MeEndpoints>().ReadAsync(http, execution, "history/imports/recheck"),
+            ["me", "stats"] when Allowed(query, ["period", "year", "timeZoneId"]) => await Get<V2MeEndpoints>().ReadAsync(http, execution, "stats"),
+            ["me", "wanted"] when Allowed(query, []) => await Get<V2WantedEndpoints>().ListAsync(execution),
             ["me", "wanted"] => new(400, null),
             ["me", "preferences", "notifications"] when Allowed(query, []) =>
-                await scope.ServiceProvider.GetRequiredService<V2NotificationEndpoints>().ReadAsync(execution),
+                await Get<V2NotificationEndpoints>().ReadAsync(execution),
             ["me", "preferences", "together"] when Allowed(query, []) =>
-                await scope.ServiceProvider.GetRequiredService<V2TogetherEndpoints>().ReadAsync(execution),
-            ["labels", "followed"] when Allowed(query, []) => await scope.ServiceProvider.GetRequiredService<V2LabelEndpoints>().FollowedAsync(execution),
+                await Get<V2TogetherEndpoints>().ReadAsync(execution),
+            ["labels", "followed"] when Allowed(query, []) => await Get<V2LabelEndpoints>().FollowedAsync(execution),
             ["me", var resource] when resource is "sound" or "taste" or "preferences" && Allowed(query, []) =>
-                await scope.ServiceProvider.GetRequiredService<V2MeEndpoints>().ReadAsync(http, execution, resource),
-            ["search", "lyrics"] when Allowed(query, ["q", "limit"]) && int.TryParse(Value(query, "limit") ?? "20",
-                System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var lyricsLimit) =>
-                await scope.ServiceProvider.GetRequiredService<V2SearchEndpoints>().LyricsAsync(http, execution, Value(query, "q"), lyricsLimit),
-            ["search", "lyrics", "services"] when Allowed(query, ["q", "limit", "resolve"]) && int.TryParse(Value(query, "limit") ?? "10",
-                System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var servicesLimit) &&
+                await Get<V2MeEndpoints>().ReadAsync(http, execution, resource),
+            ["search", "lyrics"] when Allowed(query, ["q", "limit"]) && Limit(query, 20, out var lyricsLimit) =>
+                await Get<V2SearchEndpoints>().LyricsAsync(http, execution, Value(query, "q"), lyricsLimit),
+            ["search", "lyrics", "services"] when Allowed(query, ["q", "limit", "resolve"]) && Limit(query, 10, out var servicesLimit) &&
                 bool.TryParse(Value(query, "resolve") ?? "true", out var resolveServices) =>
-                await scope.ServiceProvider.GetRequiredService<V2ServiceLyricsSearch>().SearchAsync(http, execution, Value(query, "q"), servicesLimit, resolveServices),
+                await Get<V2ServiceLyricsSearch>().SearchAsync(http, execution, Value(query, "q"), servicesLimit, resolveServices),
             ["me", "history"] or ["me", "history", "rows"] or ["me", "history", "imports"] or ["me", "history", "imports", "recheck"] or
                 ["me", "stats" or "sound" or "taste" or "preferences"] or ["me", "preferences", "notifications" or "together"] or ["labels", "followed"] or ["search", "lyrics"] or ["search", "lyrics", "services"] => new(400, null),
             ["tracks"] or ["tracks", _] or ["albums", _] => new(400, null),
@@ -151,6 +140,12 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
     }
 
     private static bool Allowed(Dictionary<string, StringValues> query, string[] keys) => query.Keys.All(keys.Contains);
+
+    private static bool Limit(Dictionary<string, StringValues> query, int usual, out int limit)
+    {
+        limit = usual;
+        return Value(query, "limit") is not { } value || int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out limit);
+    }
 
     private static string? Value(Dictionary<string, StringValues> query, string key) => query.TryGetValue(key, out var value) ? value.ToString() : null;
 
