@@ -74,28 +74,30 @@ public sealed class PlaylistRematchService(
             new PreviewRow(link, entry))).ToArray();
         var externalIds = rows.Select(item => item.Entry.ExternalSnapshotId).Distinct().ToArray();
         var stored = await ReadStoredAsync(db, ownerUserId, externalIds, byLink, cancellationToken);
-        var (latest, overrides, publishedByLink) = (stored.Latest, stored.Overrides, stored.PublishedByLink);
+        var (latest, overrides) = (stored.Latest, stored.Overrides);
         var access = await libraryAccess.ResolveUserAsync(ownerUserId, cancellationToken);
         var libraryTracks = await LibraryTrackAccess.Query(db, access)
             .ToListAsync(cancellationToken);
-        var libraryRevisions = links.ToDictionary(
-            item => item.Id,
-            item => decisionEngine.PrepareCandidates(libraryTracks
-                .Where(track => track.BackendInstanceId == item.TargetBackendInstanceId)
+        // Preparing the library is most of the work, and playlists of one media server all compare with the same one.
+        var serverRevisions = links.Select(item => item.TargetBackendInstanceId).Distinct().ToDictionary(
+            server => server,
+            server => decisionEngine.PrepareCandidates(libraryTracks
+                .Where(track => track.BackendInstanceId == server)
                 .Select(LocalCopyPreference.ToCandidate)).Revision);
+        var libraryRevisions = links.ToDictionary(item => item.Id, item => serverRevisions[item.TargetBackendInstanceId]);
         var chosen = Choose(rows, stored, byLink, libraryRevisions, includePending, cancellationToken);
         var targetIds = chosen.Targets.Select(item => item.ExternalSnapshotId).ToHashSet();
 
         var scopeFingerprint = CanonicalCatalogKeys.Hash(string.Join('\n', links.Select(link =>
                 $"link:{link.Id:N}:{link.Revision}:{byLink[link.Id].SnapshotId:N}:{byLink[link.Id].SnapshotVersion}")
             .Concat(links.Select(link => $"library:{link.Id:N}:{libraryRevisions[link.Id]}"))));
+        var publishedBySong = stored.PublishedByLink.ToLookup(item => item.Key.ExternalSnapshotId);
         var confirmationId = CanonicalCatalogKeys.Hash(string.Join('\n', new[] { scopeFingerprint }
             .Concat(externalIds.Order().Select(id =>
                 $"row:{id:N}:{latest.GetValueOrDefault(id)?.DecisionVersion ?? 0}:" +
                 $"{latest.GetValueOrDefault(id)?.Revision ?? 0}:" +
                 $"{overrides.GetValueOrDefault(id)?.Revision ?? 0}:{targetIds.Contains(id)}:" +
-                string.Join(',', publishedByLink
-                    .Where(item => item.Key.ExternalSnapshotId == id)
+                string.Join(',', publishedBySong[id]
                     .OrderBy(item => item.Key.LinkId)
                     .SelectMany(item => item.Value.OrderBy(value => value)))))));
         var conflictingIds = chosen.ContextConflicts
