@@ -206,14 +206,8 @@ public sealed class QobuzProvider : ProviderCatalogMetadata
     public override async Task<ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>> GetArtistAlbumsAsync(
         ProviderExecutionContext context, ProviderArtistItemsRequest request)
     {
-        var failure = ValidateContext(context);
-        if (failure != null) return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(failure);
-        if (request.Id.ProviderId != ProviderId || request.Id.ResourceKind != ProviderResourceKind.Artist)
-            return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.Forbidden));
-        if (request.ExpectedSnapshotVersion != null ||
-            !int.TryParse(request.Page.Cursor ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out var offset) ||
-            offset > int.MaxValue - request.Page.Limit)
-            return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.NotSupported));
+        if (ValidateArtistPage(context, request, out var offset) is { } failure)
+            return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(failure);
         try
         {
             return await UseCatalogAsync(context, async catalog =>
@@ -239,11 +233,7 @@ public sealed class QobuzProvider : ProviderCatalogMetadata
                     hasNext ? nextOffset.ToString(CultureInfo.InvariantCulture) : null, hasNext || values.Count < records.Length));
             });
         }
-        catch (OperationCanceledException) { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(Interrupted(context)); }
-        catch (HttpRequestException exception) { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(HttpError(exception)); }
-        catch (KeyNotFoundException) { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration)); }
-        catch (UnauthorizedAccessException) { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.Forbidden)); }
-        catch { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.TransientFailure)); }
+        catch (Exception exception) { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(ReadError(exception, context)); }
     }
 
     public override async Task<List<Album>> GetArtistAlbumsAsync(string externalProvider, string externalId, CancellationToken cancellationToken = default)

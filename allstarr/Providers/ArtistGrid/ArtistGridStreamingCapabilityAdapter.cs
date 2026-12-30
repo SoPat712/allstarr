@@ -32,7 +32,7 @@ public sealed class ArtistGridStreamingCapabilityAdapter : IProviderStreamingCap
         ProviderExecutionContext context,
         ProviderStreamLeaseRequest request)
     {
-        var error = ValidateContext(context, request.TrackId);
+        var error = ArtistGridMetadataCapabilityAdapter.ValidateContext(context, request.TrackId, ProviderResourceKind.Track);
         if (error != null) return Failure<ProviderStreamLease>(error);
         if (!ArtistGridTrackId.TryParse(request.TrackId.Value, out var tracker, out var gid, out var sourceHash))
             return Failure<ProviderStreamLease>(ProviderErrorKind.NotFound);
@@ -58,7 +58,7 @@ public sealed class ArtistGridStreamingCapabilityAdapter : IProviderStreamingCap
         ProviderExecutionContext context,
         ProviderStreamLeaseRequest request)
     {
-        var error = ValidateContext(context, request.TrackId);
+        var error = ArtistGridMetadataCapabilityAdapter.ValidateContext(context, request.TrackId, ProviderResourceKind.Track);
         if (error != null) return Failure<ProviderStreamProbeResult>(error);
         if (!ArtistGridTrackId.TryParse(request.TrackId.Value, out var tracker, out var gid, out var sourceHash))
             return Failure<ProviderStreamProbeResult>(ProviderErrorKind.NotFound);
@@ -113,7 +113,7 @@ public sealed class ArtistGridStreamingCapabilityAdapter : IProviderStreamingCap
         ProviderExternalResourceId trackId,
         int maximumBytes)
     {
-        var error = ValidateContext(context, trackId);
+        var error = ArtistGridMetadataCapabilityAdapter.ValidateContext(context, trackId, ProviderResourceKind.Track);
         if (error != null) return Failure<ProviderTrackCover>(error);
         if (!ArtistGridTrackId.TryParse(trackId.Value, out var tracker, out var gid, out var sourceHash))
             return Failure<ProviderTrackCover>(ProviderErrorKind.NotFound);
@@ -247,23 +247,6 @@ public sealed class ArtistGridStreamingCapabilityAdapter : IProviderStreamingCap
         if (normalized.Contains("wav", StringComparison.Ordinal)) return new("audio/wav", "wav", "unknown");
         return normalized.Contains("mp3", StringComparison.Ordinal) ? new("audio/mpeg", "mp3", "mp3") :
             new ProviderMediaFormat("application/octet-stream", "unknown", "unknown");
-    }
-
-    private static ProviderError? ValidateContext(
-        ProviderExecutionContext context,
-        ProviderExternalResourceId trackId)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        try { context.RequireResourceOwner(trackId, ProviderResourceKind.Track); }
-        catch (ArgumentException) { return new ProviderError(ProviderErrorKind.Forbidden); }
-        if (!context.ProviderId.Equals(ArtistGridConstants.ProviderId, StringComparison.Ordinal) ||
-            !context.Policy.AllowsProvider(ArtistGridConstants.ProviderId) || context.Account != null)
-            return new ProviderError(ProviderErrorKind.Forbidden);
-        if (context.CancellationToken.IsCancellationRequested)
-            return new ProviderError(ProviderErrorKind.Canceled);
-        if (context.IsExpired(DateTimeOffset.UtcNow))
-            return new ProviderError(ProviderErrorKind.CapabilityUnavailable);
-        return null;
     }
 
     private static bool IsRedirect(HttpStatusCode status) =>

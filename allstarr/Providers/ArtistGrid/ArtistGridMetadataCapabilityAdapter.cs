@@ -325,7 +325,7 @@ public sealed partial class ArtistGridMetadataCapabilityAdapter : IProviderMetad
             .ConfigureAwait(false);
     }
 
-    private static ProviderError? ValidateContext(
+    internal static ProviderError? ValidateContext(
         ProviderExecutionContext context,
         ProviderExternalResourceId? resourceId = null,
         ProviderResourceKind resourceKind = ProviderResourceKind.Unknown)

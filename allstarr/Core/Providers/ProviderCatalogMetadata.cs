@@ -50,25 +50,9 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
                 ? ProviderOutcome<ProviderArtworkReference>.Failure(new(ProviderErrorKind.NotFound))
                 : ProviderOutcome<ProviderArtworkReference>.Success(artwork);
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderArtworkReference>.Failure(Interrupted(context));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderArtworkReference>.Failure(ProviderCatalogMetadata.HttpError(exception));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderArtworkReference>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ProviderOutcome<ProviderArtworkReference>.Failure(new(ProviderErrorKind.Forbidden));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderArtworkReference>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<ProviderArtworkReference>.Failure(ReadError(exception, context));
         }
     }
 
@@ -198,25 +182,9 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
             return ProviderOutcome<ProviderPage<TTarget>>.Success(new(
                 ProviderId, MapValid(values, map), isPartial: values.Count >= page.Limit));
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(Interrupted(context));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(ProviderCatalogMetadata.HttpError(exception));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(new(ProviderErrorKind.Forbidden));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<ProviderPage<TTarget>>.Failure(ReadError(exception, context));
         }
     }
 
@@ -242,25 +210,9 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
                 ? ProviderOutcome<TTarget>.Failure(new(ProviderErrorKind.NotFound))
                 : ProviderOutcome<TTarget>.Success(map(value));
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<TTarget>.Failure(Interrupted(context));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<TTarget>.Failure(ProviderCatalogMetadata.HttpError(exception));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<TTarget>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ProviderOutcome<TTarget>.Failure(new(ProviderErrorKind.Forbidden));
-        }
-        catch
-        {
-            return ProviderOutcome<TTarget>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<TTarget>.Failure(ReadError(exception, context));
         }
     }
 
@@ -295,25 +247,9 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
             return ProviderOutcome<ProviderPage<TTarget>>.Success(new(
                 ProviderId, items, nextCursor, nextCursor != null));
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(Interrupted(context));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(ProviderCatalogMetadata.HttpError(exception));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(new(ProviderErrorKind.Forbidden));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderPage<TTarget>>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<ProviderPage<TTarget>>.Failure(ReadError(exception, context));
         }
     }
 
@@ -329,6 +265,15 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
         }
         return mapped;
     }
+
+    internal static ProviderError ReadError(Exception exception, ProviderExecutionContext context) => exception switch
+    {
+        OperationCanceledException => Interrupted(context),
+        HttpRequestException http => HttpError(http),
+        KeyNotFoundException => new(ProviderErrorKind.AccountNeedsConfiguration),
+        UnauthorizedAccessException => new(ProviderErrorKind.Forbidden),
+        _ => new(ProviderErrorKind.TransientFailure)
+    };
 
     internal static ProviderError HttpError(HttpRequestException exception) => exception.StatusCode switch
     {
@@ -355,6 +300,19 @@ public abstract class ProviderCatalogMetadata(string providerId) : TrackParserBa
         return context.IsExpired(DateTimeOffset.UtcNow)
             ? new(ProviderErrorKind.CapabilityUnavailable)
             : null;
+    }
+
+    /// <summary>For the services that read an artist's items one page at a time.</summary>
+    private protected ProviderError? ValidateArtistPage(ProviderExecutionContext context, ProviderArtistItemsRequest request, out int offset)
+    {
+        offset = 0;
+        if (ValidateContext(context) is { } failure) return failure;
+        if (request.Id.ProviderId != ProviderId || request.Id.ResourceKind != ProviderResourceKind.Artist)
+            return new(ProviderErrorKind.Forbidden);
+        return request.ExpectedSnapshotVersion != null ||
+            !int.TryParse(request.Page.Cursor ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out offset) ||
+            offset > int.MaxValue - request.Page.Limit
+                ? new(ProviderErrorKind.NotSupported) : null;
     }
 
     internal ProviderTrackMetadata MapTrack(Song song) => MapTrack(song, null);

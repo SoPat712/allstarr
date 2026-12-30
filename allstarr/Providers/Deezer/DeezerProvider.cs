@@ -451,14 +451,8 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
     public override async Task<ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>> GetArtistAlbumsAsync(
         ProviderExecutionContext context, ProviderArtistItemsRequest request)
     {
-        var failure = ValidateContext(context);
-        if (failure != null) return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(failure);
-        if (request.Id.ProviderId != ProviderId || request.Id.ResourceKind != ProviderResourceKind.Artist)
-            return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.Forbidden));
-        if (request.ExpectedSnapshotVersion != null ||
-            !int.TryParse(request.Page.Cursor ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out var offset) ||
-            offset > int.MaxValue - request.Page.Limit)
-            return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.NotSupported));
+        if (ValidateArtistPage(context, request, out var offset) is { } failure)
+            return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(failure);
         try
         {
             var limit = Math.Min(request.Page.Limit, MetadataPageSize);
@@ -525,14 +519,8 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
         ProviderExecutionContext context, ProviderArtistItemsRequest request)
     {
         if (request.Page.Limit >= 50) return await base.GetArtistTracksAsync(context, request);
-        var failure = ValidateContext(context);
-        if (failure != null) return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(failure);
-        if (request.Id.ProviderId != ProviderId || request.Id.ResourceKind != ProviderResourceKind.Artist)
-            return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.Forbidden));
-        if (request.ExpectedSnapshotVersion != null ||
-            !int.TryParse(request.Page.Cursor ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out var offset) ||
-            offset > int.MaxValue - request.Page.Limit)
-            return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.NotSupported));
+        if (ValidateArtistPage(context, request, out var offset) is { } failure)
+            return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(failure);
         try
         {
             var limit = request.Page.Limit;
@@ -620,14 +608,9 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
     private Song ParseDeezerTrack(JsonElement track, int? fallbackTrackNumber = null, string? albumArtist = null)
     {
         var externalId = track.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
-
-        // Try to get track_position from API, fallback to provided index
         int? trackNumber = track.TryGetProperty("track_position", out var trackPos)
             ? trackPos.GetInt32()
             : fallbackTrackNumber;
-
-        // Explicit content lyrics value
-        var explicitContentLyrics = ExplicitContent(track);
 
         return new Song
         {
@@ -663,146 +646,47 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
             IsLocal = false,
             ExternalProvider = "deezer",
             ExternalId = externalId,
-            ExplicitContentLyrics = explicitContentLyrics
+            ExplicitContentLyrics = ExplicitContent(track)
         };
     }
 
-    /// <summary>
-    /// Parses a Deezer track with all available metadata
-    /// Used for GetSongAsync which returns complete data
-    /// </summary>
+    /// <summary>A track as the lookup returns it, with what the lists leave out.</summary>
     private Song ParseDeezerTrackFull(JsonElement track)
     {
-        var externalId = track.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
-        var albumFacts = track.TryGetProperty("album", out var embeddedAlbum) && embeddedAlbum.ValueKind == JsonValueKind.Object
-            ? embeddedAlbum : default;
-        var genres = DeezerGenres(albumFacts);
-
-        // Track position et disc number
-        int? trackNumber = track.TryGetProperty("track_position", out var trackPos)
-            ? trackPos.GetInt32()
-            : null;
-        int? discNumber = track.TryGetProperty("disk_number", out var diskNum)
-            ? diskNum.GetInt32()
-            : null;
-
-        // BPM
-        int? bpm = track.TryGetProperty("bpm", out var bpmVal) && bpmVal.ValueKind == JsonValueKind.Number
-            ? (int)bpmVal.GetDouble()
-            : null;
-
-        // ISRC
-        string? isrc = track.TryGetProperty("isrc", out var isrcVal)
-            ? isrcVal.GetString()
-            : null;
-
-        // Release date from album
-        string? releaseDate = null;
-        int? year = null;
-        if (track.TryGetProperty("release_date", out var relDate))
-        {
-            releaseDate = relDate.GetString();
-            year = ParseYearFromDateString(releaseDate);
-        }
-        else if (track.TryGetProperty("album", out var albumForDate) &&
-                 albumForDate.TryGetProperty("release_date", out var albumRelDate))
-        {
-            releaseDate = albumRelDate.GetString();
-            year = ParseYearFromDateString(releaseDate);
-        }
-
-        // Contributors (all artists including features)
+        var album = track.TryGetProperty("album", out var embedded) && embedded.ValueKind == JsonValueKind.Object ? embedded : default;
         var contributors = new List<string>();
         var contributorIds = new List<string>();
-        if (track.TryGetProperty("contributors", out var contribs))
+        if (track.TryGetProperty("contributors", out var credits))
         {
-            foreach (var contrib in contribs.EnumerateArray())
+            foreach (var credit in credits.EnumerateArray())
             {
-                if (contrib.TryGetProperty("name", out var contribName))
-                {
-                    var name = contribName.GetString();
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        contributors.Add(name);
-                        contributorIds.Add(contrib.TryGetProperty("id", out var contribId) &&
-                                           contribId.ValueKind is JsonValueKind.Number or JsonValueKind.String
-                            ? BuildExternalArtistId("deezer", contribId.ToString()) : string.Empty);
-                    }
-                }
+                if (!credit.TryGetProperty("name", out var creditName) || creditName.GetString() is not { Length: > 0 } name) continue;
+                contributors.Add(name);
+                contributorIds.Add(credit.TryGetProperty("id", out var id) && id.ValueKind is JsonValueKind.Number or JsonValueKind.String
+                    ? BuildExternalArtistId("deezer", id.ToString()) : string.Empty);
             }
         }
 
-        // Album artist (first artist from album, or main track artist)
-        string? albumArtist = null;
-        if (track.TryGetProperty("album", out var albumForArtist) &&
-            albumForArtist.TryGetProperty("artist", out var albumArtistEl))
-        {
-            albumArtist = albumArtistEl.TryGetProperty("name", out var aName)
-                ? aName.GetString()
-                : null;
-        }
-
-        // Cover art URLs (different sizes)
-        string? coverMedium = null;
-        string? coverLarge = null;
-        if (track.TryGetProperty("album", out var albumForCover))
-        {
-            coverMedium = albumForCover.TryGetProperty("cover_medium", out var cm)
-                ? cm.GetString()
-                : null;
-            coverLarge = albumForCover.TryGetProperty("cover_xl", out var cxl)
-                ? cxl.GetString()
-                : (albumForCover.TryGetProperty("cover_big", out var cb) ? cb.GetString() : null);
-        }
-
-        // Explicit content lyrics value
-        var explicitContentLyrics = ExplicitContent(track);
-
-        return new Song
-        {
-            Id = BuildExternalSongId("deezer", externalId),
-            Title = track.GetProperty("title").GetString() ?? "",
-            Artist = track.TryGetProperty("artist", out var artist)
-                ? artist.GetProperty("name").GetString() ?? ""
-                : "",
-            ArtistId = track.TryGetProperty("artist", out var artistForId)
-                ? BuildExternalArtistId("deezer", artistForId.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture))
-                : null,
-            Artists = contributors.Count > 0 ? contributors : new List<string>(),
-            ArtistIds = contributorIds.Count > 0 ? contributorIds : new List<string>(),
-            Album = track.TryGetProperty("album", out var album)
-                ? album.GetProperty("title").GetString() ?? ""
-                : "",
-            AlbumId = track.TryGetProperty("album", out var albumForId)
-                ? BuildExternalAlbumId("deezer", albumForId.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture))
-                : null,
-            Duration = track.TryGetProperty("duration", out var duration)
-                ? duration.GetInt32()
-                : null,
-            Track = trackNumber,
-            DiscNumber = discNumber,
-            TotalTracks = DeezerPositive(track, "total_tracks") ?? DeezerPositive(albumFacts, "nb_tracks"),
-            TotalDiscs = DeezerPositive(track, "total_discs") ?? DeezerPositive(albumFacts, "nb_disk"),
-            Upc = DeezerText(track, "upc") ?? DeezerText(albumFacts, "upc"),
-            Genre = genres.FirstOrDefault(),
-            Genres = genres,
-            Label = albumFacts.ValueKind == JsonValueKind.Object ? CatalogDescriptiveMetadata.Label(albumFacts) : null,
-            Copyright = DeezerText(track, "copyright") ?? DeezerText(albumFacts, "copyright"),
-            Notes = DeezerText(track, "description") ?? DeezerText(albumFacts, "description"),
-            Year = year,
-            Bpm = bpm,
-            Isrc = isrc,
-            ReleaseDate = releaseDate,
-            AlbumArtist = albumArtist,
-            AlbumArtists = CatalogDescriptiveMetadata.EmbeddedAlbumArtists(track, "deezer"),
-            Contributors = contributors,
-            CoverArtUrl = coverMedium,
-            CoverArtUrlLarge = coverLarge,
-            IsLocal = false,
-            ExternalProvider = "deezer",
-            ExternalId = externalId,
-            ExplicitContentLyrics = explicitContentLyrics
-        };
+        var song = ParseDeezerTrack(track, albumArtist: album.ValueKind == JsonValueKind.Object &&
+            album.TryGetProperty("artist", out var albumArtist) && albumArtist.TryGetProperty("name", out var albumArtistName)
+                ? albumArtistName.GetString() : null);
+        song.Artists = contributors;
+        song.ArtistIds = contributorIds;
+        song.Contributors = contributors;
+        song.DiscNumber = track.TryGetProperty("disk_number", out var disc) ? disc.GetInt32() : null;
+        song.TotalTracks = DeezerPositive(track, "total_tracks") ?? DeezerPositive(album, "nb_tracks");
+        song.TotalDiscs = DeezerPositive(track, "total_discs") ?? DeezerPositive(album, "nb_disk");
+        song.Upc = DeezerText(track, "upc") ?? DeezerText(album, "upc");
+        song.Genres = DeezerGenres(album);
+        song.Genre = song.Genres.FirstOrDefault();
+        song.Label = album.ValueKind == JsonValueKind.Object ? CatalogDescriptiveMetadata.Label(album) : null;
+        song.Copyright = DeezerText(track, "copyright") ?? DeezerText(album, "copyright");
+        song.Notes = DeezerText(track, "description") ?? DeezerText(album, "description");
+        song.Bpm = track.TryGetProperty("bpm", out var bpm) && bpm.ValueKind == JsonValueKind.Number ? (int)bpm.GetDouble() : null;
+        song.ReleaseDate = track.TryGetProperty("release_date", out var released) ? released.GetString()
+            : album.ValueKind == JsonValueKind.Object && album.TryGetProperty("release_date", out released) ? released.GetString() : null;
+        song.Year = ParseYearFromDateString(song.ReleaseDate);
+        return song;
     }
 
     private static string? DeezerText(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object &&

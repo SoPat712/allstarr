@@ -203,7 +203,7 @@ public sealed class ProviderRegistry : IProviderRegistry, IDynamicProviderRegist
 
 public static class ProviderRegistrationValidator
 {
-    private static readonly IReadOnlyDictionary<ProviderCapabilityKind, Type> CapabilityInterfaces =
+    internal static readonly IReadOnlyDictionary<ProviderCapabilityKind, Type> CapabilityInterfaces =
         new Dictionary<ProviderCapabilityKind, Type>
         {
             [ProviderCapabilityKind.Metadata] = typeof(IProviderMetadataCapability),

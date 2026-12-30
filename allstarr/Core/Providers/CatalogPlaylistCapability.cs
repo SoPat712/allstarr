@@ -44,25 +44,9 @@ public class CatalogPlaylistCapability(
                 playlists.Select(playlist => MapPlaylist(playlist, Revision(playlist))),
                 isPartial: playlists.Count >= request.Page.Limit));
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Failure(ProviderCatalogMetadata.Interrupted(context));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Failure(ProviderCatalogMetadata.HttpError(exception));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Failure(new(ProviderErrorKind.Forbidden));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<ProviderPage<ProviderPlaylistSummary>>.Failure(ProviderCatalogMetadata.ReadError(exception, context));
         }
     }
 
@@ -108,25 +92,9 @@ public class CatalogPlaylistCapability(
                 new ProviderPage<ProviderPlaylistTrack>(
                     ProviderId, items, nextCursor, nextCursor != null, revision)));
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(ProviderCatalogMetadata.Interrupted(context));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(ProviderCatalogMetadata.HttpError(exception));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(new(ProviderErrorKind.Forbidden));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(ProviderCatalogMetadata.ReadError(exception, context));
         }
     }
 

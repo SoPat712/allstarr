@@ -29,18 +29,6 @@ public sealed class ProviderRouter(
     IProviderOutcomeObserver? observer = null,
     IEffectiveProviderPolicyResolver? effectivePolicies = null) : IProviderRouter, IHouseholdLyricsRoutePlanner
 {
-    private static readonly IReadOnlyDictionary<ProviderCapabilityKind, Type> CapabilityContracts =
-        new Dictionary<ProviderCapabilityKind, Type>
-        {
-            [ProviderCapabilityKind.Metadata] = typeof(IProviderMetadataCapability),
-            [ProviderCapabilityKind.Streaming] = typeof(IProviderStreamingCapability),
-            [ProviderCapabilityKind.Download] = typeof(IProviderDownloadCapability),
-            [ProviderCapabilityKind.Playlist] = typeof(IProviderPlaylistCapability),
-            [ProviderCapabilityKind.Lyrics] = typeof(IProviderLyricsCapability),
-            [ProviderCapabilityKind.Intelligence] = typeof(IProviderIntelligenceCapability),
-            [ProviderCapabilityKind.Health] = typeof(IProviderHealthProbeCapability)
-        };
-
     private static readonly IReadOnlySet<ProviderErrorKind> AllowedFallbackFailures =
         new HashSet<ProviderErrorKind>
         {
@@ -621,10 +609,10 @@ public sealed class ProviderRouter(
     private static void RequireTypedContract<TCapability>(ProviderCapabilityKind capability)
         where TCapability : class, IProviderCapability
     {
-        if (typeof(TCapability) != CapabilityContracts[capability])
+        if (typeof(TCapability) != ProviderRegistrationValidator.CapabilityInterfaces[capability])
         {
             throw new ArgumentException(
-                $"Capability '{capability}' must be planned through '{CapabilityContracts[capability].Name}'.");
+                $"Capability '{capability}' must be planned through '{ProviderRegistrationValidator.CapabilityInterfaces[capability].Name}'.");
         }
     }
 }
