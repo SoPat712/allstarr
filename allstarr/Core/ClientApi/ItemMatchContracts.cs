@@ -13,7 +13,12 @@ public sealed record ClientMatchCandidate(
     [property: JsonPropertyName("provider")] ItemDetailsProvider Provider,
     [property: JsonPropertyName("isExternal")] bool IsExternal,
     [property: JsonPropertyName("confidence")] double? Confidence,
-    [property: JsonPropertyName("reasons")] IReadOnlyList<string> Reasons);
+    [property: JsonPropertyName("reasons")] IReadOnlyList<string> Reasons)
+{
+    /// <summary>The copy as a track of its own, to play it or show its cover before it is picked.</summary>
+    [JsonPropertyName("trackId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TrackId { get; init; }
+}
 
 public sealed record ClientItemMatch(
     [property: JsonPropertyName("state")] string State,

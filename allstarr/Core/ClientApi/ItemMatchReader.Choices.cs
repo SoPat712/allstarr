@@ -141,8 +141,10 @@ public sealed partial class ItemMatchReader
             else if (bySong.TryGetValue(score.LibraryTrackId, out var song) && !Repeats(song))
             {
                 offered.Add((ServiceCatalog.Of(song.ExternalProvider!), song.Isrc, Milliseconds(song)));
-                ranked.Add(new(Value($"{song.ExternalProvider}:{song.ExternalId}", song.Title, song.Artist, song.Album, Milliseconds(song), song.Isrc,
-                    await ServiceAsync(http, song.ExternalProvider!, token), true, score), null, song.ExternalProvider, song.ExternalId));
+                // Under the id a saved copy has, so an app sees one service and the same candidate once it is picked.
+                var service = registry.ResolveProviderId(song.ExternalProvider!);
+                ranked.Add(new(Value($"{service}:{song.ExternalId}", song.Title, song.Artist, song.Album, Milliseconds(song), song.Isrc,
+                    await ServiceAsync(http, service, token), true, score), null, service, song.ExternalId));
             }
         }
         // The matcher already puts a library copy that is the song before every service's.

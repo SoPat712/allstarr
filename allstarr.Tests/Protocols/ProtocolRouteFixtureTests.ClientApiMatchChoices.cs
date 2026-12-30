@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -236,6 +237,78 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(0, services.Searches);
     }
 
+    // Its sign-in ran out for a moment, say. An app would otherwise tick a copy that nobody picked.
+    [Fact]
+    public async Task ClientApi_MatchChoices_APickedCopyStaysTheChoiceWhileItsSourceCannotPlay()
+    {
+        var services = new ChoiceServices("deezer", "qobuz");
+        services.Found = [services.Song("qobuz", "copy", "Golden Brown", "The Stranglers", "Greatest Hits")];
+        using var factory = services.Factory();
+        using var client = services.Client(factory);
+        await services.RememberAsync(factory, services.Song("deezer", "listed", "Golden Brown", "The Stranglers", "La Folie"));
+        var match = await ReadClientLyricsJsonAsync(client, ListedMatch);
+        var copy = match["candidates"]!.AsArray().Single(item => item!["provider"]!["id"]!.GetValue<string>() == "qobuz")!;
+        Assert.Equal(V2Ids.TrackSource("ext-qobuz-song-copy"), copy["trackId"]!.GetValue<string>());
+        (await client.PutAsJsonAsync(ListedMatch, Choice(copy, match))).EnsureSuccessStatusCode();
+
+        services.Playable = ["deezer"];
+        var away = await ReadClientLyricsJsonAsync(client, ListedMatch);
+
+        Assert.Equal("pinned", away["state"]!.GetValue<string>());
+        Assert.Equal(copy["candidateId"]!.GetValue<string>(), away["current"]!["candidateId"]!.GetValue<string>());
+        Assert.Equal(["deezer", "qobuz"], ServicesOf(away).Order());
+    }
+
+    [Fact]
+    public async Task ClientApi_MatchChoices_TheCopyThatPlaysWithoutAChoiceStaysListed()
+    {
+        var services = new ChoiceServices("tidal", "deezer", "qobuz");
+        services.Found = [services.Song("qobuz", "copy", "Golden Brown", "The Stranglers", "Greatest Hits")];
+        using var factory = services.Factory();
+        using var client = services.Client(factory);
+        await services.RememberAsync(factory, services.Song("deezer", "listed", "Golden Brown", "The Stranglers", "La Folie"));
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        {
+            var recording = Guid.NewGuid();
+            db.CanonicalRecordings.Add(new()
+            {
+                Id = recording,
+                CreatedByUserId = await services.ListenerAsync(factory),
+                PublicId = CanonicalRecordingRecord.DefaultPublicId(recording),
+                Title = "Golden Brown",
+                Revision = 1
+            });
+            foreach (var (provider, id) in new[] { ("deezer", "listed"), ("tidal", "same") })
+                db.ProviderTrackIdentities.Add(new()
+                {
+                    Id = Guid.NewGuid(),
+                    CanonicalRecordingId = recording,
+                    ProviderId = provider,
+                    ResourceKind = ProviderResourceKind.Track,
+                    CatalogNamespace = "default",
+                    Scope = ProviderIdentityScope.Catalog,
+                    ExternalId = id,
+                    ExternalIdHash = ClientMatchPayloadHash(id),
+                    Verification = ProviderIdentityVerification.Verified,
+                    VerificationMethod = "fixture",
+                    DecisionVersion = 1,
+                    VerifiedAt = DateTimeOffset.UtcNow,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                });
+            await db.SaveChangesAsync();
+        }
+        var match = await ReadClientLyricsJsonAsync(client, ListedMatch);
+        Assert.Equal("tidal", match["current"]!["provider"]!["id"]!.GetValue<string>());
+        var copy = match["candidates"]!.AsArray().Single(item => item!["provider"]!["id"]!.GetValue<string>() == "qobuz")!;
+
+        using var response = await client.PutAsJsonAsync(ListedMatch, Choice(copy, match));
+
+        var chosen = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Equal("qobuz", chosen["current"]!["provider"]!["id"]!.GetValue<string>());
+        Assert.Equal(["deezer", "qobuz", "tidal"], ServicesOf(chosen).Order());
+    }
+
     private static string[] ServicesOf(JsonNode match) =>
         match["candidates"]!.AsArray().Select(item => item!["provider"]!["id"]!.GetValue<string>()).ToArray();
 
@@ -250,6 +323,7 @@ public sealed partial class ProtocolRouteFixtureTests
         public List<Song> Found { get; set; } = [];
         public bool Down { get; init; }
         public string Filter { get; init; } = "All";
+        public string[] Playable { get; set; } = order;
         public int Searches { get; private set; }
         public Action<IServiceCollection>? Configure { get; init; }
 
@@ -268,8 +342,9 @@ public sealed partial class ProtocolRouteFixtureTests
         public ProtocolFactory Factory()
         {
             ProtocolFactory? factory = null;
-            factory = ClientMatchFactory(false, order: order, filter: Filter, configure: Configure, gatewaySetup: gateway =>
+            factory = ClientMatchFactory(false, order: Playable, filter: Filter, configure: Configure, gatewaySetup: gateway =>
             {
+                gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Playable);
                 gateway.Setup(item => item.SearchPlayableSongsWithinAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<TimeSpan>()))
                     .Returns(() =>
                     {

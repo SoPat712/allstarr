@@ -162,16 +162,26 @@ public sealed partial class ItemMatchReader(
         return await ReadAsync(http, execution, itemId);
     }
 
-    /// <summary>What the listener's app gets, with two sources of one name told apart.</summary>
+    /// <summary>What the listener's app gets: each copy with its track id, and two sources of one name told apart.</summary>
     private ClientItemMatch Named(Match match)
     {
         var value = match.Value;
+        var copies = match.Candidates.ToDictionary(item => item.Value.CandidateId, item => TrackId(match, item), StringComparer.Ordinal);
         var names = SourceNames.Apart(value.Candidates.Append(value.Current).OfType<ClientMatchCandidate>().Select(item => (item.Provider.Id, item.Provider.Name)),
             id => registry.TryGet(id, out var source) && source?.Origin == ProviderOrigin.Extension);
-        if (names.Count == 0) return value;
-        ClientMatchCandidate Apart(ClientMatchCandidate item) => names.TryGetValue(item.Provider.Id, out var name)
-            ? item with { Provider = item.Provider with { Name = name } } : item;
-        return value with { Current = value.Current is { } current ? Apart(current) : null, Candidates = value.Candidates.Select(Apart).ToArray() };
+        ClientMatchCandidate Shown(ClientMatchCandidate item) => item with
+        {
+            TrackId = copies.GetValueOrDefault(item.CandidateId),
+            Provider = names.TryGetValue(item.Provider.Id, out var name) ? item.Provider with { Name = name } : item.Provider
+        };
+        return value with { Current = value.Current is { } current ? Shown(current) : null, Candidates = value.Candidates.Select(Shown).ToArray() };
+    }
+
+    private static string? TrackId(Match match, Candidate copy)
+    {
+        var source = copy.LibraryTrackId is { } id ? match.LibraryTracks.FirstOrDefault(track => track.Id == id)?.BackendItemId
+            : $"ext-{copy.ProviderId}-song-{copy.ExternalId}";
+        return source != null && ClientApiV2.V2Ids.IsValidSource(source, ClientApiV2.V2IdKind.Track) ? ClientApiV2.V2Ids.TrackSource(source) : null;
     }
 
     private async Task<Match?> LoadAsync(HttpContext http, ProtocolExecutionContext execution, string itemId,
@@ -232,12 +242,14 @@ public sealed partial class ItemMatchReader(
         timing?.Add(ref timing.Policy, ref mark);
         var sourceSong = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, snapshot.ProviderId, externalId ?? "stored");
         if (policy.Preferences.ExplicitFilter == "CleanOnly" && (sourceSong == null || !policy.Includes(sourceSong))) return null;
+        // A copy somebody picked stays the choice, and listed, also while its source can't play.
+        var listed = layers.Effective?.TargetProviderId is { } picked && policy.IsEnabled(picked) && registry.TryGet(registry.ResolveProviderId(picked), out _)
+            ? [.. order, picked] : order;
         var projection = TrackRouteProjector.Project(snapshot, decision, layers.Effective, sourceIdentity,
-            review.LibraryTracks, review.ProviderIdentities, order, policy);
-        var playableProviders = order.Select(ExternalTrackPlaybackPolicy.Normalize).ToHashSet(StringComparer.Ordinal);
-        var rows = TrackMatchReviewCandidates.Build(snapshot, decision, projection,
-            review.LibraryTracks.ToDictionary(item => item.Id), playableProviders,
-            review.LibraryTracks.Select(item => item.Id).ToHashSet());
+            review.LibraryTracks, review.ProviderIdentities, listed, policy);
+        var playableProviders = listed.Select(ExternalTrackPlaybackPolicy.Normalize).ToHashSet(StringComparer.Ordinal);
+        var library = review.LibraryTracks.ToDictionary(item => item.Id);
+        var rows = TrackMatchReviewCandidates.Build(snapshot, decision, projection, library, playableProviders, library.Keys.ToHashSet());
         var reading = new Reading(http, execution, db, summary, snapshot, review, sourceIdentity, policy, playableProviders);
         List<Candidate> candidates = [];
         ClientMatchCandidate? current = null;
@@ -246,6 +258,16 @@ public sealed partial class ItemMatchReader(
             if (await ReadCandidateAsync(reading, row) is not { } candidate) continue;
             candidates.Add(candidate);
             if (row.GetProperty("isCurrent").GetBoolean() && projection.ReviewState != TrackMatchState.Rejected) current = candidate.Value;
+        }
+        // What plays once a listener takes their choice back stays a choice too.
+        Candidate? automatic = null;
+        if (!summary && layers.Personal != null)
+        {
+            var without = TrackRouteProjector.Project(snapshot, decision, layers.Household, sourceIdentity, review.LibraryTracks, review.ProviderIdentities, order, policy);
+            var row = TrackMatchReviewCandidates.Build(snapshot, decision, without, library, playableProviders, library.Keys.ToHashSet())
+                .Select(item => JsonSerializer.SerializeToElement(item)).FirstOrDefault(item => item.GetProperty("isCurrent").GetBoolean());
+            if (row.ValueKind == JsonValueKind.Object) automatic = await ReadCandidateAsync(reading, row);
+            if (automatic != null && candidates.All(item => item.Value.CandidateId != automatic.Value.CandidateId)) candidates.Add(automatic);
         }
         var state = projection.ReviewState;
         var confidence = Finite(decision?.Confidence);
@@ -269,7 +291,7 @@ public sealed partial class ItemMatchReader(
                 if (candidates[index].Value.CandidateId == current.CandidateId) candidates[index] = candidates[index] with { Value = current };
             confidence = 1;
         }
-        candidates = OncePerSource(candidates, current, sourceIdentity?.ExternalId ?? (nativeSource ? externalId : null), snapshot.ProviderId);
+        candidates = OncePerSource(candidates, current, automatic?.Value, sourceIdentity?.ExternalId ?? (nativeSource ? externalId : null), snapshot.ProviderId);
         timing?.Add(ref timing.Routes, ref mark);
         if (!summary && revision != await TrackMatchRevision.ReadAsync(db, snapshot, actor.UserId, token))
             throw new DbUpdateConcurrencyException("The match changed.");
@@ -379,9 +401,10 @@ public sealed partial class ItemMatchReader(
 
     // A source has one recording on several albums (the single, a compilation), and each plays the same, so it is one choice.
     // The copy in use and the song itself always stay, and so does another source of the service: it may play it better.
-    private static List<Candidate> OncePerSource(List<Candidate> candidates, ClientMatchCandidate? current, string? sourceId, string sourceProvider)
+    private static List<Candidate> OncePerSource(List<Candidate> candidates, ClientMatchCandidate? current, ClientMatchCandidate? automatic,
+        string? sourceId, string sourceProvider)
     {
-        bool Stays(Candidate item) => item.ProviderId == null || item.Value.CandidateId == current?.CandidateId ||
+        bool Stays(Candidate item) => item.ProviderId == null || item.Value.CandidateId == current?.CandidateId || item.Value.CandidateId == automatic?.CandidateId ||
             sourceId != null && ServiceCatalog.Same(item.ProviderId, item.ExternalId!, sourceProvider, sourceId);
         var kept = candidates.Where(Stays).ToList();
         foreach (var item in candidates.Where(item => !Stays(item)))
