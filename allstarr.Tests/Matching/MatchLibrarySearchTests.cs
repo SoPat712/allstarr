@@ -32,7 +32,7 @@ public sealed class MatchLibrarySearchTests
         var results = await search.GatherAsync(Context(), ["music"], "Silk & Cologne", Source(), default);
 
         Assert.Contains(results, item => item.BackendItemId == "title-song");
-        Assert.True(client.Cancelled);
+        await client.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class MatchLibrarySearchTests
         public ConcurrentBag<string> Isrcs { get; } = [];
         public bool StallArtist { get; init; }
         public bool StallQueries { get; init; }
-        public bool Cancelled { get; private set; }
+        public TaskCompletionSource Cancelled { get; } = new();
         public int Peak;
         private int _active;
 
@@ -88,7 +88,7 @@ public sealed class MatchLibrarySearchTests
             if (StallArtist)
             {
                 try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
-                catch (OperationCanceledException) { Cancelled = true; throw; }
+                catch (OperationCanceledException) { Cancelled.TrySetResult(); throw; }
             }
             await EnterAsync(token);
             return [Track("title-song", titleQuery), Track("artist-song", titleQuery), Track("unrelated", "Unrelated Song")];
