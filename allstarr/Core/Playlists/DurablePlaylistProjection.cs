@@ -706,12 +706,18 @@ public sealed class DurablePlaylistProjectionReader(
             link.SourceProviderId, identities, overrides.Values, ownerUserId, access, cancellationToken);
         var providerPolicy = effectivePolicies == null ? null :
             await effectivePolicies.ResolveForUserAsync(ownerUserId, cancellationToken);
+        // Only the copies these songs can use: this runs once per kept song, so it must not read the whole library.
+        var chosenIds = matches.Values.Select(item => item.LibraryTrackId)
+            .Concat(overrides.Values.Select(item => item.Effective?.LibraryTrackId))
+            .OfType<Guid>().Distinct().ToArray();
         var library = await LibraryTrackAccess.Query(database, access)
             .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId &&
                            (link.TargetProtocol == "jellyfin"
                                ? item.Protocol == "jellyfin"
                                : item.Protocol == "subsonic" || item.Protocol == "opensubsonic" ||
-                                 item.Protocol == "navidrome"))
+                                 item.Protocol == "navidrome") &&
+                           (EF.Parameter(chosenIds).Contains(item.Id) ||
+                            item.CanonicalRecordingId != null && EF.Parameter(canonicalIds).Contains(item.CanonicalRecordingId.Value)))
             .ToDictionaryAsync(item => item.Id, cancellationToken);
 
         var identitiesByCanonical = identities.GroupBy(item => item.CanonicalRecordingId)

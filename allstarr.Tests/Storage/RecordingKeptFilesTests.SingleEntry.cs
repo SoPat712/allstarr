@@ -18,6 +18,7 @@ public sealed partial class RecordingKeptFilesTests
     public async Task RetentionEntryReaderMaterializesOnlyTheRequestedEntryFromALargeSource()
     {
         var payload = await SeedLargeRetentionPlaylistAsync();
+        await SeedLibraryCopiesAsync("large-track-00001", "large-track-00002");
         var probe = new RetentionMaterializationProbe();
         var options = new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(database.ConnectionString)
@@ -38,6 +39,15 @@ public sealed partial class RecordingKeptFilesTests
         Assert.Equal("large-track-00000", result.ExternalId);
         Assert.Equal(1, probe.SourceEntryRows);
         Assert.Equal(1, probe.MetadataRows);
+        Assert.Equal(0, probe.LibraryRows);
+
+        await SeedLibraryCopiesAsync("large-track-00000");
+        result = await reader.ReadRetentionEntryAsync(
+            db, owner, payload.PlaylistLinkId, payload.SourceSnapshotId, payload.SourceEntryId,
+            access, default);
+
+        Assert.Equal("library-large-track-00000", result!.BackendItemId);
+        Assert.Equal(1, probe.LibraryRows);
     }
 
     [Fact]
@@ -246,6 +256,34 @@ public sealed partial class RecordingKeptFilesTests
         Assert.Equal("matched-external", result.ExternalId);
     }
 
+    private async Task SeedLibraryCopiesAsync(params string[] externalIds)
+    {
+        await using var db = new AllstarrDbContext(database.Options);
+        foreach (var externalId in externalIds)
+        {
+            var identity = await db.ProviderTrackIdentities.SingleAsync(item => item.ExternalId == externalId);
+            db.LibraryTracks.Add(new LibraryTrackRecord
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = owner,
+                CanonicalRecordingId = identity.CanonicalRecordingId,
+                BackendLibraryId = "music",
+                Protocol = "jellyfin",
+                BackendInstanceId = "fixture",
+                BackendItemId = $"library-{externalId}",
+                FilePath = $"/fixture/{externalId}.flac",
+                Title = externalId,
+                Artist = "Artist",
+                DurationMilliseconds = 180_000,
+                IndexedAt = DateTimeOffset.UtcNow,
+                SourceModifiedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+                Revision = 1
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
     // More than one batch of everything: lookups go 500 at a time, jobs 1,000.
     private const int LargePlaylist = 1_200;
 
@@ -370,6 +408,7 @@ public sealed partial class RecordingKeptFilesTests
     {
         public int SourceEntryRows { get; private set; }
         public int MetadataRows { get; private set; }
+        public int LibraryRows { get; private set; }
 
         public InterceptionResult<object> CreatingInstance(
             MaterializationInterceptionData materializationData,
@@ -386,6 +425,7 @@ public sealed partial class RecordingKeptFilesTests
         {
             if (entity is PlaylistSourceEntryRecord) SourceEntryRows++;
             if (entity is ExternalMetadataSnapshotRecord) MetadataRows++;
+            if (entity is LibraryTrackRecord) LibraryRows++;
             return entity;
         }
     }
