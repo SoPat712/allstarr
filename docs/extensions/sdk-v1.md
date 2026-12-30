@@ -344,7 +344,8 @@ enabled directly.
 ## Owning code
 
 - `allstarr/Providers/Extensions/ExtensionSdkV1.cs`: manifest and archive validation
-- `allstarr/Providers/Extensions/ExtensionManager.cs`: registries, downloads and the script runtime
+- `allstarr/Providers/Extensions/ExtensionManager.cs`: registries and package downloads
+- `allstarr/Providers/Extensions/ExtensionSandbox.cs` and `ExtensionHostBridge*.cs`: the script runtime and what it offers a script
 - `allstarr/Providers/Extensions/ExtensionControlPlaneService.cs`
 - `allstarr/Providers/Extensions/ExtensionRuntimeCoordinator.cs`
 - `allstarr/Providers/Extensions/ExtensionSignedSessionClient.cs`

@@ -28,8 +28,10 @@
 - A service's logo no longer stays where a cover belongs. When a cover couldn't be loaded once, Jellyfin and Subsonic apps could show the logo for up to two weeks. Now Allstarr looks for the cover again after an hour. A song whose own cover can't be loaded shows its album's cover.
 - Searching for an ArtistGrid song puts the one with that title first. Songs that only have the words scattered somewhere, sometimes in a second title you don't see, are left out unless nothing fits better. The ✨ and 🏆 the lists put in front of titles are gone too.
 - Pick another service's copy of a song under **Wrong song?**, and that copy plays. If another service's copy of the same recording was already stored, Allstarr kept playing that one.
+- The copy you pick under **Wrong song?** is there the next time you play the song, even if it loads slowly. Allstarr used to give up on it after 15 seconds, every single time. It also stays ticked while its service has a bad moment.
 - **Wrong song?** lists a recording once per source. Apple Music could be in there twice for one song, as the single and from the album.
 - In the client API, a song only one service has says so with `onlyAtProvider`, so an app can show that service's logo on it.
+- In the client API, every copy in a song's match list has a `trackId`, so an app can play it or show its cover before you pick it.
 - In the client API, an extension with the same name as a built-in service, like Deezer, says that it's the extension. And when the copy you picked takes too long to start, `playbackAttempts` says so.
 - Songs you add to your library carry the usual explicit or clean mark in their file, if the service says which one it is.
 - A linked playlist opens fast however long it is, its songs keep their names next to a narrow panel, and **Set the playlist's cover** gives a Jellyfin playlist the cover from its source. The playlist's menu is sorted into groups, too.
@@ -46,6 +48,8 @@
 - Allstarr runs on .NET 10.0.16 and its helper containers on Python 3.12.16. Both bring the security fixes from the last few months.
 - Fixed a bug in the database library that could give two parts of Allstarr the same connection. It caused rare database errors, mostly right after a start or when the server was very busy.
 - A sign-in under **Sources** isn't shown as failing any more because Allstarr itself stopped waiting for a slow search.
+- YouTube Music plays. Allstarr dropped part of what the extension asks Google for, so songs only trickled in, and one that did make it was thrown away because of its file type. Other extensions get their downloads the way they ask for them now, too.
+- When a service is too slow to start a song, Allstarr goes on to the next one. Deezer, Qobuz and Apple Music running out of time used to count as if you had stopped the song yourself.
 - Extensions leave a service alone when it asks for a pause. Some of them kept asking for up to an hour after Qobuz or Beatport had said to wait, and Apple Music's searches sat there until their time ran out. Now Allstarr waits as long as the service said, uses your other sources meanwhile, and a search that worked on its second try isn't thrown away.
 - lrc.red's lyrics belong to the song you play. Allstarr took the first one it listed, which could be the version with a guest. Now title, artist, version and length have to agree.
 - Feishin and other Subsonic apps get more right. Albums an artist only guests on show up under Appears On, singles, EPs and compilations carry their name, an artist's top songs include the ones from your services, background vocals and a second singer keep their own word timing, and a service song your app can't play as it is gets converted instead of failing.

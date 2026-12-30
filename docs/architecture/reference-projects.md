@@ -184,7 +184,8 @@ upstream:
 | `Providers/Extensions/ExtensionHostBridge.Transform.cs` | `extensions/src/file_transform.rs` |
 | `Providers/Extensions/ExtensionHostBridge.Segments.cs` | `extensions/src/download/segments.rs` |
 | `Providers/Extensions/ExtensionHostBridge.Utilities.cs` | `core/src/matching.rs` |
-| `Providers/Extensions/ExtensionManager.cs` | `network/src/lib.rs` |
+| `Providers/Extensions/ExtensionHostBridge.Http.cs` | `network/src/lib.rs` |
+| `Providers/Extensions/ExtensionRangedDownload.cs` | `extensions/src/download/chunked.rs` |
 | `Providers/Extensions/ExtensionSignedSessionClient.cs` | `extensions/src/signed_session/protocol.rs`, `fetch.rs` and `ss_protocol.rs` |
 | `Core/Matching/PlatformLinkResolverChain.cs` | `providers/src/resolver` |
 
