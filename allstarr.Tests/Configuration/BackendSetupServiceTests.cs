@@ -250,5 +250,5 @@ public sealed partial class BackendSetupServiceTests : IAsyncLifetime
         public override void OnCompleted(Func<object, Task> callback, object state) => Callbacks.Add(() => callback(state));
     }
 
-    public async Task DisposeAsync() { database.ClearHostPool(); await database.DisposeAsync(); }
+    public async Task DisposeAsync() => await database.DisposeAsync();
 }

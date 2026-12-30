@@ -11,11 +11,10 @@ public sealed class ManagedAudioCacheMigrationTests
     [Fact]
     public async Task UpgradeAndDowngradePreserveEveryHistoricMappingValueAndTrigger()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        const string before = "20261023030000_SyntheticHealthChecks";
+        await using var database = await SqliteTestDatabase.CreateAtAsync(before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        const string before = "20261023030000_SyntheticHealthChecks";
-        await migrator.MigrateAsync(before);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO downloaded_song_mappings
                 (Id,ScopeKey,ProviderAccountId,AudioQuality,ProviderId,ExternalId,LocalPath,Title,Artist,Album,DownloadedAt,Revision)

@@ -2,8 +2,6 @@ using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;
@@ -15,10 +13,9 @@ public sealed class BeforeUpdateBackupTests
     [Fact]
     public async Task AnUpdateLeavesOneBackupOfTheDatabaseItFound()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Beta);
         await using (var old = new AllstarrDbContext(database.Options))
         {
-            await old.GetService<IMigrator>().MigrateAsync(Beta);
             old.RuntimeSettings.Add(new RuntimeSettingRecord
             {
                 Id = Guid.CreateVersion7(),

@@ -11,10 +11,9 @@ public sealed class ReleaseFormerHealthListenersMigrationTests
     [Fact]
     public async Task OnlyTheChecksCurrentListenerAndOneWithCleanupLeftStaySynthetic()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261207210000_LibraryQuarantine");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261207210000_LibraryQuarantine");
         var now = DateTimeOffset.UtcNow;
         UserRecord User(string principal, bool synthetic) => new()
         {

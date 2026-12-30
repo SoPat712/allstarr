@@ -11,7 +11,7 @@ public sealed partial class RecordingKeptFilesTests
 {
     [Fact]
     [Trait("Lane", "ReleaseCritical")]
-    public async Task Refreshing10000RetainedTracksPreservesUnchangedJobsAndQueuesOnlyTheAddedTrack()
+    public async Task RefreshingALargePlaylistPreservesUnchangedJobsAndQueuesOnlyTheAddedTrack()
     {
         var playlist = await SeedLargeRetentionPlaylistAsync();
         var (_, jobs, kept, _) = PlaylistInterestServices();
@@ -20,7 +20,7 @@ public sealed partial class RecordingKeptFilesTests
         await using (var read = new AllstarrDbContext(database.Options))
             original = await read.Jobs.Where(item => item.Type == PlaylistTrackRetentionJobHandler.JobTypeName)
                 .ToDictionaryAsync(item => item.Id, item => item.PayloadJson);
-        Assert.Equal(10_000, original.Count);
+        Assert.Equal(LargePlaylist, original.Count);
         var snapshotId = await PublishReorderedRetentionSnapshotAsync(playlist, replaceFirst: true);
 
         await AcceptRetentionAsync(kept, playlist.PlaylistLinkId);
@@ -28,9 +28,9 @@ public sealed partial class RecordingKeptFilesTests
         await using var db = new AllstarrDbContext(database.Options);
         var saved = await db.Jobs.AsNoTracking().Where(item => item.Type == PlaylistTrackRetentionJobHandler.JobTypeName)
             .ToArrayAsync();
-        Assert.Equal(10_001, saved.Length);
+        Assert.Equal(LargePlaylist + 1, saved.Length);
         var retained = saved.Where(item => original.ContainsKey(item.Id) && item.CancellationRequestedAt == null).ToArray();
-        Assert.Equal(9_999, retained.Length);
+        Assert.Equal(LargePlaylist - 1, retained.Length);
         Assert.All(retained, item =>
         {
             Assert.Equal(original[item.Id], item.PayloadJson);

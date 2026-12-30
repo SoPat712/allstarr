@@ -24,10 +24,9 @@ public sealed class PlaylistEntryAddedAtMigrationTests
     [Fact]
     public async Task ExistingEntriesKeepTheirRowsAndStartWithTheTimeUnknown()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Previous);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Previous);
         await db.Database.OpenConnectionAsync();
         // Only the entry row matters here; its snapshot and song record are left out.
         await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF;");

@@ -11,10 +11,9 @@ public sealed class RemoveConcertsMigrationTests
     [Fact]
     public async Task ConcertSettingsPlacesAndTheTicketmasterKeyAreDeletedAndNothingElse()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261214070000_LibraryBetterCopies");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261214070000_LibraryBetterCopies");
         var now = DateTimeOffset.UtcNow;
         var listener = TestRows.User(Guid.CreateVersion7(), "listener-one", "Listener One", at: now, instance: "primary");
         db.Users.Add(listener);

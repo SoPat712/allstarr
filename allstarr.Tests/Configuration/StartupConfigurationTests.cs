@@ -203,7 +203,7 @@ public sealed class StartupConfigurationTests
     [Fact]
     public async Task Prepare_AppliesTheStagedRestoreBeforeChoosingTheProtocol()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var database = await SqliteTestDatabase.CreateAsync(pooled: false);
         var settings = Configuration(database);
         var factory = new TestDbContextFactory(database.Options);
         var options = new SecretStoreOptions { KeyRingPath = Path.Combine(database.StorageOptions.DataDirectory, "keyring.json") };

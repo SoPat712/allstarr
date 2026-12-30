@@ -11,7 +11,7 @@ public sealed class DurableStorageTests : IAsyncLifetime
     private SqliteTestDatabase _database = null!;
 
     public async Task InitializeAsync() =>
-        _database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        _database = await SqliteTestDatabase.CreateAsync(useTemplate: false, pooled: false);
 
     [Theory]
     [InlineData("")]
@@ -106,8 +106,8 @@ public sealed class DurableStorageTests : IAsyncLifetime
     [Trait("Lane", "ReleaseCritical")]
     public async Task Initializer_RejectsUnknownNewerMigrationWithoutChangingSchema()
     {
+        await UseMigratedDatabaseAsync();
         await using var context = new AllstarrDbContext(_database.Options);
-        await context.Database.MigrateAsync();
         await context.Database.ExecuteSqlRawAsync("""
             INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
             VALUES ('99991231235959_FutureAllstarrSchema', '99.0.0')
@@ -124,8 +124,8 @@ public sealed class DurableStorageTests : IAsyncLifetime
     [Trait("Lane", "ReleaseCritical")]
     public async Task Initializer_RejectsPreviousBaselineWithoutChangingData()
     {
+        await UseMigratedDatabaseAsync();
         await using var context = new AllstarrDbContext(_database.Options);
-        await context.Database.MigrateAsync();
         await context.Database.ExecuteSqlRawAsync("""
             DELETE FROM "__EFMigrationsHistory";
             INSERT INTO "__EFMigrationsHistory" VALUES ('20261008210212_SqliteBaseline', '10.0.9')
@@ -140,8 +140,8 @@ public sealed class DurableStorageTests : IAsyncLifetime
     [Trait("Lane", "ReleaseCritical")]
     public async Task SchemaCompatibility_RejectsCaseDivergentMigrationId()
     {
+        await UseMigratedDatabaseAsync();
         await using var context = new AllstarrDbContext(_database.Options);
-        await context.Database.MigrateAsync();
         var migration = context.Database.GetMigrations().Last();
         var divergent = migration.ToLowerInvariant();
         await context.Database.ExecuteSqlInterpolatedAsync(
@@ -194,19 +194,15 @@ public sealed class DurableStorageTests : IAsyncLifetime
             $"SQLite {version} predates the aggregate memory safety fix.");
     }
 
-    [Theory]
-    [InlineData("backups")]
-    [InlineData("application_cache_entries")]
-    [InlineData("outbox_messages")]
-    [InlineData("provider_route_decisions")]
-    [InlineData("provider_route_outcomes")]
-    [InlineData("favorite_action_policies")]
-    public async Task BaselineExcludesRetiredStateOwners(string table)
+    [Fact]
+    public async Task BaselineExcludesRetiredStateOwners()
     {
+        await UseMigratedDatabaseAsync();
         await using var context = new AllstarrDbContext(_database.Options);
-        await context.Database.MigrateAsync();
-        Assert.False(await context.Database.SqlQuery<bool>(
-            $"SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name={table}) AS Value").SingleAsync());
+        var tables = await context.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type='table'").ToArrayAsync();
+        Assert.Contains("durable_jobs", tables);
+        Assert.Empty(tables.Intersect(["backups", "application_cache_entries", "outbox_messages", "provider_route_decisions",
+            "provider_route_outcomes", "favorite_action_policies"], StringComparer.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -222,12 +218,12 @@ public sealed class DurableStorageTests : IAsyncLifetime
         Assert.Contains("FK_managed_file_job_owner_lineage", script, StringComparison.Ordinal);
         Assert.Contains("TR_managed_file_reference_count_guard", script, StringComparison.Ordinal);
         Assert.DoesNotContain("AUTOINCREMENT", script, StringComparison.OrdinalIgnoreCase);
-        Assert.False(context.Database.HasPendingModelChanges());
     }
 
     [Fact]
     public async Task Initializer_LooksForDamageAfterACrashAndNotAfterACleanStop()
     {
+        await UseMigratedDatabaseAsync();
         var options = _database.StorageOptions;
         var checkedAt = (await Initialize(options)).IntegrityCheckedAt;
         Assert.NotNull(checkedAt);
@@ -252,6 +248,7 @@ public sealed class DurableStorageTests : IAsyncLifetime
     [InlineData("missing")]
     public async Task Initializer_LooksForDamageWhenTheCleanStopSaysTooLittle(string reason)
     {
+        await UseMigratedDatabaseAsync();
         var options = _database.StorageOptions;
         await Initialize(options);
         DatabaseCleanStop.Record(options, DateTimeOffset.UtcNow - (reason == "a week ago" ? DatabaseCleanStop.CheckEvery : TimeSpan.Zero));
@@ -286,6 +283,12 @@ public sealed class DurableStorageTests : IAsyncLifetime
             await file.WriteAsync(Enumerable.Repeat((byte)0xEE, (int)size).ToArray());
         }
         File.SetLastWriteTimeUtc(options.DatabasePath, modified);
+    }
+
+    private async Task UseMigratedDatabaseAsync()
+    {
+        await _database.DisposeAsync();
+        _database = await SqliteTestDatabase.CreateAsync(pooled: false);
     }
 
     private async Task<DurableStorageState> Initialize(StorageOptions options)

@@ -14,10 +14,9 @@ public sealed class DropListeningAppTokensMigrationTests
     [Fact]
     public async Task UpgradeRemovesListeningAppTokensAndTheirSecretsButKeepsPlaysAndOtherSecrets()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Previous);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Previous);
         await db.Database.OpenConnectionAsync();
         var listener = Guid.CreateVersion7();
         var tokenSecret = Guid.CreateVersion7();

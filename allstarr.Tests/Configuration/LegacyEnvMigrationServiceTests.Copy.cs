@@ -460,7 +460,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         Assert.Null(restarted["Cache:LyricsDays"]);
         Assert.Equal("original fixture bytes", await System.IO.File.ReadAllTextAsync(original));
         Assert.NotNull(await media.Reader().FindBySourceAsync(MediaActor(_userId, "jellyfin-user-id"), new("deezer", ProviderResourceKind.Track, "123")));
-        _database.ClearHostPool();
+        _database.CloseIdleConnections();
     }
 
     private sealed class StorageCallbackHandler(string type, Func<DurableJobExecutionContext, CancellationToken, Task<DurableJobCompletion>> execute) : IDurableJobHandler
@@ -520,7 +520,11 @@ public sealed partial class LegacyEnvMigrationServiceTests
         return new(_factory, new FileSecretKeyRingProvider(options), options, new allstarr.Core.Operations.SystemPlatformClock());
     }
 
-    private static string ReplaceWithCopiedDataFolder(string data) => CopiedDataFolderFixture.ReplaceWithCopy(data);
+    private string ReplaceWithCopiedDataFolder(string data)
+    {
+        _database.CloseIdleConnections();
+        return CopiedDataFolderFixture.ReplaceWithCopy(data);
+    }
 
     private ManagedStorageRecovery CopyRecovery(MediaImportFixture media)
     {

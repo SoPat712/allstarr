@@ -2,8 +2,6 @@ using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;
@@ -14,10 +12,9 @@ public sealed class UnfinishedMigrationTests
     [Fact]
     public async Task AFirstStartStoppedHalfwayIsMadeAgain()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261010035223_ProviderAccountSettings");
         await using (var stopped = new AllstarrDbContext(database.Options))
         {
-            await stopped.GetService<IMigrator>().MigrateAsync("20261010035223_ProviderAccountSettings");
             await stopped.Database.ExecuteSqlRawAsync("ALTER TABLE canonical_recordings ADD \"MergedIntoId\" TEXT NULL;");
         }
 
@@ -27,10 +24,9 @@ public sealed class UnfinishedMigrationTests
     [Fact]
     public async Task AnUpdateStoppedHalfwayGoesOnAndKeepsWhatWasSaved()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261207010000_WantedSongs");
         await using (var stopped = new AllstarrDbContext(database.Options))
         {
-            await stopped.GetService<IMigrator>().MigrateAsync("20261207010000_WantedSongs");
             stopped.RuntimeSettings.Add(new RuntimeSettingRecord
             {
                 Id = Guid.CreateVersion7(),

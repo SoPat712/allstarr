@@ -1,7 +1,5 @@
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace allstarr.Tests;
 
@@ -13,9 +11,8 @@ public sealed class CancelLegacyRematchJobsMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task UpgradeCancelsRetiredRematchJobTypes()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync(Before);
         var now = DateTimeOffset.UtcNow;
         var user = Guid.CreateVersion7();
         var playlistJob = Guid.CreateVersion7();

@@ -11,10 +11,9 @@ public sealed class HomeNotableActivityMigrationTests
     [Fact]
     public async Task MigrationAddsOnlyIndexesAndKeepsExistingEvents()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261106120000_LyricsRefresh");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261106120000_LyricsRefresh");
         var routine = new AuditEventRecord
         {
             Id = Guid.CreateVersion7(),

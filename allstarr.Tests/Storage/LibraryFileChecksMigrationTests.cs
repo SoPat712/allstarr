@@ -10,10 +10,9 @@ public sealed class LibraryFileChecksMigrationTests
     [Fact]
     public async Task TheTableIsAddedEmptyHoldsOneRowPerItemAndGoesAgainWithoutTouchingTheLibrary()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261217090000_RemoveConcerts");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261217090000_RemoveConcerts");
         var now = DateTimeOffset.UtcNow;
         var listener = TestRows.User(Guid.CreateVersion7(), "listener-one", "Listener One", at: now, instance: "primary");
         db.Users.Add(listener);

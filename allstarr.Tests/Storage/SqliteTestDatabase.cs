@@ -1,21 +1,31 @@
 using allstarr.Core.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace allstarr.Tests;
 
 internal sealed class SqliteTestDatabase : IAsyncDisposable
 {
+    // Sorts after every migration's timestamp.
+    private const string LatestSchema = "99999999999999";
     private static readonly SemaphoreSlim TemplateGate = new(1, 1);
-    private static string? _templatePath;
+    // One prepared file per starting point; a test gets its own copy. They go when the run ends.
+    private static readonly Dictionary<string, string> Templates = new(StringComparer.Ordinal);
 
-    private SqliteTestDatabase(string path, bool templateBacked)
+    static SqliteTestDatabase() => AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+    {
+        foreach (var template in Templates.Values) Directory.Delete(Path.GetDirectoryName(template)!, recursive: true);
+    };
+
+    private SqliteTestDatabase(string path, bool templateBacked, bool pooled)
     {
         DatabasePath = path;
         DatabaseName = Path.GetFileName(Path.GetDirectoryName(path)!);
         IsTemplateBacked = templateBacked;
-        ConnectionString = Connection(path);
-        Options = BuildOptions(path);
+        ConnectionString = Connection(path, pooled);
+        Options = BuildOptions(ConnectionString);
     }
 
     public string DatabasePath { get; }
@@ -37,20 +47,23 @@ internal sealed class SqliteTestDatabase : IAsyncDisposable
                 {user.IsAdmin}, {user.IsSynthetic}, {user.Enabled}, {user.CreatedAt.UtcTicks}, {user.UpdatedAt.UtcTicks}, {user.LastSeenAt.UtcTicks})
             """);
 
-    public static async Task<SqliteTestDatabase> CreateAsync(bool useTemplate = true)
-    {
-        var directory = Path.Combine(Path.GetTempPath(), "allstarr-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "allstarr.db");
-        if (useTemplate)
-            File.Copy(await EnsureTemplateAsync(), path);
-        return new SqliteTestDatabase(path, useTemplate);
-    }
+    // Connections are pooled as in the application: a new one reads the whole schema first. Tests that replace
+    // or restore the file ask for none, so nothing holds the old one.
+    public static async Task<SqliteTestDatabase> CreateAsync(bool useTemplate = true, bool pooled = true) =>
+        useTemplate ? CopyOf(await MigratedTemplateAsync(LatestSchema), pooled) : new(NewPath("allstarr.db"), templateBacked: false, pooled);
+
+    // The database as the named migration left it, for tests of the ones after it.
+    public static async Task<SqliteTestDatabase> CreateAtAsync(string migration, bool pooled = true) =>
+        CopyOf(await MigratedTemplateAsync(migration), pooled);
 
     public static async Task<SqliteTestDatabase> CreateConfiguredBackendAsync(string backend)
     {
-        var database = await CreateAsync();
-        await using var db = new AllstarrDbContext(database.Options);
+        var migrated = await MigratedTemplateAsync(LatestSchema);
+        return CopyOf(await TemplateAsync(backend, () => migrated, db => ConfigureBackendAsync(db, backend)));
+    }
+
+    private static async Task ConfigureBackendAsync(AllstarrDbContext db, string backend)
+    {
         foreach (var (key, value) in new Dictionary<string, string>
         {
             ["Backend:Type"] = backend,
@@ -68,46 +81,66 @@ internal sealed class SqliteTestDatabase : IAsyncDisposable
                 Revision = 1
             });
         await db.SaveChangesAsync();
-        return database;
     }
 
-    public void ClearHostPool()
+    // Lets go of the file: also of the connections a host opened with its own options.
+    public void CloseIdleConnections()
     {
-        using var connection = new SqliteConnection(StorageOptions.ConnectionString);
-        SqliteConnection.ClearPool(connection);
+        foreach (var connectionString in new[] { ConnectionString, StorageOptions.ConnectionString })
+        {
+            using var connection = new SqliteConnection(connectionString);
+            SqliteConnection.ClearPool(connection);
+        }
     }
 
-    private static string Connection(string path) => new SqliteConnectionStringBuilder
+    private static string Connection(string path, bool pooled) => new SqliteConnectionStringBuilder
     {
         DataSource = path,
-        Pooling = false,
+        Pooling = pooled,
         DefaultTimeout = 30,
         ForeignKeys = true
     }.ToString();
 
-    private static DbContextOptions<AllstarrDbContext> BuildOptions(string path) =>
+    private static DbContextOptions<AllstarrDbContext> BuildOptions(string connectionString) =>
         new DbContextOptionsBuilder<AllstarrDbContext>()
-            .UseSqlite(Connection(path))
+            .UseSqlite(connectionString)
             .AddInterceptors(new SqlitePragmaInterceptor())
             .Options;
 
-    private static async Task<string> EnsureTemplateAsync()
+    private static SqliteTestDatabase CopyOf(string template, bool pooled = true)
+    {
+        var path = NewPath("allstarr.db");
+        File.Copy(template, path);
+        return new(path, templateBacked: true, pooled);
+    }
+
+    private static string NewPath(string file)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "allstarr-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        return Path.Combine(directory, file);
+    }
+
+    // Continues from the closest older template, so each migration runs about once however many starting points there are.
+    private static Task<string> MigratedTemplateAsync(string migration) => TemplateAsync(migration,
+        () => Templates.Where(item => string.CompareOrdinal(item.Key, migration) < 0).OrderBy(item => item.Key, StringComparer.Ordinal).LastOrDefault().Value,
+        db => db.GetService<IMigrator>().MigrateAsync(migration == LatestSchema ? null : migration));
+
+    private static async Task<string> TemplateAsync(string name, Func<string?> start, Func<AllstarrDbContext, Task> prepare)
     {
         await TemplateGate.WaitAsync();
         try
         {
-            if (_templatePath != null) return _templatePath;
-            var directory = Path.Combine(Path.GetTempPath(), "allstarr-tests", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, "template.db");
-            await using var context = new AllstarrDbContext(BuildOptions(path));
+            if (Templates.TryGetValue(name, out var ready)) return ready;
+            var path = NewPath("template.db");
+            if (start() is { } older) File.Copy(older, path);
+            await using var context = new AllstarrDbContext(BuildOptions(Connection(path, pooled: false)));
             await context.Database.OpenConnectionAsync();
             await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
-            await context.Database.MigrateAsync();
+            await prepare(context);
             await context.Database.ExecuteSqlRawAsync("PRAGMA wal_checkpoint(TRUNCATE);");
             await context.Database.CloseConnectionAsync();
-            _templatePath = path;
-            return path;
+            return Templates[name] = path;
         }
         finally
         {
@@ -117,6 +150,7 @@ internal sealed class SqliteTestDatabase : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        CloseIdleConnections();
         foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
             File.Delete(DatabasePath + suffix);
         // The media cache's background writer can still be finishing a file when a test host shuts down.

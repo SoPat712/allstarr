@@ -1,7 +1,5 @@
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace allstarr.Tests;
 
@@ -19,9 +17,8 @@ public sealed class RecordingIdentifiersMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task UpgradeBackfillsPublicIdsAndIdentifiersThenDropsTheCatalogGraph()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync(Before);
         var now = DateTimeOffset.UtcNow;
         var user = Guid.CreateVersion7();
         var recording = Guid.CreateVersion7();

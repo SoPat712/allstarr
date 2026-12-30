@@ -7,18 +7,18 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace allstarr.Tests;
 
-public sealed class PersonalPlaybackStartMigrationTests
+public sealed class PersonalSettingKeyMigrationTests
 {
-    private const string Before = "20261021180000_ProviderUserData";
-
-    [Fact]
+    [Theory]
+    [InlineData("20261021180000_ProviderUserData", "Playback:StartPreference", "\"BestQuality\"", "CK_playback_preferences_requires_backup_restore")]
+    [InlineData("20261016012900_VerifyCopiedManagedFiles", ProviderUsePolicy.SettingKey, "\"{\\\"artistgrid\\\":\\\"off\\\"}\"",
+        "CK_source_preferences_requires_backup_restore")]
     [Trait("Lane", "ReleaseCritical")]
-    public async Task UpgradePreservesSettingsAndPersonalKeyRestrictionsAndGuardsLossyRollback()
+    public async Task UpgradePreservesSettingsAndPersonalKeyRestrictionsAndGuardsLossyRollback(string before, string newKey, string json, string guard)
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
         var userId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -43,21 +43,21 @@ public sealed class PersonalPlaybackStartMigrationTests
             Assert.Equal(now, actual.CreatedAt);
             Assert.Equal(now, actual.UpdatedAt);
         }
-        var sourceMode = Row(userId, "Playback:StartPreference", RuntimeSettingValueType.String, "\"BestQuality\"", now);
-        db.RuntimeSettings.Add(sourceMode);
+        var personal = Row(userId, newKey, RuntimeSettingValueType.String, json, now);
+        db.RuntimeSettings.Add(personal);
         await db.SaveChangesAsync();
         var forbidden = Row(userId, "Providers:StreamingOrder", RuntimeSettingValueType.StringList, "[\"artistgrid\"]", now);
         db.RuntimeSettings.Add(forbidden);
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
         db.Entry(forbidden).State = EntityState.Detached;
 
-        var blocked = await Assert.ThrowsAsync<SqliteException>(() => migrator.MigrateAsync(Before));
-        Assert.Contains("CK_playback_preferences_requires_backup_restore", blocked.Message);
-        Assert.Equal(sourceMode.ValueJson, (await db.RuntimeSettings.AsNoTracking()
-            .SingleAsync(item => item.Id == sourceMode.Id)).ValueJson);
-        db.RuntimeSettings.Remove(sourceMode);
+        var blocked = await Assert.ThrowsAsync<SqliteException>(() => migrator.MigrateAsync(before));
+        Assert.Contains(guard, blocked.Message);
+        Assert.Equal(personal.ValueJson, (await db.RuntimeSettings.AsNoTracking()
+            .SingleAsync(item => item.Id == personal.Id)).ValueJson);
+        db.RuntimeSettings.Remove(personal);
         await db.SaveChangesAsync();
-        await migrator.MigrateAsync(Before);
+        await migrator.MigrateAsync(before);
         db.ChangeTracker.Clear();
         Assert.Equal(3, await db.RuntimeSettings.CountAsync());
         await db.Database.MigrateAsync();

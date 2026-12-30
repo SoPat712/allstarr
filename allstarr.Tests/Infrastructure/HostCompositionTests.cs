@@ -10,8 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using allstarr.Services.Validation;
-using allstarr.Models.Admin;
 using allstarr.Services.Admin;
+using allstarr.Models.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using allstarr.Core.Capabilities;
@@ -540,7 +540,6 @@ public sealed class HostCompositionTests
         // Preparing the next song is part of playback, not a setting.
         Assert.DoesNotContain(general.Fields, item => item.Key.StartsWith("PLAYBACK_PREPARE_UPCOMING", StringComparison.Ordinal));
 
-
         Assert.Collection(
             general.Fields.Where(item => item.Key is "PLAYBACK_LASTFM_SIMILAR_ENABLED" or "PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED" or "PLAYBACK_DEEZER_SIMILAR_ENABLED"),
             lastFm =>
@@ -841,9 +840,7 @@ public sealed class HostCompositionTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseEnvironment("Testing");
-            builder.UseSetting("Storage:DataDirectory", Directory.GetParent(_extensionDirectory)!.FullName);
-            builder.UseSetting("Backend:Type", _backend);
+            builder.UseTestSettings(Directory.GetParent(_extensionDirectory)!.FullName, _backend);
             builder.UseSetting(
                 "ProviderAccounts:ListenersCanConnectOwnAccounts",
                 _allowConnections.ToString());
@@ -884,7 +881,6 @@ public sealed class HostCompositionTests
             base.Dispose(disposing);
             if (disposing && Directory.Exists(_database.StorageOptions.DataDirectory))
             {
-                _database.ClearHostPool();
                 _database.DisposeAsync().AsTask().GetAwaiter().GetResult();
             }
         }

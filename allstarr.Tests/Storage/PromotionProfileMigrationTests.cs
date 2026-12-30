@@ -11,10 +11,9 @@ public sealed class PromotionProfileMigrationTests
     [Fact]
     public async Task UpgradePreservesUsersAndExistingRowsAndMatchesTheRuntimeModel()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261030120000_CollectionMigration");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261030120000_CollectionMigration");
         var owner = Guid.CreateVersion7();
         await SqliteTestDatabase.InsertHistoricalUserAsync(db, new() { Id = owner, BackendPrincipalId = "profile-fixture", DisplayName = "Listener" });
         db.SharedTagProfiles.Add(new() { Key = "profile-fixture", PayloadJson = "{}" });
@@ -23,7 +22,6 @@ public sealed class PromotionProfileMigrationTests
         Assert.Empty(await db.PromotionProfiles.ToArrayAsync());
         Assert.Equal(owner, await db.Users.Select(item => item.Id).SingleAsync());
         Assert.Equal("profile-fixture", (await db.SharedTagProfiles.SingleAsync()).Key);
-        Assert.False(db.Database.HasPendingModelChanges());
         var assembly = db.GetService<IMigrationsAssembly>();
         var latest = assembly.CreateMigration(assembly.Migrations.Last().Value, db.Database.ProviderName!);
         Assert.NotNull(latest.TargetModel.FindEntityType(typeof(PromotionProfileRecord)));

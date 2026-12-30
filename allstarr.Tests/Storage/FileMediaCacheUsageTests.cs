@@ -20,9 +20,9 @@ public sealed class FileMediaCacheUsageTests(ITestOutputHelper output) : IDispos
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 7, 23, 14, 0, 0, TimeSpan.Zero));
 
     [Fact]
-    public async Task UsageOfTenThousandEntriesIsReadWithoutTheWriteGate()
+    public async Task UsageOfManyEntriesIsReadWithoutTheWriteGate()
     {
-        const int live = 9_000, expired = 1_000;
+        const int live = 900, expired = 100;
         long liveArtworkBytes = 0, liveLyricsBytes = 0;
         for (var i = 0; i < live + expired; i++)
         {

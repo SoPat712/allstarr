@@ -40,7 +40,7 @@ public sealed class CopiedStorageHostTests
             Assert.Equal(HttpStatusCode.OK, (await first.CreateClient().GetAsync("/health")).StatusCode);
             await WaitForVerificationAsync(database);
         }
-        database.ClearHostPool();
+        database.CloseIdleConnections();
         var backup = CopiedDataFolderFixture.ReplaceWithCopy(database.StorageOptions.DataDirectory);
         var pause = new PausingManagedFileOperations();
         pause.Arm(path);
@@ -69,7 +69,7 @@ public sealed class CopiedStorageHostTests
         finally
         {
             pause.Resume.TrySetResult();
-            database.ClearHostPool();
+            database.CloseIdleConnections();
             Directory.Delete(backup, true);
         }
     }

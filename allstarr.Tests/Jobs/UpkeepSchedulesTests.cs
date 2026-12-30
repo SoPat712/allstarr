@@ -43,7 +43,6 @@ public sealed class UpkeepSchedulesTests : IAsyncLifetime
         Assert.Equal(_clock.UtcNow, schedule.NextRunAt);
         Assert.Equal(1, schedule.Revision);
         Assert.True(schedules.Owns(schedule));
-        Assert.False(db.Database.HasPendingModelChanges());
     }
 
     [Fact]

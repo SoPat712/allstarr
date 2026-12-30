@@ -4,12 +4,7 @@ using allstarr.Core.Providers;
 using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Services.Local;
 using CsCheck;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 
 namespace allstarr.Tests.PropertyBased;
 
@@ -127,41 +122,5 @@ public sealed class ProviderIdProperties(ProviderIdProperties.HostFixture host) 
         public IProviderRegistry Registry => _host.Services.GetRequiredService<IProviderRegistry>();
 
         public void Dispose() => _host.Dispose();
-    }
-
-    private sealed class RegistryHost : WebApplicationFactory<Program>
-    {
-        private readonly SqliteTestDatabase _database =
-            Task.Run(() => SqliteTestDatabase.CreateConfiguredBackendAsync("Jellyfin")).GetAwaiter().GetResult();
-
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            var data = _database.StorageOptions.DataDirectory;
-            builder.UseEnvironment("Testing");
-            builder.UseSetting("Storage:DataDirectory", data);
-            builder.UseSetting("Backend:Type", "Jellyfin");
-            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
-                new Dictionary<string, string?>
-                {
-                    ["Backend:Type"] = "Jellyfin",
-                    ["SpotifyApi:Enabled"] = "false",
-                    ["SpotifyImport:Enabled"] = "false",
-                    ["Extensions:Directory"] = Path.Combine(data, "extensions"),
-                    ["Cache:GenreDirectory"] = Path.Combine(data, "genres")
-                }));
-            builder.ConfigureServices(services =>
-            {
-                services.AddSingleton<IStartupFilter, TestRateLimiterCleanup>();
-                services.RemoveAll<IHostedService>();
-            });
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            base.Dispose(disposing);
-            if (!disposing || !Directory.Exists(_database.StorageOptions.DataDirectory)) return;
-            _database.ClearHostPool();
-            _database.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
     }
 }

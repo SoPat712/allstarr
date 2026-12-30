@@ -23,10 +23,9 @@ public sealed class LibraryTrackLyricsMigrationTests
     [Fact]
     public async Task ExistingSongsKeepTheirRowsAndWaitForAScanToSayWhetherTheyHaveLyrics()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Previous);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Previous);
         await db.Database.OpenConnectionAsync();
         // Only the song row matters here; its owner is left out.
         await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF;");

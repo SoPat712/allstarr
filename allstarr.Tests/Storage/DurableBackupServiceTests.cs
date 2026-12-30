@@ -26,7 +26,7 @@ public sealed partial class DurableBackupServiceTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _database = await SqliteTestDatabase.CreateAsync();
+        _database = await SqliteTestDatabase.CreateAsync(pooled: false);
         _factory = new TestDbContextFactory(_database.Options);
         await using (var db = await _factory.CreateDbContextAsync())
         {

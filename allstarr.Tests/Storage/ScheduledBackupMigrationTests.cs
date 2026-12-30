@@ -45,10 +45,9 @@ public sealed class ScheduledBackupMigrationTests
     [Fact]
     public async Task PopulatedUpgradeEmptyDowngradeAndReupgradePreserveEveryExistingObjectAndValue()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
         var (user, schedule) = await SeedAsync(db);
         var rows = await db.Database.SqlQueryRaw<string>(ScheduleRows).ToArrayAsync();
         var objects = await db.Database.SqlQueryRaw<string>(Objects).ToArrayAsync();
@@ -105,9 +104,8 @@ public sealed class ScheduledBackupMigrationTests
     [Fact]
     public async Task UnexpectedOldDefinitionFailsWithoutMutationAndPooledConnectionRemainsUsable()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync(Before);
         await SeedAsync(db);
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE job_schedules ADD COLUMN OperatorNote TEXT NULL");
         var ddl = await TableSqlAsync(db);
@@ -126,10 +124,9 @@ public sealed class ScheduledBackupMigrationTests
     [Fact]
     public async Task FailureAfterEnablingSchemaWritesResetsThePooledConnectionAndPreservesAllRows()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using (var setup = new AllstarrDbContext(database.Options))
         {
-            await setup.GetService<IMigrator>().MigrateAsync(Before);
             await SeedAsync(setup);
         }
         var inject = new FailSchemaChange();

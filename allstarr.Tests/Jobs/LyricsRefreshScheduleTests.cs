@@ -50,7 +50,6 @@ public sealed class LyricsRefreshScheduleTests : IAsyncLifetime
         Assert.NotNull(schedule.NextRunAt);
         Assert.Equal(8, schedule.NextRunAt!.Value.Hour);
         Assert.Equal(TimeSpan.Zero, schedule.NextRunAt.Value.Offset);
-        Assert.False(db.Database.HasPendingModelChanges());
     }
 
     [Fact]

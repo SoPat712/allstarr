@@ -1,13 +1,9 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Storage;
 using allstarr.Core.Storage.Invariants;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Xunit.Abstractions;
 
 namespace allstarr.Tests;
@@ -57,32 +53,5 @@ public sealed class StorageInvariantReportTests(ITestOutputHelper output)
             if (result.Skipped != null) output.WriteLine($"          {result.Skipped}");
         }
         Assert.All(results, result => Assert.True(result.Passed, $"{result.Id}: {result.Count} {result.Error}"));
-    }
-
-    private sealed class RegistryHost : WebApplicationFactory<Program>
-    {
-        private readonly SqliteTestDatabase _database =
-            Task.Run(() => SqliteTestDatabase.CreateConfiguredBackendAsync("Jellyfin")).GetAwaiter().GetResult();
-
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Testing");
-            builder.UseSetting("Storage:DataDirectory", _database.StorageOptions.DataDirectory);
-            builder.UseSetting("Backend:Type", "Jellyfin");
-            builder.ConfigureServices(services =>
-            {
-                services.AddSingleton<IStartupFilter, TestRateLimiterCleanup>();
-                services.RemoveAll<IHostedService>();
-            });
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            base.Dispose(disposing);
-            // The factory can dispose more than once; the database folder goes with the first.
-            if (!disposing || !Directory.Exists(_database.StorageOptions.DataDirectory)) return;
-            _database.ClearHostPool();
-            _database.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
     }
 }

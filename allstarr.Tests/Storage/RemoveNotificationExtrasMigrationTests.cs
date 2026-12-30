@@ -25,10 +25,9 @@ public sealed class RemoveNotificationExtrasMigrationTests
     [Fact]
     public async Task ExistingAlertSettingsKeepTheirThresholdsAndPermittedHosts()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Previous);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Previous);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO problem_alert_configuration ("Id", "ThresholdsJson", "AllowedAuthoritiesJson", "TemplatesJson", "BatchMinutes", "Revision")
             VALUES (1, '{{"cooldownMinutes":45}}', '["hooks.example.test"]', '{{"release-added":{{"single":"x","batch":"y"}}}}', 15, 3)

@@ -21,7 +21,7 @@ public sealed partial class RecordingKeptFilesTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task EnablingKeepAllFor10000TracksDoesNotStallAConcurrentFavoriteWrite()
     {
-        var payload = await SeedLargeRetentionPlaylistAsync();
+        var payload = await SeedLargeRetentionPlaylistAsync(10_000);
         var initialServices = PlaylistInterestServices();
         await initialServices.Persistence.UpdateLinkAsync(PlaylistContext(), payload.PlaylistLinkId,
             RetentionUpdate(0, false));

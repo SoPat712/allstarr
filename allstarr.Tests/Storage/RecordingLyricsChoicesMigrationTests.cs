@@ -13,9 +13,8 @@ public sealed class RecordingLyricsChoicesMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task UpgradeAddsScopedChoicesAndPreservesOlderRowsThroughRollback()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync(Before);
         var now = DateTimeOffset.UtcNow;
         var owner = Guid.CreateVersion7();
         var recording = Guid.CreateVersion7();

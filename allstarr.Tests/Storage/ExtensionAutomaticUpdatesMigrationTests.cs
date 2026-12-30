@@ -15,10 +15,9 @@ public sealed class ExtensionAutomaticUpdatesMigrationTests
     [Fact]
     public async Task InstalledExtensionsDoNotUpdateThemselvesAndTheDailyCheckNeedsNoListener()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO extension_packages ("Id","ExtensionId","DisplayName","Version","SdkVersion","Sha256","ContentSha256",
                 "PackagePath","ManifestJson","State","HeldVersion","StagedAt","Revision")

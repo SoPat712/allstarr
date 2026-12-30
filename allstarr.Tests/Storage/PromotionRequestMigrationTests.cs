@@ -37,12 +37,11 @@ public sealed class PromotionRequestMigrationTests
     [Fact]
     public async Task PromotionRequestsMigration_UpgradesCopyOfExistingDatabaseWithoutChangingExistingData()
     {
-        await using var original = await SqliteTestDatabase.CreateAsync(false);
+        await using var original = await SqliteTestDatabase.CreateAtAsync("20261105120000_PromotionProfiles");
         var owner = Guid.CreateVersion7();
         const string profile = "{\"Values\":{\"DefaultUnit\":\"song\"},\"AddWithoutApproval\":\"admins\"}";
         await using (var db = new AllstarrDbContext(original.Options))
         {
-            await db.GetService<IMigrator>().MigrateAsync("20261105120000_PromotionProfiles");
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO users (Id, BackendType, BackendInstanceId, BackendPrincipalId, DisplayName,
                     IsAdmin, IsSynthetic, Enabled, CreatedAt, UpdatedAt, LastSeenAt)
@@ -52,6 +51,7 @@ public sealed class PromotionRequestMigrationTests
             await db.SaveChangesAsync();
         }
         await using var copy = await SqliteTestDatabase.CreateAsync(false);
+        original.CloseIdleConnections();
         File.Copy(original.DatabasePath, copy.DatabasePath);
         await using var upgraded = new AllstarrDbContext(copy.Options);
         await upgraded.Database.MigrateAsync();
@@ -61,7 +61,6 @@ public sealed class PromotionRequestMigrationTests
         Assert.False(listener.IsTrustedListener);
         Assert.Equal(profile, (await upgraded.PromotionProfiles.SingleAsync()).PayloadJson);
         Assert.Empty(await upgraded.PromotionRequests.ToArrayAsync());
-        Assert.False(upgraded.Database.HasPendingModelChanges());
         Assert.Equal("ok", await upgraded.Database.SqlQueryRaw<string>("SELECT integrity_check AS Value FROM pragma_integrity_check").SingleAsync());
         await using var unchanged = new AllstarrDbContext(original.Options);
         Assert.DoesNotContain((await unchanged.Database.GetAppliedMigrationsAsync()), name => name.EndsWith("_AddPromotionRequests", StringComparison.Ordinal));

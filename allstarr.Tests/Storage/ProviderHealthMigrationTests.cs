@@ -7,8 +7,6 @@ using allstarr.Core.Storage;
 using allstarr.Core.Storage.Migrations;
 using allstarr.Core.Settings;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;
@@ -22,10 +20,9 @@ public sealed class ProviderHealthMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task PopulatedUpgradePreservesAllOtherRowsSchemaAndEncryptedCredentialsIncludingOldBackupRestore()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Baseline, pooled: false);
         var factory = new TestDbContextFactory(database.Options);
         await using var db = await factory.CreateDbContextAsync();
-        await db.GetService<IMigrator>().MigrateAsync(Baseline);
         var now = DateTimeOffset.UtcNow;
         var user = Guid.CreateVersion7();
         var account = Guid.CreateVersion7();

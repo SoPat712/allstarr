@@ -14,9 +14,9 @@ public sealed partial class RecordingKeptFilesTests
     [Trait("Lane", "ReleaseCritical")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PublishingKeepAllFor10000TracksDoesNotStallAConcurrentFavoriteWrite(bool rematch)
+    public async Task PublishingKeepAllForALargePlaylistDoesNotStallAConcurrentFavoriteWrite(bool rematch)
     {
-        var publication = await SeedRetentionPublicationAsync(10_000, rematch);
+        var publication = await SeedRetentionPublicationAsync(LargePlaylist, rematch);
         var barrier = new RetentionPreparationBarrier();
         factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), barrier).Options);
@@ -37,7 +37,7 @@ public sealed partial class RecordingKeptFilesTests
             barrier.Resume.TrySetResult();
             await publish.WaitAsync(TimeSpan.FromSeconds(30), stop.Token);
             await using var verify = new AllstarrDbContext(database.Options);
-            Assert.Equal(10_000, await verify.Jobs.CountAsync(item => item.Type == PlaylistTrackRetentionJobHandler.JobTypeName));
+            Assert.Equal(LargePlaylist, await verify.Jobs.CountAsync(item => item.Type == PlaylistTrackRetentionJobHandler.JobTypeName));
             Assert.True((await verify.Set<FavoriteStateRecord>().SingleAsync()).IsFavorite);
             Assert.NotNull((await verify.PlaylistSourceSnapshots.SingleAsync()).PublishedAt);
         }

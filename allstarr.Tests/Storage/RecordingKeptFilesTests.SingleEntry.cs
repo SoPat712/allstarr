@@ -15,7 +15,7 @@ public sealed partial class RecordingKeptFilesTests
 {
     [Fact]
     [Trait("Lane", "ReleaseCritical")]
-    public async Task RetentionEntryReaderMaterializesOnlyTheRequestedEntryFromA10000TrackSource()
+    public async Task RetentionEntryReaderMaterializesOnlyTheRequestedEntryFromALargeSource()
     {
         var payload = await SeedLargeRetentionPlaylistAsync();
         var probe = new RetentionMaterializationProbe();
@@ -42,7 +42,7 @@ public sealed partial class RecordingKeptFilesTests
 
     [Fact]
     [Trait("Lane", "ReleaseCritical")]
-    public async Task RetentionWorkerMaterializesOnlyItsTrackFromA10000TrackPlaylist()
+    public async Task RetentionWorkerMaterializesOnlyItsTrackFromALargePlaylist()
     {
         var payload = await SeedLargeRetentionPlaylistAsync();
         var probe = new RetentionMaterializationProbe();
@@ -246,7 +246,10 @@ public sealed partial class RecordingKeptFilesTests
         Assert.Equal("matched-external", result.ExternalId);
     }
 
-    private async Task<PlaylistTrackRetentionJobPayload> SeedLargeRetentionPlaylistAsync(int count = 10_000, bool sharedMetadata = false, int snapshotVersion = 1)
+    // More than one batch of everything: lookups go 500 at a time, jobs 1,000.
+    private const int LargePlaylist = 1_200;
+
+    private async Task<PlaylistTrackRetentionJobPayload> SeedLargeRetentionPlaylistAsync(int count = LargePlaylist, bool sharedMetadata = false, int snapshotVersion = 1)
     {
         if (count < 1) throw new ArgumentOutOfRangeException(nameof(count));
         var now = DateTimeOffset.UtcNow;

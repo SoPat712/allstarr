@@ -13,10 +13,9 @@ public sealed class ListenerActivityIndexMigrationTests
     [Fact]
     public async Task ListenerLookupsReadOnlyTheNewestListensThroughTheIndex()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261107120000_HomeNotableActivity");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261107120000_HomeNotableActivity");
         var owner = Guid.CreateVersion7();
         var at = DateTimeOffset.UtcNow;
         db.Users.Add(TestRows.User(owner, owner.ToString(), "Listener", at: at));

@@ -31,10 +31,9 @@ public sealed class SharedProviderHeartsMigrationTests
     [InlineData(true)]
     public async Task PopulatedUpgradeUsesTheRealParserAndLeavesNoFunctionDependency(bool synchronous)
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
         var owner = Guid.NewGuid();
         var synthetic = Guid.NewGuid();
         await SqliteTestDatabase.InsertHistoricalUserAsync(db, User(owner, false));
@@ -202,12 +201,11 @@ public sealed class SharedProviderHeartsMigrationTests
     [InlineData(true)]
     public async Task FailedRebuildRollsBackEveryGuardAndCanMigrateAfterReopening(bool synchronous)
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         var failure = new DdlFailure();
         var options = new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(failure).Options;
         await using var db = new AllstarrDbContext(options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
         var before = await Objects(db);
         failure.Enabled = true;
         if (synchronous) Assert.Throws<InvalidOperationException>(() => migrator.Migrate(Target));

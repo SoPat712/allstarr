@@ -13,10 +13,9 @@ public sealed class StoredDocumentKindIndexMigrationTests
     [Fact]
     public async Task StoredDocumentsAreFoundByKindWithoutReadingEveryStoredSong()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Previous);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Previous);
         await db.Database.OpenConnectionAsync();
         const string lookup = """
             EXPLAIN QUERY PLAN SELECT "Id" FROM "external_metadata_snapshots"

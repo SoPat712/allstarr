@@ -15,10 +15,9 @@ public sealed class NewVersionScheduleMigrationTests
     [Fact]
     public async Task TheDailyCheckNeedsNoListenerAfterTheUpgradeAndGoingBackRemovesItsSchedule()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Previous);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Previous);
         await db.Database.OpenConnectionAsync();
         await InsertAsync(UpkeepSchedules.WantedSongsJobType);
         await RefusedAsync(UpkeepSchedules.NewVersionJobType);

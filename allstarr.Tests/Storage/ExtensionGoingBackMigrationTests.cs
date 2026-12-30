@@ -13,10 +13,9 @@ public sealed class ExtensionGoingBackMigrationTests
     [Fact]
     public async Task InstalledExtensionsKeepNothingAndHoldNothingAndTheColumnsGoAgain()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
         foreach (var (version, state) in new[] { ("1.0.0", "Uninstalled"), ("2.0.0", "Active") })
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO extension_packages ("Id","ExtensionId","DisplayName","Version","SdkVersion","Sha256","ContentSha256",

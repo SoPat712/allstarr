@@ -15,10 +15,9 @@ public sealed class ProblemAlertsMigrationTests
     [Fact]
     public async Task UpgradePreservesExistingDataAndEmptyDowngradeIsReversible()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
         var owner = Guid.NewGuid();
         await SqliteTestDatabase.InsertHistoricalUserAsync(db, new() { Id = owner, BackendPrincipalId = "fixture", DisplayName = "Listener" });
         await db.SaveChangesAsync();

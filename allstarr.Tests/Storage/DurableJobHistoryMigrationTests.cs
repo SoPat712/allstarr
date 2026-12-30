@@ -21,9 +21,8 @@ public sealed class DurableJobHistoryMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task UpgradeFoldsCompletedAttemptsAndPreservesInterruptedWorkAndRollback(bool completeBeforeRollback, bool cancelBeforeRollback, bool missingCompletedOutcome, bool historyExpired)
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync(Before);
         var now = new DateTimeOffset(2026, 10, 15, 1, 0, 0, TimeSpan.Zero);
         var owner = Guid.CreateVersion7();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -132,5 +131,4 @@ public sealed class DurableJobHistoryMigrationTests
         Assert.Equal(completeBeforeRollback ? "succeeded" : cancelBeforeRollback ? "cancelled" : "interrupted", saved.LastAttemptOutcome);
         Assert.Equal(2, saved.AttemptCount);
     }
-
 }

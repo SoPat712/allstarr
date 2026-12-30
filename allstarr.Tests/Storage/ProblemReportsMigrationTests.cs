@@ -19,10 +19,9 @@ public sealed class ProblemReportsMigrationTests
     [Fact]
     public async Task PopulatedUpgradePreservesEveryExistingObjectAndValueAndEmptyDowngradeIsReversible()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
         var owner = Guid.NewGuid();
         await SqliteTestDatabase.InsertHistoricalUserAsync(db, User(owner));
         await db.SaveChangesAsync();

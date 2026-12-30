@@ -10,10 +10,9 @@ public sealed class LibraryFileCodesMigrationTests
     [Fact]
     public async Task TheTableIsAddedEmptyHoldsOneRowPerItemAndGoesAgain()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261221210000_LibraryFileChecks");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261221210000_LibraryFileChecks");
         await migrator.MigrateAsync();
         Assert.Empty(await db.LibraryFileCodes.ToArrayAsync());
 

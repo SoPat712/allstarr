@@ -11,11 +11,10 @@ public sealed class SyntheticHealthMigrationTests
     [Fact]
     public async Task SafeDowngradePreservesListenersAndUnrelatedUserTriggers()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        const string before = "20261023010000_PersonalPlaybackStart";
+        await using var database = await SqliteTestDatabase.CreateAtAsync(before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        const string before = "20261023010000_PersonalPlaybackStart";
-        await migrator.MigrateAsync(before);
         var listener = Guid.CreateVersion7();
         var administrator = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
@@ -74,10 +73,9 @@ public sealed class SyntheticHealthMigrationTests
     [Fact]
     public async Task ExistingListenersRemainOrdinaryAndDesignationPreventsLossyDowngrade()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261023010000_PersonalPlaybackStart");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261023010000_PersonalPlaybackStart");
         var id = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO users (Id, BackendType, BackendInstanceId, BackendPrincipalId, DisplayName, IsAdmin, Enabled, CreatedAt, UpdatedAt, LastSeenAt)

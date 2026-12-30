@@ -11,10 +11,9 @@ public sealed class HeartPreferenceMigrationTests
     [Fact]
     public async Task PreferenceMigration_PreservesSettingsAndGuardsPopulatedDowngrade()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261106072734_AddPromotionRequests");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261106072734_AddPromotionRequests");
         var owner = Guid.CreateVersion7();
         await SqliteTestDatabase.InsertHistoricalUserAsync(db, new() { Id = owner, BackendPrincipalId = "preference-listener", DisplayName = "Listener" });
         var existing = new RuntimeSettingRecord

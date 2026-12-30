@@ -90,8 +90,6 @@ public sealed class StorageIntegrationTests
             UpdatedAt = now
         });
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
-
-
     }
 
     [Fact]

@@ -17,9 +17,8 @@ public sealed class PublicPlaylistSourceMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task PopulatedUpgradePreservesPrivatePlaylistRowsAndForeignKeys()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync(Before);
 
         var now = DateTimeOffset.UtcNow;
         var user = Guid.CreateVersion7();
@@ -64,9 +63,8 @@ public sealed class PublicPlaylistSourceMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task PublicRowsAllowNullAccountsAndEnforceProviderOwnerScopedUniqueness()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync(Before);
 
         var now = DateTimeOffset.UtcNow;
         var ownerA = Guid.CreateVersion7();
@@ -108,10 +106,9 @@ public sealed class PublicPlaylistSourceMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task DowngradeWithPublicRowsFailsWithoutRemovingRowsOrIndexes()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Before);
 
         var now = DateTimeOffset.UtcNow;
         var owner = Guid.CreateVersion7();

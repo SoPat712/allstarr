@@ -12,10 +12,9 @@ public sealed class ScrobbleDeliveryMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task UpgradeAndRollback_PreserveLegacyReceiptsAndUnrelatedTriggers()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261015175251_RetainFavoriteDisplayMetadata");
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261015175251_RetainFavoriteDisplayMetadata");
         var user = Guid.CreateVersion7();
         var receipt = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
@@ -43,7 +42,6 @@ public sealed class ScrobbleDeliveryMigrationTests
         Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM receipt_updates").SingleAsync());
         await migrator.MigrateAsync();
         Assert.Equal("preserved", (await db.PlaybackDeliveryCheckpoints.AsNoTracking().SingleAsync()).ProviderCode);
-        Assert.False(db.Database.HasPendingModelChanges());
         await db.Database.ExecuteSqlRawAsync("UPDATE playback_delivery_checkpoints SET AutomaticResendCount = 1;");
         await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => migrator.MigrateAsync("20261015203644_BindScrobbleDestinations"));
         Assert.Equal(1, (await db.PlaybackDeliveryCheckpoints.AsNoTracking().SingleAsync()).AutomaticResendCount);

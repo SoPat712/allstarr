@@ -264,5 +264,4 @@ public sealed class WantedSongsTests : IAsyncLifetime
         public List<ClientEvent> Published { get; } = [];
         public void Publish(Guid userId, ClientEvent value, string? deviceId = null) => Published.Add(value);
     }
-
 }

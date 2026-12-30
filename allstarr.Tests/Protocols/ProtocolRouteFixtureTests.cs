@@ -4702,9 +4702,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseEnvironment("Testing");
-            builder.UseSetting("Storage:DataDirectory", _stateRoot);
-            builder.UseSetting("Backend:Type", _backend);
+            builder.UseTestSettings(_stateRoot, _backend);
             builder.ConfigureAppConfiguration((_, configuration) =>
             {
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -4774,7 +4772,6 @@ public sealed partial class ProtocolRouteFixtureTests
             base.Dispose(disposing);
             if (disposing && Directory.Exists(_database.StorageOptions.DataDirectory))
             {
-                _database.ClearHostPool();
                 _database.DisposeAsync().AsTask().GetAwaiter().GetResult();
             }
             if (disposing && !_legacyOwnReads.IsEmpty)

@@ -36,7 +36,6 @@ public sealed class CacheDiagnosticsTests : IAsyncLifetime
             _hot,
             _media,
             activityMetrics: _activity, contextFactory: factory, clock: _clock);
-
     }
 
     [Fact]

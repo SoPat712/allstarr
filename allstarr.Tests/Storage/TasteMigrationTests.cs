@@ -12,12 +12,11 @@ public sealed class TasteMigrationTests
     [Fact]
     public async Task UpgradeAndEmptyDowngradePreserveSharedTagsAndExistingUsers()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
-        await using var db = new AllstarrDbContext(database.Options);
-        var migrator = db.GetService<IMigrator>();
         const string before = "20261028200000_SharedTagProfiles";
         const string target = "20261028210000_TasteProfiles";
-        await migrator.MigrateAsync(before);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(before);
+        await using var db = new AllstarrDbContext(database.Options);
+        var migrator = db.GetService<IMigrator>();
         var owner = Guid.NewGuid();
         await SqliteTestDatabase.InsertHistoricalUserAsync(db, new() { Id = owner, BackendPrincipalId = "fixture", DisplayName = "Listener" });
         db.SharedTagProfiles.Add(new() { Key = "fixture:tag", PayloadJson = "{}" });

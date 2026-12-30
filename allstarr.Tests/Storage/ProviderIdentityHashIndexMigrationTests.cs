@@ -14,10 +14,9 @@ public sealed class ProviderIdentityHashIndexMigrationTests
     [Fact]
     public async Task PlaylistReadsFindSourceIdentitiesByIdOrHashWithoutReadingEveryIdentity()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Previous);
         await using var db = new AllstarrDbContext(database.Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(Previous);
         await db.Database.OpenConnectionAsync();
         // The same query shape the playlist readers send: identities linked by id, or found by their source hash.
         var identityIds = new[] { Guid.CreateVersion7() };

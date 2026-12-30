@@ -14,9 +14,8 @@ public sealed class PersonalLyricsOrderMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task UpgradePreservesExistingSettingsAndAllowsOnlyTheAdditionalPersonalKey()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Before);
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync(Before);
         var user = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         await db.Database.ExecuteSqlInterpolatedAsync($"""

@@ -29,6 +29,7 @@ public sealed partial class RecordingKeptFilesTests
             identity = file.FileSystemFileId;
             references = JsonSerializer.Serialize(await db.ManagedFileReferences.AsNoTracking().OrderBy(item => item.Id).ToArrayAsync());
         }
+        database.CloseIdleConnections();
         var backup = CopiedDataFolderFixture.ReplaceWithCopy(database.StorageOptions.DataDirectory);
         try
         {

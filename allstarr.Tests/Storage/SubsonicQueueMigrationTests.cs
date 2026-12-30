@@ -11,9 +11,8 @@ public sealed class SubsonicQueueMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task UpgradeAddsQueuesWithoutChangingExistingUsersAndPreservesPayloadOnReopen()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261021090000_AudioQualityChecks");
         await using var db = new AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync("20261021090000_AudioQualityChecks");
         var id = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         await db.Database.ExecuteSqlInterpolatedAsync($"""

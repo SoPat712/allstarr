@@ -57,13 +57,7 @@ public sealed class JellyfinAuthStartupTests(ITestOutputHelper output)
     [Fact]
     public async Task StartupWriterLongerThanCommandTimeoutDoesNotBlockExistingListenerVerification()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
-        await using (var schema = new AllstarrDbContext(database.Options))
-        {
-            await schema.Database.OpenConnectionAsync();
-            await schema.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
-            await schema.Database.EnsureCreatedAsync();
-        }
+        await using var database = await SqliteTestDatabase.CreateAsync();
         const int commandTimeoutSeconds = 1;
         var connection = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(database.ConnectionString)
         { DefaultTimeout = commandTimeoutSeconds };

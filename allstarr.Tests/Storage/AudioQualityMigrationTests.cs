@@ -1,7 +1,5 @@
 using allstarr.Core.Downloads;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace allstarr.Tests;
 
@@ -11,9 +9,8 @@ public sealed class AudioQualityMigrationTests
     [Trait("Lane", "ReleaseCritical")]
     public async Task QualityUpgradeIsNullableAndPreservesRowsAndGuards()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        await using var database = await SqliteTestDatabase.CreateAtAsync("20261020173403_PersonalProviderUseModes");
         await using var db = new allstarr.Core.Storage.AllstarrDbContext(database.Options);
-        await db.GetService<IMigrator>().MigrateAsync("20261020173403_PersonalProviderUseModes");
         var guards = await db.Database.SqlQueryRaw<string>(
             "SELECT name AS Value FROM sqlite_master WHERE type='trigger' ORDER BY name").ToArrayAsync();
         var id = Guid.NewGuid();

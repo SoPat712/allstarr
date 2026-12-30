@@ -11,12 +11,11 @@ public sealed class SharedTagMigrationTests
     [Fact]
     public async Task UpgradeAndEmptyDowngradePreservePromotionSchemaAndExistingData()
     {
-        await using var database = await SqliteTestDatabase.CreateAsync(false);
-        await using var db = new AllstarrDbContext(database.Options);
-        var migrator = db.GetService<IMigrator>();
         const string before = "20261028180000_LibraryPromotions";
         const string target = "20261028200000_SharedTagProfiles";
-        await migrator.MigrateAsync(before);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(before);
+        await using var db = new AllstarrDbContext(database.Options);
+        var migrator = db.GetService<IMigrator>();
         var owner = Guid.NewGuid();
         await SqliteTestDatabase.InsertHistoricalUserAsync(db, new() { Id = owner, BackendPrincipalId = "fixture", DisplayName = "Listener" });
         await db.SaveChangesAsync();
