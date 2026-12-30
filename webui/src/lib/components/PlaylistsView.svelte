@@ -19,7 +19,7 @@
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import { Button } from "$lib/components/ui/button";
   import { ChevronDown, MoreHorizontal, Server } from "@lucide/svelte";
-  import DataTable, { type DataColumn } from "$lib/components/patterns/DataTable.svelte";
+  import DataTable from "$lib/components/patterns/DataTable.svelte";
   import Field from "$lib/components/patterns/Field.svelte";
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
@@ -47,19 +47,16 @@
     type PlaylistDetails,
     type PlaylistLink,
     type PlaylistRemovalPreview,
-    type PlaylistTrack,
     type ProviderDefinition,
   } from "$lib/api";
   import { relativeTime } from "$lib/activity";
   import {
     canFixOrderWithNewCopy,
     canRemovePlaylistFromApps,
-    syncsToJellyfin,
     filterPlaylists,
     filterTracks,
     formatDuration,
     listeningTime,
-    mediaServerName,
     firstSyncFailureReason,
     isReviewTrack,
     isServiceMix,
@@ -76,8 +73,27 @@
     type TrackRouteFilter,
     type TrackSort,
   } from "$lib/playlists";
+  import {
+    firstSyncText,
+    groupPlaylists,
+    hasCopy,
+    needsLook,
+    orderUpdating,
+    playlistProviderName,
+    playlistSongs,
+    rowState,
+    rowSubtitle,
+    savedTrackColumns,
+    saveTrackColumns,
+    sourceChanges,
+    trackColumnOptions,
+    trackTableColumns,
+    trackTableMinWidth,
+    type TrackColumn,
+  } from "$lib/playlist-rows";
+  import { saveBlob } from "$lib/playlist-export";
+  import { loadDialog } from "$lib/load-dialog";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
-  import { providerDisplayName } from "$lib/sources";
 
   let {
     initialId = "",
@@ -165,6 +181,7 @@
   let copies = $state<PlaylistCopy[]>([]);
   let copiesError = $state("");
   let providers = $state<ProviderDefinition[]>([]);
+  const providerName = (providerId?: string | null) => playlistProviderName(providers, providerId);
   let details = $state<PlaylistDetails | null>(null);
   let detailOpen = $state(false);
   let selectedId = $state("");
@@ -197,23 +214,23 @@
   let LoadedFileDialog = $state<typeof import("$lib/components/PlaylistFileImportDialog.svelte").default | null>(null);
   $effect(() => {
     if (fileOpen && !LoadedFileDialog)
-      void import("$lib/components/PlaylistFileImportDialog.svelte")
-        .then(module => (LoadedFileDialog = module.default))
-        .catch(() => {
-          fileOpen = false;
-          toast.error("The file import dialog could not load. Try again.");
-        });
+      loadDialog(
+        import("$lib/components/PlaylistFileImportDialog.svelte"),
+        dialog => (LoadedFileDialog = dialog),
+        () => (fileOpen = false),
+        "The file import dialog could not load. Try again.",
+      );
   });
   let sourceFilter = $state("");
   let songsOpen = $state(true);
   $effect(() => {
     if (addOpen && !LoadedAddDialog)
-      void import("$lib/components/AddPlaylistDialog.svelte")
-        .then(module => (LoadedAddDialog = module.default))
-        .catch(() => {
-          addOpen = false;
-          toast.error("The import dialog could not load. Try again.");
-        });
+      loadDialog(
+        import("$lib/components/AddPlaylistDialog.svelte"),
+        dialog => (LoadedAddDialog = dialog),
+        () => (addOpen = false),
+        "The import dialog could not load. Try again.",
+      );
   });
   let operationJobId = $state("");
   let matchOpen = $state(false);
@@ -221,22 +238,7 @@
   let selectedMatch = $state<MatchReviewItem | null>(null);
   let matchLoading = $state("");
   let trackMenuOpen = $state<number | null>(null);
-  const trackColumnOptions = [
-    { id: "position", label: "Playlist number" },
-    { id: "artist", label: "Artist" },
-    { id: "album", label: "Album" },
-    { id: "route", label: "Plays from" },
-    { id: "duration", label: "Duration" },
-  ] as const;
-  type TrackColumn = (typeof trackColumnOptions)[number]["id"];
-  const defaultTrackColumns: Record<TrackColumn, boolean> = {
-    position: true,
-    artist: true,
-    album: true,
-    route: true,
-    duration: true,
-  };
-  let trackColumns = $state<Record<TrackColumn, boolean>>({ ...defaultTrackColumns });
+  let trackColumns = $state(savedTrackColumns());
   let nextSyncAt = $state<string | null>(null);
   let scheduleEditorOpen = $state(false);
   let scheduleCron = $state("");
@@ -261,12 +263,14 @@
 
   const playlistCount = $derived(playlists.length + keptMixes.length);
   const allPlaylists = $derived([...playlists, ...keptMixes]);
-  const attentionCount = $derived(allPlaylists.filter(needsLook).length);
+  const attentionCount = $derived(allPlaylists.filter(item => needsLook(item, consent)).length);
   const healthyCount = $derived(
-    playlists.filter(item => item.enabled && !needsLook(item)).length +
+    playlists.filter(item => item.enabled && !needsLook(item, consent)).length +
       keptMixes.filter(item => item.publication?.status === "healthy").length,
   );
-  const orderCount = $derived(playlists.filter(item => orderUpdating(item) && !needsLook(item)).length);
+  const orderCount = $derived(
+    playlists.filter(item => orderUpdating(item, consent) && !needsLook(item, consent)).length,
+  );
   const totalSongs = $derived(allPlaylists.reduce((sum, item) => sum + (item.trackCount ?? 0), 0));
   const visiblePlaylists = $derived(
     filterPlaylists<PlaylistLink | PlaylistMix>(allPlaylists, query, "all", sort).filter(
@@ -274,16 +278,15 @@
         (!sourceFilter || (!isPlaylistMix(item) && item.sourceProviderId === sourceFilter)) &&
         (stateFilter === "all" ||
           (stateFilter === "attention"
-            ? needsLook(item)
+            ? needsLook(item, consent)
             : isPlaylistMix(item)
               ? stateFilter === "ready" && item.publication?.status === "healthy"
               : stateFilter === "paused"
                 ? !item.enabled
-                : item.enabled && !needsLook(item))),
+                : item.enabled && !needsLook(item, consent))),
     ),
   );
 
-  // Only shown where a playlist differs from its group: a feed whose songs fill the library, or your own that doesn't.
   // Where each song plays from shows only in an opened playlist's song table, so it loads with the first one.
   let trackRoutesModule: Promise<typeof import("$lib/components/TrackRoutes.svelte").default> | undefined;
   const loadTrackRoutes = () =>
@@ -297,137 +300,16 @@
   // A service's saved songs (Spotify Liked Songs) have no cover of their own; they show the shared Liked Songs art.
   const savedSongs = (playlist: { sourcePlaylistId?: string | null }) => playlist.sourcePlaylistId === "liked-songs";
 
-  function libraryNote(item: PlaylistLink) {
-    const own = (item.playlistKind ?? "yours") === "yours";
-    const counts = item.countsTowardLibrary ?? own;
-    return own === counts ? "" : counts ? " · Songs in your library" : " · Playlist only";
-  }
-  // Allstarr may edit the Jellyfin copy and puts its order back at the next sync, so nothing needs you.
-  function orderUpdating(item: PlaylistLink) {
-    const codes = item.lastRunCode?.split(",").map(code => code.trim()) ?? [];
-    return (
-      syncsToJellyfin(item) &&
-      codes.includes("order") &&
-      !codes.includes("credential_expired") &&
-      Boolean(consent?.granted && !consent.needsSignIn)
-    );
-  }
-  function needsLook(item: PlaylistLink | PlaylistMix) {
-    if (isPlaylistMix(item)) return !item.publication || item.publication.status === "needsLook";
-    return (
-      !item.enabled ||
-      item.firstSync?.state === "failed" ||
-      item.metrics.review > 0 ||
-      item.unmatchedCount > 0 ||
-      item.metrics.rejected > 0 ||
-      (Boolean(jellyfinPlaylistWarning(item, providerName(item.sourceProviderId))) && !orderUpdating(item)) ||
-      item.lastRunCode === "backend_access_missing"
-    );
-  }
-  // What a playlist that has never finished a sync says where its song count would be.
-  function firstSyncText(sync: NonNullable<PlaylistLink["firstSync"]>, paused = false) {
-    // A paused playlist doesn't sync until it is resumed, so it isn't waiting for anything.
-    if (paused && sync.state !== "running") return "Paused before its first sync";
-    if (sync.state === "running") return "Syncing for the first time";
-    if (sync.state === "failed") return "First sync failed";
-    if (sync.state === "queued")
-      return sync.scheduledAt ? `First sync at ${formatLocalTime(sync.scheduledAt)}` : "First sync is queued";
-    return "Not synced yet";
-  }
-  function rowState(item: PlaylistLink | PlaylistMix) {
-    if (isPlaylistMix(item))
-      return item.publication?.status === "updating" ? "Updating" : needsLook(item) ? "Needs a look" : "Healthy";
-    if (!item.enabled) return "Paused";
-    if (item.firstSync) return item.firstSync.state === "failed" ? "First sync failed" : "First sync";
-    if (item.lastRunCode === "backend_access_missing") return "Access needed";
-    if (needsLook(item)) return "Needs a look";
-    return orderUpdating(item) ? "Updating order" : "Healthy";
-  }
-  // Playlists you made first, then the ones a service makes for you, then ones followed from someone else.
-  const playlistGroups = $derived(
-    [
-      {
-        id: "yours",
-        label: "Your playlists",
-        note: "",
-        items: visiblePlaylists.filter(item => !isPlaylistMix(item) && (item.playlistKind ?? "yours") === "yours"),
-      },
-      {
-        id: "feed",
-        label: "Feeds",
-        note: "Made for you by a service",
-        items: visiblePlaylists.filter(item => isPlaylistMix(item) || item.playlistKind === "feed"),
-      },
-      {
-        id: "followed",
-        label: "Followed",
-        note: "Made by someone else",
-        items: visiblePlaylists.filter(item => !isPlaylistMix(item) && item.playlistKind === "followed"),
-      },
-    ].filter(group => group.items.length),
-  );
+  const playlistGroups = $derived(groupPlaylists(visiblePlaylists));
   const panelPlaylists = $derived(
     playlistGroups.flatMap(group => group.items).filter((item): item is PlaylistLink => !isPlaylistMix(item)),
   );
   const panelPosition = $derived(panelPlaylists.findIndex(item => item.id === selectedId));
   const refreshablePlaylists = $derived(playlists.filter(playlist => playlist.importMode === "linked"));
-  const projectedTracks = $derived.by((): PlaylistTrack[] => {
-    if (!details) return [];
-    // Playlists written into the media server have no separate listener projection; show their source rows.
-    if (!details.clientProjection)
-      return details.tracks.map(track => ({
-        ...track,
-        routeKind: track.routeKind === "unresolved" ? "unmatched" : track.routeKind,
-      }));
-    const sourceTracks = new Map(details.tracks.map(track => [track.sourcePosition, track]));
-    return details.clientProjection.tracks.map(track => {
-      const source = sourceTracks.get(track.sourcePosition);
-      return {
-        sourcePosition: track.sourcePosition,
-        position: track.position,
-        externalSnapshotId: source?.externalSnapshotId ?? "",
-        title: track.title,
-        artists: track.artists,
-        album: track.album,
-        isrc: source?.isrc,
-        durationMs: track.durationMs,
-        // A song added on the media server has no source song to take a cover from; its file has one.
-        artworkUrl:
-          source || !track.itemId
-            ? source?.artworkUrl
-            : `/api/admin/downloads/artwork/${encodeURIComponent(track.itemId)}`,
-        backendItemId: track.itemId,
-        routeKind: track.routeKind === "unresolved" ? "unmatched" : track.routeKind,
-        routeProviderId: track.routeProviderId,
-        matchState: source?.matchState,
-        targetEligible: source?.targetEligible,
-        outcomeCode: source?.outcomeCode,
-        targetStatus: source?.targetStatus,
-        providerRoutes: source?.providerRoutes ?? [],
-        // A row with no source song behind it is one the listener put into the playlist on the media server.
-        addedInTarget: !source,
-      };
-    });
-  });
+  const songs = $derived(playlistSongs(details));
   const targetName = $derived(details ? providerName(details.targetProtocol) : "");
-  const sourceChanges = $derived.by(() => {
-    const changes = details?.reconciliation;
-    if (!changes) return "";
-    return (
-      [
-        [changes.addedPositions.length, "added"],
-        [changes.removedPositions.length, "removed"],
-        [changes.movedPositions.length, "moved"],
-        [changes.duplicatedPositions.length, "duplicated"],
-        [changes.changedPositions.length, "changed"],
-      ]
-        .filter(([count]) => count)
-        .map(([count, label]) => `${count} ${label}`)
-        .join(", ") || "No changes"
-    );
-  });
   const visibleTracks = $derived.by(() => {
-    const tracks = filterTracks(projectedTracks, trackQuery, routeFilter, trackSort);
+    const tracks = filterTracks(songs, trackQuery, routeFilter, trackSort);
     return trackReversed ? tracks.toReversed() : tracks;
   });
   // A long playlist draws its rows as they are scrolled to: a thousand rows at once take seconds to draw, and every
@@ -477,39 +359,6 @@
   }
   const selected = $derived(playlists.find(playlist => playlist.id === selectedId));
   const visibleTrackColumnCount = $derived(trackColumnOptions.filter(column => trackColumns[column.id]).length);
-  const trackTableColumns = $derived.by(() => {
-    const columns: (DataColumn | false)[] = [
-      trackColumns.position && {
-        key: "position",
-        label: "#",
-        width: "3.75rem",
-        class: "track-index",
-        sortable: true,
-      },
-      { key: "title", label: "Track", sortable: true },
-      trackColumns.artist && { key: "artist", label: "Artist", width: "12rem" },
-      trackColumns.album && { key: "album", label: "Album", width: "14rem" },
-      trackColumns.route && { key: "route", label: "Plays from", width: "12rem", sortable: true },
-      trackColumns.duration && {
-        key: "duration",
-        label: "Time",
-        width: "5rem",
-        sortable: true,
-        align: "end",
-        class: "track-duration",
-      },
-      { key: "details", label: "", srLabel: "Details", width: "3.25rem" },
-    ];
-    return columns.filter((column): column is DataColumn => Boolean(column));
-  });
-  const trackTableMinWidth = $derived(
-    20 +
-      (trackColumns.position ? 3.75 : 0) +
-      (trackColumns.artist ? 12 : 0) +
-      (trackColumns.album ? 14 : 0) +
-      (trackColumns.route ? 12 : 0) +
-      (trackColumns.duration ? 5 : 0),
-  );
 
   $effect(() => {
     if (detailOpen) {
@@ -544,12 +393,6 @@
       if (returnFocus?.isConnected) returnFocus.focus();
     });
   });
-
-  function providerName(providerId?: string | null) {
-    // A playlist imported from a file has no service behind it.
-    if (providerId === "file") return "File";
-    return mediaServerName(providerId) ?? providerDisplayName(providers, providerId, "Unresolved");
-  }
 
   function editSchedule() {
     if (!details) return;
@@ -691,18 +534,6 @@
   const refreshScheduler = createRefreshScheduler(() => refresh(true));
   const scheduleRefresh = refreshScheduler.schedule;
 
-  function hasCopy(playlist: PlaylistLink) {
-    const same = (left?: string | null, right?: string | null) =>
-      Boolean(left && right && left.replaceAll("-", "").toLowerCase() === right.replaceAll("-", "").toLowerCase());
-    return copies.some(
-      copy =>
-        copy.backendInstanceId === playlist.targetBackendInstanceId &&
-        (same(copy.originalPlaylistId, playlist.virtualPlaylistId) ||
-          same(copy.id, playlist.virtualPlaylistId) ||
-          same(copy.originalTargetPlaylistId, playlist.targetPlaylistId)),
-    );
-  }
-
   function confirmRebuild(playlist: PlaylistLink) {
     if (action || rebuilding || !canFixOrderWithNewCopy(playlist)) return;
     rebuildError = "";
@@ -755,17 +586,7 @@
     exportError = "";
     try {
       const blob = await playlistLinks.missingSongs(id, format);
-      const url = URL.createObjectURL(blob);
-      try {
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `missing-songs.${format}`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      saveBlob(blob, `missing-songs.${format}`);
     } catch (cause) {
       if (selectedId === id)
         exportError = cause instanceof Error ? cause.message : "Missing songs could not be exported.";
@@ -907,23 +728,10 @@
   function setTrackColumn(column: TrackColumn, visible: boolean) {
     trackColumns = { ...trackColumns, [column]: visible };
     if (!visible && trackSort === column) resetTrackSort();
-    localStorage.setItem("allstarr.playlist-track-columns", JSON.stringify(trackColumns));
+    saveTrackColumns(trackColumns);
   }
 
   onMount(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("allstarr.playlist-track-columns") ?? "{}") as Partial<
-        Record<TrackColumn, boolean>
-      >;
-      trackColumns = Object.fromEntries(
-        trackColumnOptions.map(column => [
-          column.id,
-          typeof saved[column.id] === "boolean" ? saved[column.id] : defaultTrackColumns[column.id],
-        ]),
-      ) as Record<TrackColumn, boolean>;
-    } catch {
-      trackColumns = { ...defaultTrackColumns };
-    }
     void auth
       .playlistConsent()
       .then(status => {
@@ -1033,12 +841,16 @@
                 subtitle={`Mix · in your apps · ${playlist.trackCount ?? "?"} ${playlist.trackCount === 1 ? "song" : "songs"}`}
                 href={`#/for-you?mix=${encodeURIComponent(playlist.id)}`}
                 actionLabel={`Open ${playlist.name} mix`}
-                attention={needsLook(playlist)}
+                attention={needsLook(playlist, consent)}
               >
                 {#snippet leading()}<span class="playlist-art"><MixCover mix={playlist} /></span>{/snippet}
-                {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill
-                      tone={needsLook(playlist) ? "warn" : playlist.publication?.status === "updating" ? "info" : "ok"}
-                      text={rowState(playlist)}
+                {#snippet pill()}{#if rowState(playlist, consent) !== "Healthy"}<StatePill
+                      tone={needsLook(playlist, consent)
+                        ? "warn"
+                        : playlist.publication?.status === "updating"
+                          ? "info"
+                          : "ok"}
+                      text={rowState(playlist, consent)}
                     />{/if}{/snippet}
                 {#snippet menu()}<OverflowMenu
                     name={playlist.name}
@@ -1057,25 +869,23 @@
             {:else}
               <ItemRow
                 title={playlist.name}
-                subtitle={playlist.firstSync
-                  ? `${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${firstSyncText(playlist.firstSync, !playlist.enabled)}`
-                  : `${providerName(playlist.sourceProviderId)} → ${providerName(playlist.targetProtocol)} · ${countLabel(playlist.trackCount, "song")}${playlist.routeCoverage.some(route => ["local", playlist.targetProtocol].includes(route.providerId)) ? ` · ${playlist.routeCoverage.filter(route => ["local", playlist.targetProtocol].includes(route.providerId)).reduce((sum, route) => sum + route.count, 0)} from your library` : ""}${hasCopy(playlist) ? " · Your copy" : ""}${libraryNote(playlist)}`}
+                subtitle={rowSubtitle(playlist, providers, hasCopy(playlist, copies))}
                 actionLabel={`Open ${playlist.name} playlist details`}
                 selected={playlist.id === selectedId}
-                attention={needsLook(playlist)}
+                attention={needsLook(playlist, consent)}
                 onclick={event => void loadDetails(playlist.id, event.currentTarget as HTMLElement)}
               >
                 {#snippet leading()}{#if savedSongs(playlist)}<LikedSongsArt class="playlist-art" />{:else}<MediaArtwork
                       class="playlist-art"
                       url={playlist.artworkUrl}
                     />{/if}{/snippet}
-                {#snippet pill()}{#if rowState(playlist) !== "Healthy"}<StatePill
-                      tone={needsLook(playlist)
+                {#snippet pill()}{#if rowState(playlist, consent) !== "Healthy"}<StatePill
+                      tone={needsLook(playlist, consent)
                         ? "warn"
-                        : playlist.firstSync || orderUpdating(playlist)
+                        : playlist.firstSync || orderUpdating(playlist, consent)
                           ? "info"
                           : "ok"}
-                      text={rowState(playlist)}
+                      text={rowState(playlist, consent)}
                     />{/if}{/snippet}
                 {#snippet menu()}{#if isServiceMix(playlist) || canRemovePlaylistFromApps(playlist)}
                     <OverflowMenu
@@ -1250,7 +1060,7 @@
         </Notice>
       {:else if details && selected}
         <div class="playlist-panel-tools">
-          {#if hasCopy(selected)}<p class="playlist-copy-note">
+          {#if hasCopy(selected, copies)}<p class="playlist-copy-note">
               Your copy · You edited this playlist, so you have your own copy. The original keeps syncing for everyone
               else.
             </p>{/if}
@@ -1268,7 +1078,7 @@
         {/if}
         {@const editingWarning = jellyfinPlaylistWarning(selected, providerName(selected.sourceProviderId))}
         {#if editingWarning}<Notice
-            tone={orderUpdating(selected) ? "info" : "warn"}
+            tone={orderUpdating(selected, consent) ? "info" : "warn"}
             title={`${consent?.needsSignIn ? "Saved Jellyfin sign-in expired" : editingWarning}.`}
             class="playlist-warning"
           >
@@ -1422,7 +1232,9 @@
               </Fact>
               <Fact label="Original checked">
                 <strong>{relativeTime(details.retrievedAt, "Not yet")}</strong>
-                {#if sourceChanges}<span class="fact-detail">{sourceChanges}</span>{/if}
+                {#if details.reconciliation}<span class="fact-detail">
+                    {sourceChanges(details.reconciliation)}
+                  </span>{/if}
               </Fact>
               <Fact label="Songs rematched"><strong>{relativeTime(details.lastRematchedAt, "Not yet")}</strong></Fact>
               <Fact label="Latest run" class="playlist-fact-run">
@@ -1442,7 +1254,7 @@
                   Try again
                 </Button>{/snippet}
             </Notice>
-          {:else if projectedTracks.length || details.clientProjection}
+          {:else if songs.length || details.clientProjection}
             <div class="track-toolbar">
               <SearchField bind:value={trackQuery} label="Filter tracks" placeholder="Filter tracks" hiddenLabel />
               <SelectField
@@ -1484,11 +1296,11 @@
               class="track-table"
               bind:this={trackTable}
               aria-busy={detailLoading}
-              style={`--track-table-min:${trackTableMinWidth}rem`}
+              style={`--track-table-min:${trackTableMinWidth(trackColumns)}rem`}
             >
               <DataTable
                 label={`${details.name} tracks`}
-                columns={trackTableColumns}
+                columns={trackTableColumns(trackColumns)}
                 sort={{ key: trackSort, direction: trackSortDirection }}
                 onsort={sortTracks}
                 fixed

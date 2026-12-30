@@ -10,7 +10,6 @@
   import { adminOidc, type OidcStatus } from "$lib/admin-oidc";
   import { liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
-  import { BETTER_COPIES_OFFERED } from "$lib/library-better-copies";
   import { slideIndicator } from "$lib/slide-indicator";
   import RouteError from "$lib/components/RouteError.svelte";
   import AppMark from "$lib/components/patterns/AppMark.svelte";
@@ -22,58 +21,19 @@
   import type RowsSkeletonPiece from "$lib/components/patterns/RowsSkeleton.svelte";
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import { applyThemeMode, onThemeModeChange, readThemeMode, saveThemeMode, type ThemeMode } from "$lib/theme";
+  import {
+    administratorsOnly,
+    destinationFor,
+    destinations,
+    importView,
+    librarySectionsFor,
+    preferencesDestination,
+    routeFor,
+    viewKey,
+    viewProps,
+  } from "./pages";
   import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from "@lucide/svelte";
 
-  const destinations = [
-    { href: "#/", label: "Home", mobileLabel: "Home", icon: "home", mobile: true },
-    {
-      href: "#/library/playlists",
-      prefix: "/library/",
-      label: "Library",
-      mobileLabel: "Library",
-      icon: "library",
-      mobile: true,
-    },
-    { href: "#/for-you", label: "For you", mobileLabel: "For you", icon: "headphones", mobile: true },
-    {
-      href: "#/sources/services",
-      prefix: "/integrations/",
-      label: "Sources",
-      mobileLabel: "Sources",
-      icon: "sources",
-      mobile: false,
-    },
-    { href: "#/activity", label: "Activity", mobileLabel: "Activity", icon: "activity", mobile: true },
-    { href: "#/settings", label: "Settings", mobileLabel: "Settings", icon: "settings", mobile: false },
-    { href: "#/report", label: "Report a problem", mobileLabel: "Report", icon: "report", mobile: false },
-  ];
-  const preferencesDestination: (typeof destinations)[number] = {
-    href: "#/settings/listening",
-    label: "Listening settings",
-    mobileLabel: "Listening",
-    icon: "headphones",
-    mobile: false,
-  };
-  // Library's pages, and whether listeners have them too; the others are for administrators.
-  const allLibrarySections = (
-    [
-      ["playlists", "Playlists", true],
-      ["smart", "Smart playlists", true],
-      ["mappings", "Matches", true, "matches"],
-      ["cached", "Cached", false],
-      ["kept", "Kept", false],
-      ["to-library", "To library", true],
-      ["duplicates", "Duplicates", false],
-      ["damaged", "Damaged", false],
-      ["replace", "Replace songs", false],
-      ["lyrics-and-covers", "Lyrics and covers", false],
-      ["better-copies", "Better copies", true],
-      ["wanted", "Wanted", true],
-      ["import", "Move your music", true],
-    ] as [id: string, label: string, everyone: boolean, address?: string][]
-  )
-    .filter(([id]) => BETTER_COPIES_OFFERED || id !== "better-copies")
-    .map(([id, label, everyone, address = id]) => ({ id, label, everyone, href: `#/library/${address}` }));
   const bootMessages = ["Checking your session", "Loading account access", "Preparing your music control center"];
 
   let session = $state<Session | null>(null);
@@ -146,50 +106,15 @@
   });
 
   const administrator = $derived(session?.user?.isAdministrator === true);
-  const navigationDestinations = destinations;
-  const mobileDestinations = $derived(navigationDestinations.filter(item => item.mobile));
+  const mobileDestinations = destinations.filter(item => item.mobile);
   const moreDestinations = $derived([
     preferencesDestination,
-    ...["#/sources/services", ...(administrator ? ["#/settings"] : []), "#/report"]
-      .map(href => navigationDestinations.find(item => item.href === href)!)
-      .filter(Boolean),
+    ...destinations.filter(item => !item.mobile && (administrator || item.href !== "#/settings")),
   ]);
-  const librarySections = $derived(allLibrarySections.filter(item => administrator || item.everyone));
 
-  // Addresses read like the labels people see; the older ones still open the same pages.
-  const movedPages: Record<string, string> = {
-    "/home": "/",
-    "/intelligence": "/for-you",
-    "/library": "/library/playlists",
-    "/library/link": "/library/playlists",
-    "/library/injected": "/library/playlists",
-    "/library/external": "/library/playlists",
-    "/library/matches": "/library/mappings",
-    "/library/missing": "/library/mappings",
-    "/library/migration": "/library/mappings",
-    "/sources": "/integrations/services",
-    "/integrations/extensions": "/integrations/services",
-    "/integrations/routing": "/settings/sources",
-    "/preferences": "/settings/listening",
-    "/settings/accounts": "/integrations/accounts",
-    "/settings/extensions": "/integrations/services",
-    "/settings/routing": "/settings/sources",
-  };
-  function currentRoute(path: string): string {
-    // What a music app needs to sign in sits with the rest of a person's settings.
-    if (path === "/connect" || path === "/getting-started")
-      return administrator ? "/settings/apps" : "/settings/listening";
-    path = path.replace(/^\/sources\//, "/integrations/");
-    return movedPages[path] ?? path;
-  }
-
-  const route = $derived(currentRoute(`/${page.params.path ?? ""}`));
-  const forbiddenRoute = $derived(
-    !administrator &&
-      ((route.startsWith("/settings/") &&
-        !/^\/settings\/(listening|appearance|adding|playback|preferences|alerts|adding-to-library)$/.test(route)) ||
-        allLibrarySections.some(item => !item.everyone && route === `/library/${item.id}`)),
-  );
+  const librarySections = $derived(librarySectionsFor(administrator));
+  const route = $derived(routeFor(`/${page.params.path ?? ""}`, administrator));
+  const forbiddenRoute = $derived(!administrator && administratorsOnly(route));
   $effect(() => {
     if (session?.authenticated && page.params.path === "intelligence") {
       const query = new URLSearchParams(page.url.hash.split("?", 2)[1] ?? "");
@@ -208,15 +133,7 @@
       void goto(`#/activity?${query}`, { replaceState: true, keepFocus: true, noScroll: true });
     }
   });
-  const activeDestination = $derived(
-    route === "/settings/alerts" && !administrator
-      ? { ...preferencesDestination, label: "Alerts" }
-      : route === "/report"
-        ? { href: "#/report", label: "Report a problem", mobileLabel: "Report", icon: "report", mobile: false }
-        : ([...navigationDestinations, ...destinations, preferencesDestination].find(item =>
-            item.href === "#/" ? route === "/" : route.startsWith(item.prefix ?? item.href.slice(1)),
-          ) ?? destinations[0]),
-  );
+  const activeDestination = $derived(destinationFor(route, administrator));
   const moreDestinationActive = $derived(!activeDestination.mobile);
   const nextTheme = $derived<ThemeMode>(themeMode === "system" ? "light" : themeMode === "light" ? "dark" : "system");
   const ThemeIcon = $derived(themeMode === "system" ? Monitor : themeMode === "light" ? Sun : Moon);
@@ -229,97 +146,22 @@
       .toUpperCase() ?? "?",
   );
   const activeProps = $derived(
-    route === "/"
-      ? { administrator }
-      : route === "/preferences"
-        ? { administrator }
-        : route === "/library/import"
-          ? {
-              initialAccount: routeQuery.get("account") ?? "",
-              initialRun: routeQuery.get("run") ?? "",
-              currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
-              administrator,
-            }
-          : route === "/library/playlists"
-            ? {
-                initialId: routeQuery.get("playlist") ?? "",
-                currentUserId: session?.user?.allstarrUserId ?? "",
-                administrator,
-              }
-            : route === "/library/mappings"
-              ? {
-                  initialSearch: routeQuery.get("search") ?? "",
-                  initialReview: routeQuery.get("review") ?? "",
-                  initialArtist: routeQuery.get("artist") ?? "",
-                  initialAlbum: routeQuery.get("album") ?? "",
-                  backend: session?.backend ?? "",
-                  view: routeQuery.get("view") ?? "",
-                  administrator,
-                }
-              : route === "/library/kept"
-                ? { administrator }
-                : route === "/library/cached"
-                  ? { storage: "cache" }
-                  : route === "/library/to-library"
-                    ? {
-                        initialRun: routeQuery.get("run") ?? "",
-                        initialRequest: routeQuery.get("request") ?? "",
-                        initialRecording: routeQuery.get("recording") ?? "",
-                        administrator,
-                      }
-                    : route === "/library/wanted"
-                      ? { administrator, currentUserId: session?.user?.allstarrUserId ?? session?.user?.id ?? "" }
-                      : route === "/library/smart"
-                        ? { administrator }
-                        : route === "/for-you"
-                          ? {
-                              initialSection: routeQuery.get("section") ?? "for-you",
-                              administrator,
-                              initialMix: routeQuery.get("mix") ?? "",
-                              initialImport: routeQuery.get("import") === "1",
-                              initialRelease: routeQuery.get("release") ?? "",
-                              listenerId: session?.user?.allstarrUserId ?? session?.user?.id ?? "",
-                              listenerName: session?.user?.name ?? "",
-                            }
-                          : route.startsWith("/integrations")
-                            ? {
-                                section: route.split("/")[2] || "services",
-                                backend: session?.backend ?? "",
-                                currentUserId: session?.user?.allstarrUserId ?? "",
-                                administrator,
-                                initialSource: routeQuery.get("source") ?? "",
-                                initialSection: routeQuery.get("section") ?? "data",
-                                initialConnect: routeQuery.get("connect") === "1",
-                                serviceId:
-                                  route.split("/")[2] === "services"
-                                    ? decodeURIComponent(route.split("/")[3] ?? "")
-                                    : "",
-                                from: routeQuery.get("from") ?? "",
-                                focusAccount: routeQuery.get("account") ?? "",
-                              }
-                            : route.startsWith("/settings")
-                              ? {
-                                  section: route.split("/")[2] ?? "",
-                                  initialPanel: routeQuery.get("provider") ?? "",
-                                  administrator,
-                                  backend: session?.backend,
-                                  onOpenSetup: reopenSetup,
-                                  onboardingState,
-                                  onSetupChanged: (value: OnboardingState) => {
-                                    onboardingState = value;
-                                  },
-                                }
-                              : route === "/activity"
-                                ? {
-                                    administrator,
-                                    currentUserId: session?.user?.allstarrUserId ?? "",
-                                    initialView: routeQuery.get("view") ?? "events",
-                                    initialReportId: routeQuery.get("report") ?? "",
-                                    initialJobId: routeQuery.get("job") ?? "",
-                                  }
-                                : route === "/report"
-                                  ? { query: routeQuery, administrator }
-                                  : {},
+    viewProps(route, {
+      get administrator() {
+        return administrator;
+      },
+      get session() {
+        return session;
+      },
+      get query() {
+        return routeQuery;
+      },
+      get onboardingState() {
+        return onboardingState;
+      },
+      onOpenSetup: reopenSetup,
+      onSetupChanged: value => (onboardingState = value),
+    }),
   );
 
   async function loadOnboarding(current: Session) {
@@ -360,7 +202,7 @@
 
   // Opening a page feels instant when its code starts loading on hover.
   function prefetch(href: string) {
-    const load = viewLoader(currentRoute(href.slice(1).split("?")[0]));
+    const load = viewLoader(routeFor(href.slice(1).split("?")[0], administrator));
     if (load) void unasked<unknown>(load).catch(() => {});
   }
 
@@ -377,35 +219,6 @@
     }
     return pending;
   }
-
-  function importView(path: string) {
-    if (path === "/") return import("$lib/components/HomeView.svelte");
-    if (path === "/library/import") return import("$lib/components/ImportView.svelte");
-    if (path === "/library/playlists") return import("$lib/components/PlaylistsView.svelte");
-    if (path === "/library/mappings") return import("$lib/components/MatchesView.svelte");
-    if (path === "/library/kept") return import("$lib/components/KeptSongsView.svelte");
-    if (path === "/library/to-library") return import("$lib/components/LibraryPromotionsView.svelte");
-    if (path === "/library/wanted") return import("$lib/components/WantedView.svelte");
-    if (path === "/library/duplicates") return import("$lib/components/LibraryDuplicatesView.svelte");
-    if (path === "/library/damaged") return import("$lib/components/LibraryDamagedFilesView.svelte");
-    if (path === "/library/replace") return import("$lib/components/LibraryReplaceView.svelte");
-    if (path === "/library/lyrics-and-covers") return import("$lib/components/LibraryLyricsAndCoversView.svelte");
-    if (path === "/library/better-copies" && BETTER_COPIES_OFFERED)
-      return import("$lib/components/LibraryBetterCopiesView.svelte");
-    if (path === "/library/smart") return import("$lib/components/SmartPlaylistsView.svelte");
-    if (path === "/library/cached") {
-      return import("$lib/components/DownloadsView.svelte");
-    }
-    if (path === "/activity") return import("$lib/components/EventLogView.svelte");
-    if (path === "/preferences") return import("$lib/components/ListeningPreferencesView.svelte");
-    if (path === "/report") return import("$lib/components/ProblemReportView.svelte");
-    if (path === "/for-you") return import("$lib/components/IntelligenceView.svelte");
-    if (path.startsWith("/integrations")) return import("$lib/components/IntegrationsView.svelte");
-    if (path.startsWith("/settings")) return import("$lib/components/SettingsView.svelte");
-  }
-
-  const viewKey = (path: string) =>
-    path.startsWith("/settings") ? "/settings" : path.startsWith("/integrations") ? "/integrations" : path;
 
   $effect(() => {
     route;
