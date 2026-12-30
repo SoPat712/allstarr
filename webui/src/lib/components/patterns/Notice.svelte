@@ -1,7 +1,4 @@
-<!--
-  The one inline notice: a coloured box with an icon, optional title, text and an action.
-  info and ok are announced politely; warn and error interrupt (role="alert") only when `urgent`.
--->
+<!-- The one inline notice. warn and error interrupt a screen reader (role="alert") only when `urgent`. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { CircleAlert, CircleCheck, Info, TriangleAlert } from "@lucide/svelte";

@@ -1,7 +1,4 @@
-<!--
-  What setup still needs from an administrator, at the top of Home: background access to a Subsonic library, the result
-  of an automatic upgrade from version 2, or the next steps of setup itself.
--->
+<!-- What setup still needs from an administrator, at the top of Home. -->
 <script lang="ts">
   import type { OnboardingState } from "$lib/api";
   import PageHeader from "./patterns/PageHeader.svelte";

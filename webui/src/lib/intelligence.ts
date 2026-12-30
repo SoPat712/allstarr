@@ -85,10 +85,7 @@ export function releaseArtistImage(artist: FollowedReleaseArtist) {
   return `/api/admin/stats/art?${query}`;
 }
 
-/**
- * The story of a period: the first song counted in it, with how often it was played over the period when it is among
- * the top songs, and the month with the most plays.
- */
+/** The first song of a period, with its plays when it is among the top songs, and the month with the most plays. */
 export function yearStory(stats: Pick<ListeningStats, "firstSong" | "topMonth" | "topSongs">, selection: string) {
   const first = stats.firstSong;
   const same = (value: string, other: string) => value.trim().toLowerCase() === other.trim().toLowerCase();

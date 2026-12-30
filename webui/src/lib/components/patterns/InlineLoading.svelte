@@ -1,7 +1,4 @@
-<!--
-  A short "working on it" line for a part of a page: a small spinner and words saying what is
-  loading. Whole lists use RowsSkeleton instead.
--->
+<!-- A spinner and what is loading, for a part of a page. Whole lists use RowsSkeleton instead. -->
 <script lang="ts">
   import { LoaderCircle } from "@lucide/svelte";
 

@@ -64,10 +64,8 @@ export function skipReason(reason?: string | null) {
   );
 }
 
-/**
- * A preview split the way the rule acts: added and skipped when it adds to the library; when it only lists releases,
- * the kinds it would not add are still listed, so only what New releases leaves out is set apart.
- */
+/** A preview split the way the rule acts. One that only lists releases still lists the kinds it wouldn't add, so only what
+ *  New releases leaves out is set apart. */
 export function previewGroups(preview: ReleaseRulePreview) {
   if (preview.rule.action === "addToLibrary")
     return { kept: preview.added, keptTitle: "Would be added", left: preview.skipped, leftTitle: "Would be skipped" };

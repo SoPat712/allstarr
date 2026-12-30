@@ -76,7 +76,7 @@ describe("provider mark sources", () => {
       "/extensions/fixture/icon.png",
       "/images/providers/spotify.svg",
     ]);
-    // A service with no bundled mark asks for no image (a Beatport account asked for three that do not exist).
+    // A service with no bundled mark asks for no image.
     expect(providerMarkSources("spotiflac-custom-service")).toEqual([]);
     expect(providerMarkSources("spotiflac-beatport", { id: "spotiflac-beatport", name: "Beatport" })).toEqual([]);
   });

@@ -3,11 +3,8 @@ import { formatSize } from "./format-size";
 import type { CoverSuggestion, LyricsSuggestion, SongWithoutLyrics } from "./library-lyrics-and-covers";
 
 export type MissingFilter = "lyrics" | "covers";
-/**
- * How saving a song's lyrics ended. `own`: the song had lyrics of its own by then, so nothing was written. `file-only`:
- * they are in the song's file, but the media server didn't take them. `unchanged`: they couldn't be saved and the file
- * is as it was. `failed`: they couldn't be saved, and nothing more is known.
- */
+/** `own`: the song had lyrics by then, so nothing was written. `file-only`: the media server didn't take them.
+ *  `unchanged`: not saved, and the file is as it was. `failed`: not saved, and nothing more is known. */
 export type SaveOutcome = "saved" | "own" | "file-only" | "read-only" | "unchanged" | "failed";
 /** What this visit is doing with a row, or how saving it ended, on top of what its suggestion says. */
 export type RowWork = "looking" | "saving" | Exclude<SaveOutcome, "saved" | "own">;

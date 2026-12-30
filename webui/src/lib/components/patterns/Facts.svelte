@@ -1,17 +1,8 @@
 <!--
-  The one list of facts: label and value pairs about a song, job, source or file, as a <dl>.
-  - grid (the default): labels in a column as wide as the longest label (at most 40%), values beside them. A long
-    value wraps inside its own column and never runs under the labels. On phones (650px and narrower) each label sits
-    above its value.
-  - inline: one line, "Label value · Label value", wrapping between facts.
-  - tiles: equal tiles with the label above the value, for counts and measurements. `tile` is the narrowest a tile
-    may get before the row wraps.
-  `dense` packs a grid's rows closer, for technical details, and makes tile values smaller.
-
-  Plain facts come as `items`; one whose value is null or undefined is left out, so optional facts need no {#if}.
-  A value that needs markup (a time, a mark, a control) is a Fact child, after or instead of the items:
-    <Facts><Fact label="Saved"><time datetime={at}>{when}</time></Fact></Facts>
-  `columns` turns a grid into a side-by-side comparison ("Now", "Better copy"): each Fact then gives `values`.
+  Label and value pairs, as a <dl>. `grid` (the default) puts labels in a column, above their values on phones; `inline`
+  is one line; `tiles` are equal boxes for counts. `columns` turns a grid into a side-by-side comparison.
+  Plain facts come as `items`, and one whose value is null or undefined is left out. A value that needs markup is a Fact:
+  <Facts><Fact label="Saved"><time datetime={at}>{when}</time></Fact></Facts>
 -->
 <script lang="ts" module>
   export type FactItem = {

@@ -4536,16 +4536,8 @@
   }
 }
 
-/*
- * Settings rows: one rule for every settings page. A row is the label and its help on the left and one control on the
- * right. The row says how wide its control is with data-control, and the card's own width decides the layout:
- *   compact (default)  switch, select, short field, button: beside the label from 36rem, below it in a narrower card
- *                      (a switch stays beside its label at any width).
- *   wide               segmented choices and other controls wider than 17rem: beside the label only from 52rem, where
- *                      the label keeps at least half the row; below it otherwise.
- *   block              lists, quality ladders, checklists: always below the label, full width.
- * Below the label, a control starts at the label's edge; nothing is squeezed to fit beside it.
- */
+/* One rule for every settings row. data-control says how wide its control is, and the card's width does the rest:
+   compact (default) sits beside the label from 36rem, wide from 52rem, and block is always below it. */
 .settings-card .settings-row[data-control="wide"] {
   grid-template-columns: minmax(0, 1fr);
 }

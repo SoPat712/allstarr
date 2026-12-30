@@ -1,8 +1,5 @@
-<!--
-  The one dialog. Title, optional description, a close button, a scrolling body and an optional
-  footer of actions. Sizes are fixed so dialogs line up across pages; `nested` lifts a dialog
-  opened from inside a side panel or another dialog. Confirmations use ConfirmDialog instead.
--->
+<!-- The one dialog. `nested` lifts one opened from inside a side panel or another dialog. Confirmations use ConfirmDialog
+instead. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { X } from "@lucide/svelte";
@@ -41,10 +38,7 @@
     busy?: boolean;
     /** False while work that must finish is running: Escape, a click outside and the close button do nothing. */
     dismissible?: boolean;
-    /**
-     * Called when the person closes the dialog (close button, Escape, a click outside). Not called when the page
-     * itself sets `open` to false, so a page that closes the dialog after its own action does its follow-up there.
-     */
+    /** Called when the person closes the dialog, not when the page itself sets `open` to false. */
     onclose?: () => void;
     /** Where focus goes on opening and closing, when it isn't the first control and the opener. */
     onOpenAutoFocus?: (event: Event) => void;

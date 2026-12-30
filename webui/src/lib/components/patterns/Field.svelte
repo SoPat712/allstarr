@@ -1,8 +1,5 @@
-<!--
-  The one form field: label, the control, a help line and an error, wired together by id so a
-  screen reader reads the help and the error with the control. The control comes from the
-  children snippet, which receives the id and describedby to put on it.
--->
+<!-- The one form field. The control comes from the children snippet, which gets the id and describedby to put on it, so a
+screen reader reads the help and the error with it. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 

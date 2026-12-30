@@ -1,8 +1,5 @@
-<!--
-  ArtistGrid keeps one list of songs per artist, so a search finds a song only when it names the artist. Allstarr can
-  keep its own copy of every list to find songs by title alone. Fetching all of them is a load on ArtistGrid and takes
-  space here, so it happens only when an administrator asks: this card starts, refreshes and removes that copy.
--->
+<!-- ArtistGrid finds songs only by artist, so Allstarr can keep a copy of its lists to search by title. Building it is a
+load on ArtistGrid and takes space here, so only an administrator starts it. -->
 <script lang="ts">
   import { onMount } from "svelte";
   import { Button } from "$lib/components/ui/button";

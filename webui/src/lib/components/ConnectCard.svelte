@@ -7,10 +7,8 @@
   import { settings } from "$lib/api";
   import { listenerSupport, musicClientUrl, suggestedMusicClientUrl, type ListenerContext } from "$lib/support";
 
-  // What a music app asks for when it is added: the server address and the listener's username. An administrator
-  // sees it beside the household's address setting, so theirs follows that setting; `revision` changes when it is saved,
-  // and `onsaved` reloads that setting after the suggested address is taken from here. `embedded` leaves out the title
-  // where the step around it already has one.
+  // What a music app asks for when it is added. An administrator sees it beside the household's address setting: `revision`
+  // changes when that is saved, and `onsaved` reloads it. `embedded` leaves out the title where the page already has one.
   let {
     administrator = false,
     revision = undefined,

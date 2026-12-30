@@ -148,11 +148,8 @@ export function sourcesWithoutDownloads(health: readonly ProviderHealth[]) {
   return new Set(rows.map(row => canonicalProviderId(row.provider)).filter(id => !working.has(id)));
 }
 
-/**
- * The versions found on the services, the likeliest for this reason first. Of equal ones, those from a source that
- * usually sends lossless files lead, then the source order decides. Those of a source that can't send its file right
- * now (`away`) come after all others.
- */
+/** The likeliest versions for this reason first; of equal ones, those from sources that send lossless files, then in
+ *  source order. Versions of a source that can't send its file now (`away`) come last. */
 export function orderVersions(
   song: Known,
   found: readonly MatchTarget[],
@@ -186,18 +183,13 @@ export const fileNotes = (file: ReplacementFile) =>
     .filter(Boolean)
     .join(" · ");
 
-/**
- * Whether the file somebody calls the clean one carries the recording code of an explicit version. Then it either is
- * that version already or has a wrong code in its tags, and only listening tells.
- */
+/** Whether the "clean" file carries the recording code of an explicit version. Then it is that version or its tags are
+ *  wrong, and only listening tells. */
 export const mayBeExplicit = (song: Known, found: readonly MatchTarget[]) =>
   found.some(item => item.isExplicit === true && sameIsrc(song, item));
 
-/**
- * About how large a version will be, from what its source usually sends; null when that can't be said. A lossless file
- * of the same song shrinks about as well as the one somebody has. The eight bits a 24-bit file adds are mostly noise,
- * which doesn't shrink at all.
- */
+/** About how large a version will be; null when that can't be said. A lossless file shrinks about as well as the one
+ *  somebody has, except the extra eight bits of a 24-bit file: they are mostly noise and don't shrink. */
 export function expectedSize(
   file: ReplacementFile | null,
   quality: ProviderQuality | null | undefined,

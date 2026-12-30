@@ -16,11 +16,7 @@ function readAdminBasePath(): string {
   return ADMIN_BASE_PATH.test(normalized) ? normalized : "";
 }
 
-/**
- * Prefixes a same-origin root-relative admin URL with the configured mount
- * path. Hash routes, relative URLs, and external URLs are intentionally left
- * untouched because they have different URL ownership semantics.
- */
+/** Puts the configured mount path before a root-relative address. Hash routes, relative and external URLs stay as they are. */
 export function adminUrl(path: string): string {
   if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return path;
 

@@ -2047,8 +2047,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  /* Beside a docked panel or on a phone the table drops the audience column, and each account names it under its name. */
-  /* On a phone the audience column steps aside (it is a wide column) and the account cell says it instead. */
+  /* On a phone the table drops the wide audience column and each account says it under its name. */
   @media (max-width: 650px) {
     .accounts-table-wrap .audience-inline {
       display: block;

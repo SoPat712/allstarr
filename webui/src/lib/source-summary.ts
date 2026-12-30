@@ -2,11 +2,8 @@
 import type { ProviderAccount, ProviderDefinition, ProviderHealth } from "./api";
 import { sourceCounts, sourceOnlyPaused, sourceStatus } from "./sources";
 
-/**
- * The source counts plus what the rest of the sources in use are, so a healthy new install doesn't read as half broken:
- * paused ones (the service asked Allstarr to wait; nobody needs to act), and ready ones, with nothing wrong but no
- * passing check either: no account to check, used only when picked, or not checked since the server started.
- */
+/** The source counts, with those neither working nor failing split up, so a new install doesn't read as half broken:
+ *  `paused` by their service, and `ready` but not checked yet. */
 export function sourceSummary(providers: ProviderDefinition[], accounts: ProviderAccount[], health: ProviderHealth[]) {
   const counts = sourceCounts(providers, accounts, health);
   const paused = counts.inUse.filter(
@@ -30,10 +27,7 @@ export function sourceCountParts(
   ];
 }
 
-/**
- * A source's name, with where it comes from added when another source has the same name, so the Deezer extension and
- * the built-in Deezer read "Deezer · extension" and "Deezer · built-in".
- */
+/** A source's name, told apart from a twin: "Deezer · extension" and "Deezer · built-in". */
 export function sourceDisplayName(provider: ProviderDefinition, providers: ProviderDefinition[]) {
   const key = (item: ProviderDefinition) => item.name.trim().toLowerCase();
   const origin = (item: ProviderDefinition) => (item.implementationOrigin === "extension" ? "extension" : "built-in");

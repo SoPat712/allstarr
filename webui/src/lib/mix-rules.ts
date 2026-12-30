@@ -16,10 +16,7 @@ export function tastePlaylistRows(
   return [...left, ...rest].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
-/**
- * The rows a folded list shows: the first few, every playlist left out, and any changed since the page opened, so a
- * row never jumps out of sight when its switch is turned.
- */
+/** The first few rows, every playlist left out, and any changed since the page opened, so none jumps out of sight. */
 export function foldedPlaylistRows(rows: TastePlaylistRow[], changed: ReadonlySet<string>, limit = 6) {
   return rows.filter((row, index) => index < limit || !row.counted || changed.has(row.id));
 }

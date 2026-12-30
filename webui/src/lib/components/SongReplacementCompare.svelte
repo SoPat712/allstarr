@@ -1,7 +1,5 @@
-<!--
-  The old and the new file of a replacement, to hear before either goes: one player that keeps its place when the
-  other file is picked, the lyrics of the one that plays, and what the two files are, side by side.
--->
+<!-- The old and the new file of a replacement, to hear before either goes: one player that keeps its place when the other
+file is picked. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { adminUrl } from "$lib/admin-url";

@@ -10,10 +10,8 @@ export function loadPromotionSettings(administrator: boolean) {
   ]);
 }
 
-/**
- * One profile's settings put into another, or null when they already agree. The folder and the way its files are named
- * stay: they belong to the library a profile adds to, and the other profile may add to a different one.
- */
+/** One profile's settings put into another, or null when they already agree. The folder and its file names stay: they
+ *  belong to the library each profile adds to. */
 export function copyProfileSettings(from: PromotionProfile, to: PromotionProfile): PromotionProfile | null {
   const { namingScript, namingConfirmed, libraryRootId } = to;
   const next = { ...to, ...from, namingScript, namingConfirmed, libraryRootId };

@@ -1,10 +1,6 @@
 <!--
-  The one copy button: copies `value` and says so in a toast. `label` names it for screen readers ("Copy server
-  address"); the visible text stays "Copy" unless `text` says otherwise.
-  `select` is the field or text that shows the value. Where the browser blocks the clipboard (a dashboard opened over
-  plain HTTP, a refused permission) the value is still copied when the browser allows the older copy command, and
-  `select` is highlighted either way; if nothing could be copied, the toast asks the person to copy it by hand.
-  `value` may be a function, for text that has to be fetched first; it is fetched once per press.
+  The one copy button. `label` names it for screen readers; `select` is the field or text to highlight, for a browser that
+  refuses the clipboard. `value` may be a function, for text that has to be fetched first.
 -->
 <script lang="ts">
   import { Copy } from "@lucide/svelte";

@@ -1,7 +1,4 @@
-<!--
-  The one section header: title, optional description and status line on the left, actions on
-  the right. Level 2 heads a page tab (Library → Duplicates); level 3 heads a card or panel part.
--->
+<!-- The one section header. Level 2 heads a page tab, level 3 a card or panel part. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 

@@ -59,10 +59,7 @@ export function playDraft(play: HistoryPlay): PlayDraft {
   };
 }
 
-/**
- * What changed between a play and the edited fields, as the request sends it; fields left alone are left out, so the
- * server keeps them as recorded. An emptied album clears it. Returns an error in words when the edit can't be saved.
- */
+/** Only the fields that changed, so the server keeps the others as recorded; or why the edit can't be saved, in words. */
 export function playEdit(
   play: HistoryPlay,
   draft: PlayDraft,
@@ -91,10 +88,8 @@ export function playEdit(
   return Object.keys(edit).length ? { edit } : {};
 }
 
-/**
- * Puts an edited play back in a newest-first list, moving it when its time changed. `cursor` is the time older pages
- * start before; a play moved past it belongs to a page not loaded yet, so it leaves the list.
- */
+/** Puts an edited play back in a newest-first list. One moved past `cursor`, where the pages not loaded yet begin, leaves
+ *  the list. */
 export function placePlay(plays: readonly HistoryPlay[], edited: HistoryPlay, cursor: string | null) {
   const rest = plays.filter(item => item.id !== edited.id);
   const time = new Date(edited.playedAt).getTime();

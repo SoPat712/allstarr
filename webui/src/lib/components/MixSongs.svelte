@@ -1,8 +1,4 @@
-<!--
-  The songs of a mix, one row each: cover, title, artist and album, why it was picked, where it
-  plays from and the song's actions. The mix panel and the Start a mix preview share it; the
-  preview leaves out the actions and the source.
--->
+<!-- The songs of a mix, one row each. The Start a mix preview leaves out the actions and the source. -->
 <script lang="ts" module>
   export type MixFeedback = "moreLikeThis" | "notForMe" | "neverArtist" | "seasonal";
 </script>

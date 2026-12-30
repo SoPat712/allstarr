@@ -324,10 +324,8 @@
     }
   }
 
-  // A sign-in can run out while the page stays open. Allstarr then refuses every request, so the page goes back to signing
-  // in: straight to single sign-on when that is how this person came in (it returns by itself while they are still signed
-  // in there), and to the sign-in screen otherwise. Words somebody typed keep it open, and a refusal for another reason
-  // leaves it as it is.
+  // A sign-in can run out while the page stays open. It then goes back to single sign-on when that is how this person came
+  // in, else to the sign-in screen; words somebody typed keep the page open.
   const placeKey = "allstarr.sign-in.place";
   let checkingSignIn = false,
     typedIn: EventTarget | null = null;

@@ -1,9 +1,7 @@
 <!--
   @component
-  Who a choice applies to: only the listener, or everyone in the household. Every page asks this with the same two
-  answers, worded as Sources → Accounts words an account's audience ("Only you", "Only Alex", "Everyone in the
-  household"). `personal` and `household` are the values the caller saves for each answer; `scopes` limits which
-  answers appear; `person` names the owner when it isn't the person reading.
+  Who a choice applies to: the listener or the household. `personal` and `household` are the values saved for each answer,
+  `scopes` limits which appear, and `person` names the owner when it isn't the person reading.
 -->
 <script lang="ts" generics="V extends string">
   import ChoiceGroup from "./ChoiceGroup.svelte";

@@ -1,16 +1,11 @@
 import { adminUrl } from "./admin-url";
 
-/**
- * Allstarr takes changes only from the dashboard's own pages. This header tells it which requests those are where the
- * browser doesn't: over plain HTTP, behind a reverse proxy.
- */
+/** Marks a request as the dashboard's own. Allstarr takes changes from nowhere else, and over plain HTTP the browser
+ *  doesn't say where a request comes from. */
 export const dashboardHeader = ["X-Allstarr-Dashboard", "1"] as const;
 
-/**
- * Sent on the window when Allstarr answers that nobody is signed in. A sign-in can run out while a page stays open, and
- * the page then goes back to signing in instead of every view reporting the refusal. The sign-in's own addresses are
- * left out: a wrong password is refused the same way.
- */
+/** Sent on the window when Allstarr answers that nobody is signed in, so the page can go back to signing in. Not for the
+ *  sign-in's own addresses: a wrong password is refused the same way. */
 export const signInRefused = "allstarr:sign-in-refused";
 
 export async function request(input: RequestInfo | URL, init?: RequestInit) {

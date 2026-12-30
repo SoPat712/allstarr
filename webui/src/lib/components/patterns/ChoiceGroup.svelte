@@ -1,10 +1,7 @@
 <!--
   @component
-  One labelled set of answers where exactly one applies: every radio group in the dashboard. Each answer is a card
-  with a radio mark, its label and an optional description; arrow keys move between answers and pick them.
-  `media` puts artwork or a service mark before the text, `body` replaces the text when an answer needs more than a
-  label and a description (the label still names it for screen readers). `labelledby` reuses a heading the page
-  already shows instead of a second label.
+  One labelled set of answers where exactly one applies. `media` puts artwork before an answer's text, `body` replaces the
+  text (the label still names it for screen readers), and `labelledby` reuses a heading the page already shows.
 -->
 <script lang="ts" generics="T extends ChoiceOption">
   import type { Snippet } from "svelte";

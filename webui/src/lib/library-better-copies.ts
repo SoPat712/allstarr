@@ -1,10 +1,7 @@
 import { json, jsonBody } from "./api-client";
 
-/**
- * Better copies are frozen for 3.0: no Library → Better copies tab and no page at its address, and the server's routes
- * answer 404. Turn it back on together with `LibraryBetterCopies.Offered` in `allstarr/Core/Matching/LibraryBetterCopies.cs`,
- * and rename `tests/library-better-copies.frozen-spec.ts` back to `library-better-copies.e2e.ts` so its browser tests run.
- */
+/** Off for 3.0. Turn it on together with `LibraryBetterCopies.Offered` on the server, and rename
+ *  `tests/library-better-copies.frozen-spec.ts` to `library-better-copies.e2e.ts` so its browser tests run. */
 export const BETTER_COPIES_OFFERED: boolean = false;
 
 export type BetterCopyQuality = {

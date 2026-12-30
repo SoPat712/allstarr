@@ -1,7 +1,4 @@
-<!--
-  The one text box. Same height, radius, border and focus ring as the dropdowns beside it.
-  Use inside Field so the label, help and error are wired up.
--->
+<!-- The one text box. Use it inside Field, which wires up the label, help and error. -->
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
 

@@ -1,9 +1,5 @@
-// The one way the dashboard writes to the clipboard. Pages use CopyButton, or copyText from a menu item.
-//
-// The Clipboard API needs a secure context (HTTPS or localhost), which a dashboard opened at a home-network address
-// over plain HTTP isn't, and a browser may refuse it. The older copy command still works there, so it is the fallback:
-// it copies from a hidden field holding exactly the text. When that is refused too, nothing is copied and `select`
-// (the field or text showing the value) stays highlighted so the person can copy it by hand.
+// The Clipboard API needs HTTPS or localhost, which a dashboard at a home-network address isn't, so the older copy command
+// is the fallback. When that is refused too, `select` stays highlighted for copying by hand.
 
 export type CopyOptions = {
   /** The field or text that shows the value; highlighted when the Clipboard API isn't available. */

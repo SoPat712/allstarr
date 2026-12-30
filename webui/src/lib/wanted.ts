@@ -42,10 +42,7 @@ export function filterWanted(songs: readonly WantedSong[], filter: WantedFilter)
   return filter === "all" ? [...songs] : songs.filter(song => wantedCause(song.cause).filter === filter);
 }
 
-/**
- * Songs grouped by where they came from: one group per playlist, in name order, then library additions. Songs inside a
- * group are in the order they are next tried.
- */
+/** One group per playlist by name, then library additions; songs in a group are in the order they are next tried. */
 export function groupWanted(songs: readonly WantedSong[]) {
   const groups = new Map<string, { key: string; label: string; href: string | null; songs: WantedSong[] }>();
   for (const song of songs) {

@@ -125,10 +125,8 @@ const telegramToken = /^[0-9]{3,20}:[A-Za-z0-9_-]{20,100}$/;
 const telegramChat = /^(-?[0-9]{1,20}|@[A-Za-z0-9_]{5,64})$/;
 const gotifyToken = /^[A-Za-z0-9._-]{6,128}$/;
 
-/**
- * What a channel save sends for its destination. Blank fields keep the saved destination when that is possible: the
- * same kind, or two address-only kinds. The server checks the same rules; this only explains them before saving.
- */
+/** What a channel save sends for its destination. Blank fields keep the saved one where the server allows that: for the
+ *  same kind, or between two kinds that are only an address. */
 export function destinationInput(
   kind: AlertChannelKind,
   draft: DestinationDraft,

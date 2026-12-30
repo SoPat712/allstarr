@@ -1,7 +1,5 @@
-<!--
-  Lies on a song's cover and plays half a minute of the library's own file. Put it beside the cover in an element with
-  `relative inline-grid flex-none`. Hearing a clip isn't a play: it is not recorded or scrobbled.
--->
+<!-- Plays half a minute of the library's own file; it isn't recorded or scrobbled. Put it beside a cover in an element with
+`relative inline-grid flex-none`. -->
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { LoaderCircle, Play, Square } from "@lucide/svelte";

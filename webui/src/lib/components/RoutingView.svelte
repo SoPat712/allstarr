@@ -20,7 +20,7 @@
   import { mergeRoutingOrders, move, moveToTop } from "$lib/settings";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
 
-  // One order at a time; five near-identical lists in a row were hard to tell apart.
+  // One order at a time; five near-identical lists in a row are hard to tell apart.
   const tabNames: Record<string, string> = {
     metadata: "Search",
     download: "Downloads",

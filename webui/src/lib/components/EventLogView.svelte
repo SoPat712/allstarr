@@ -173,8 +173,6 @@
   .activity-content :global(.activity-outcome) {
     color: var(--activity-ink, var(--md-sys-color-on-surface-variant));
     background: var(--activity-container, var(--md-sys-color-surface-container-highest));
-  }
-  .activity-content :global(.activity-outcome) {
     max-width: 100%;
     gap: 0.35rem;
     border-color: transparent;

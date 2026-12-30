@@ -1,14 +1,7 @@
 <!--
-  The one table every page uses. Columns describe the header; the page renders the body rows
-  (<tr><td>…) through the children snippet. Spacing, header style, row hover, the action column,
-  sorting with a direction arrow, resizable columns and the narrow-screen layout all live here, so a
-  table never needs its own CSS for those.
-
-  Columns: a line between header cells marks each column's edge. Dragging it (or focusing it and
-  pressing the arrow keys) resizes the column; double-clicking it gives the table back its own
-  widths. Widths are remembered per table on this browser. A resized table scrolls sideways when
-  it is wider than the page rather than squeezing or dropping columns. On phones (650px and
-  narrower) tables keep their stacked layout and can't be resized.
+  The one table every page uses. `columns` describe the header and the page renders the body rows; row hover, sorting,
+  resizing and the phone layout live here. Resized widths are kept per table on this browser, and a resized table scrolls
+  sideways rather than squeezing its columns.
 -->
 <script lang="ts" module>
   export type SortDirection = "ascending" | "descending";

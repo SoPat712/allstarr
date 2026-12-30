@@ -484,8 +484,7 @@
     void changed();
   }
 
-  // Updating many extensions one review at a time meant a dialog per extension. This fetches every update first, then
-  // shows one review with only what each asks for beyond the version running now.
+  // Fetches every update first, then shows one review with only what each asks for beyond the version running now.
   async function startBulk() {
     if (action) return;
     action = "bulk";

@@ -1,8 +1,5 @@
-<!--
-  Picks what to replace and with what: a library song, what is wrong with it, and a version from the services. It stays
-  on the page while versions are compared, so another one is a click away. Nothing in the library changes here; picking
-  a version only gets it, to be heard next to the file somebody has.
--->
+<!-- Picks a library song, what is wrong with it and a version from the services. Picking a version only gets it to hear;
+nothing in the library changes here. -->
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
   import { Search } from "@lucide/svelte";

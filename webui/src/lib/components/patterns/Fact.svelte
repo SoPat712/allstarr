@@ -1,7 +1,5 @@
-<!--
-  One label and value inside Facts. The value is `value`, or the children when it needs markup; `term` replaces the
-  label text when the label needs markup too (a key cap). In a comparison grid, `values` gives one value per column.
--->
+<!-- One label and value inside Facts. `term` replaces a label that needs markup; `values` gives one value per column of a
+comparison. -->
 <script lang="ts" module>
   export const factColumnsKey = Symbol("fact-columns");
 </script>

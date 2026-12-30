@@ -1,9 +1,6 @@
 import { json, jsonBody } from "./api-client";
 
-/**
- * How a search for a suggestion went. `pending` means some sources hadn't answered yet; `has-lyrics` means the song
- * got lyrics since the last library scan.
- */
+/** `pending`: some sources hadn't answered yet. `has-lyrics`: the song got lyrics since the last library scan. */
 export type SuggestionState = "found" | "none" | "pending" | "has-lyrics";
 
 export type LyricsSuggestion = {

@@ -238,10 +238,7 @@ export function updateNeedsReview(items: ExtensionPackage[], item: ExtensionPack
     : null;
 }
 
-/**
- * What extensions added to the sources: those turned on, one per extension, and those downloaded but waiting for their
- * review before they can be turned on. One the administrator turned off isn't listed.
- */
+/** The extensions that are turned on, one of each, and those waiting for their review. Ones turned off are left out. */
 export function addedExtensions(items: ExtensionPackage[]) {
   const on = new Map<string, ExtensionPackage>();
   for (const item of items) if (item.active) on.set(item.extensionId.toLowerCase(), item);

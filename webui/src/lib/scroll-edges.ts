@@ -1,10 +1,7 @@
 /** How far an edge fades, in pixels; app.css uses the same 1.5rem. */
 const EDGE_FADE = 24;
 
-/**
- * Marks a row that scrolls sideways with data-edge-start and data-edge-end while more items sit past that edge,
- * so app.css can fade the edge and show there's more. The fade follows the scroll position and never moves by itself.
- */
+/** Sets data-edge-start and data-edge-end while more items sit past that edge; app.css fades those edges. */
 export function scrollEdges(node: HTMLElement) {
   let frame = 0;
   const update = () => {

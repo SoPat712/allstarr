@@ -1,9 +1,6 @@
 const units = ["B", "KB", "MB", "GB", "TB"];
 
-/**
- * The one way the dashboard writes a size: 1024-based, labelled KB, MB, GB and TB, with one decimal at most.
- * A value that would round to 1000 or more moves up a unit, so it reads "1 MB", never "1000 KB".
- */
+/** Sizes are 1024-based with one decimal at most; one that would round to 1000 moves up a unit ("1 MB", not "1000 KB"). */
 export function formatSize(bytes: number) {
   if (!Number.isFinite(bytes) || bytes < 0) return "";
   let value = bytes,

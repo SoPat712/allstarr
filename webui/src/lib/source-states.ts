@@ -232,10 +232,7 @@ const deliveriesFor = (account: ProviderAccount, { deliveries }: KnownSources) =
 export const waitingDetail = (account: ProviderAccount, known: KnownSources) =>
   deliveryBreakdown(deliveriesFor(account, known));
 
-/**
- * One word per account, the same everywhere on the page: Working, Partly working, Sign in needed, Not working, Off or
- * Not checked yet. Listens waiting to be sent say so instead.
- */
+/** One word per account, the same everywhere on the page; listens waiting to be sent say so instead. */
 export function accountState(account: ProviderAccount, known: KnownSources): string {
   if (account.leftover) return "Not used";
   if (!account.enabled) return "Off";
@@ -319,10 +316,8 @@ export function accountSettingValue(account: ProviderAccount, field: ProviderSet
 type AccountCheck = { providerId: string; reason: string; enabled: boolean };
 type ImportStatus = { accountChecks?: AccountCheck[]; lastResult?: { accountChecks?: AccountCheck[] } | null };
 
-/**
- * Why an account brought over from Allstarr 2 was left off, by service: the latest check of each account across every
- * import, so a later import doesn't hide an earlier one's reasons.
- */
+/** Why an account brought over from Allstarr 2 was left off, by service. Checks come from every import, so a later one
+ *  doesn't hide an earlier one's reasons. */
 export function importedAccountReasons(status: ImportStatus): Record<string, string> {
   const checks = status.accountChecks ?? status.lastResult?.accountChecks ?? [];
   // The reasons were written for the import report; here, on Accounts itself, "in Sources → Accounts" points nowhere.

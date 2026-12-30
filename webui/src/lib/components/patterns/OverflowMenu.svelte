@@ -1,7 +1,4 @@
-<!--
-  The one "⋯" menu. Every row or card with extra actions uses it, so the trigger, its name
-  ("Actions for …"), the menu placement and the destructive style are the same everywhere.
--->
+<!-- The one "⋯" menu, for every row or card with extra actions. -->
 <script lang="ts" module>
   export type MenuAction = {
     label: string;

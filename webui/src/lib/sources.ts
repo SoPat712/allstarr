@@ -150,11 +150,7 @@ checkGuides.account_needs_configuration = checkGuides["account-needs-configurati
 export const checkGuide = (reasonCode?: string | null): CheckGuide | null =>
   reasonCode ? (checkGuides[reasonCode] ?? null) : null;
 
-/** The plain reason a source is failing, for its status badge instead of a generic "Degraded". */
-/**
- * An optional add-on nobody set up: every failing check says its address is missing, and no account is connected.
- * It is not failing; it is simply not in use yet.
- */
+/** An add-on nobody set up: every failing check says its address is missing and it has no account. Not in use, not failing. */
 export function sourceNotSetUp(provider: ProviderDefinition, accounts: ProviderAccount[], health: ProviderHealth[]) {
   if (accounts.some(item => item.providerId.toLowerCase() === provider.id.toLowerCase() && item.enabled)) return false;
   const failing = sourceChecks(provider, health)
@@ -433,10 +429,8 @@ export function workSentence(working: string[], failing: string[], paused: strin
   return parts.join(" ");
 }
 
-/**
- * What works for a service across its accounts, in one or two sentences. A capability that works on one account and
- * fails on another is named with the account it fails on, so the sentence never says it both works and doesn't.
- */
+/** What works for a service across its accounts. A capability that works on one account and fails on another is named with
+ *  the account it fails on, so the sentence never contradicts itself. */
 export function serviceWorkSentence(
   checks: {
     capability: string;
@@ -549,10 +543,7 @@ export function sourceIsInUse(provider: ProviderDefinition, accounts: ProviderAc
   );
 }
 
-/**
- * The source counts the Services page shows and Home repeats: sources in use (set up, not turned off), those of them
- * that need attention, and the rest, which are working.
- */
+/** The counts the Services page and Home show: sources in use, those that need attention and the rest, which work. */
 export function sourceCounts(providers: ProviderDefinition[], accounts: ProviderAccount[], health: ProviderHealth[]) {
   const inUse = providers.filter(
     item =>
