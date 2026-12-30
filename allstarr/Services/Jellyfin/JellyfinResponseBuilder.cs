@@ -3,7 +3,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Playback;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
-using System.Text.Json;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
 using allstarr.Models.Subsonic;
@@ -18,10 +17,10 @@ public partial class JellyfinResponseBuilder
     {
         var item = favorite.Resource.ResourceKind switch
         {
-            allstarr.Core.Capabilities.ProviderResourceKind.Track => ConvertSongToJellyfinItem(favorite.Song()),
-            allstarr.Core.Capabilities.ProviderResourceKind.Album => ConvertAlbumToJellyfinItem(favorite.Album()),
-            allstarr.Core.Capabilities.ProviderResourceKind.Artist => ConvertArtistToJellyfinItem(favorite.Artist()),
-            allstarr.Core.Capabilities.ProviderResourceKind.Playlist => ConvertPlaylistToJellyfinItem(favorite.Playlist()),
+            ProviderResourceKind.Track => ConvertSongToJellyfinItem(favorite.Song()),
+            ProviderResourceKind.Album => ConvertAlbumToJellyfinItem(favorite.Album()),
+            ProviderResourceKind.Artist => ConvertArtistToJellyfinItem(favorite.Artist()),
+            ProviderResourceKind.Playlist => ConvertPlaylistToJellyfinItem(favorite.Playlist()),
             _ => throw new ArgumentException("The saved favorite resource kind is unsupported.", nameof(favorite))
         };
         if (item.GetValueOrDefault("UserData") is IDictionary<string, object?> userData)
@@ -40,18 +39,6 @@ public partial class JellyfinResponseBuilder
     {
         _httpContexts = httpContexts;
         _playbackActivity = playbackActivity;
-    }
-
-    public IActionResult CreateItemsResponse(List<Song> songs)
-    {
-        var items = songs.Select(ConvertSongToJellyfinItem).ToList();
-
-        return CreateJsonResponse(new
-        {
-            Items = items,
-            TotalRecordCount = items.Count,
-            StartIndex = 0
-        });
     }
 
     public IActionResult CreateSongResponse(Song song)
@@ -147,15 +134,7 @@ public partial class JellyfinResponseBuilder
             ["ImageBlurHashes"] = null,
             ["LocationType"] = "FileSystem",
             ["MediaType"] = "Unknown",
-            ["UserData"] = new Dictionary<string, object>
-            {
-                ["PlaybackPositionTicks"] = 0,
-                ["PlayCount"] = 0,
-                ["IsFavorite"] = false,
-                ["Played"] = false,
-                ["Key"] = $"{curatorName}-{playlist.Name}",
-                ["ItemId"] = playlist.Id
-            },
+            ["UserData"] = UnplayedUserData($"{curatorName}-{playlist.Name}", playlist.Id),
             ["ProviderIds"] = new Dictionary<string, string>
             {
                 [playlist.Provider] = playlist.ExternalId
@@ -281,11 +260,6 @@ public partial class JellyfinResponseBuilder
     private Dictionary<string, object?> BuildSongItem(Song song,
         allstarr.Core.Settings.ListeningPreferences? preferences, JellyfinItemFields? fields)
     {
-        if (song.IsLocal && JellyfinItemSnapshotHelper.TryGetClonedRawItemSnapshot(song, out var original))
-        {
-            return original;
-        }
-
         var songTitle = song.Title;
         var artistNames = song.Artists
             .Where(name => !string.IsNullOrWhiteSpace(name))
@@ -316,42 +290,6 @@ public partial class JellyfinResponseBuilder
                 .ToList();
             albumArtistName = ExternalTrackPresentation.Name(albumArtistName, preferences);
         }
-
-        var primaryImageTag = JellyfinItemArtwork.PrimaryImageTag(song.Id, song.IsLocal);
-        Dictionary<string, object?>[] artistItems =
-            artistNames.Count > 0 && song.ArtistIds.Count == artistNames.Count
-            ? artistNames
-                .Select((name, index) => (Name: name, Id: song.ArtistIds[index]))
-                .Where(artist => !string.IsNullOrWhiteSpace(artist.Name) &&
-                                 !string.IsNullOrWhiteSpace(artist.Id))
-                .Select(artist => new Dictionary<string, object?>
-                {
-                    ["Name"] = artist.Name,
-                    ["Id"] = artist.Id
-                })
-                .ToArray()
-            : !string.IsNullOrWhiteSpace(artistName) && !string.IsNullOrWhiteSpace(song.ArtistId)
-                ?
-                [
-                    new Dictionary<string, object?>
-                    {
-                        ["Name"] = artistName,
-                        ["Id"] = song.ArtistId
-                    }
-                ]
-                : [];
-        Dictionary<string, object?>[] albumArtists =
-            !string.IsNullOrWhiteSpace(albumArtistName) &&
-            !string.IsNullOrWhiteSpace(song.ArtistId)
-            ?
-            [
-                new Dictionary<string, object?>
-                {
-                    ["Name"] = albumArtistName,
-                    ["Id"] = song.ArtistId
-                }
-            ]
-            : [];
 
         var item = new Dictionary<string, object?>
         {
@@ -395,26 +333,18 @@ public partial class JellyfinResponseBuilder
             ["ParentLogoItemId"] = song.AlbumId,
             ["ParentBackdropItemId"] = song.AlbumId,
             ["ParentBackdropImageTags"] = new string[0],
-            ["UserData"] = new Dictionary<string, object>
-            {
-                ["PlaybackPositionTicks"] = 0,
-                ["PlayCount"] = 0,
-                ["IsFavorite"] = false,
-                ["Played"] = false,
-                ["Key"] = $"Audio-{song.Id}",
-                ["ItemId"] = song.Id
-            },
-            ["Artists"] = artistNames.Count > 0 ? artistNames.ToArray() : new[] { artistName ?? "" },
-            ["ArtistItems"] = artistItems,
+            ["UserData"] = UnplayedUserData($"Audio-{song.Id}", song.Id),
+            ["Artists"] = artistNames.ToArray(),
+            ["ArtistItems"] = SongArtistReferences(song, artistNames, artistName),
             ["Album"] = albumName,
             ["AlbumId"] = song.AlbumId,
             ["AlbumPrimaryImageTag"] = song.AlbumId == null ? null : JellyfinItemArtwork.AlbumImageTag(song.AlbumId, song.IsLocal),
             ["PrimaryImageAspectRatio"] = 1.0,
             ["AlbumArtist"] = albumArtistName,
-            ["AlbumArtists"] = albumArtists,
+            ["AlbumArtists"] = ArtistReferences(albumArtistName, song.ArtistId),
             ["ImageTags"] = new Dictionary<string, string>
             {
-                ["Primary"] = primaryImageTag
+                ["Primary"] = JellyfinItemArtwork.PrimaryImageTag(song.Id, song.IsLocal)
             },
             ["BackdropImageTags"] = new string[0],
             ["ParentLogoImageTag"] = song.AlbumId,
@@ -442,69 +372,7 @@ public partial class JellyfinResponseBuilder
                 providerIds["ISRC"] = song.Isrc;
             }
 
-            // Synthetic audio needs a complete Jellyfin MediaSource shape for client playback.
-            item["MediaSources"] = new[]
-            {
-                new Dictionary<string, object?>
-                {
-                    ["Protocol"] = "File",
-                    ["Id"] = song.Id,
-                    ["Path"] = download!.Path,
-                    ["DirectStreamUrl"] = $"/Audio/{Uri.EscapeDataString(song.Id)}/stream?static=true",
-                    ["Type"] = "Default",
-                    ["Container"] = download.Container,
-                    ["Name"] = download.Name,
-                    ["IsRemote"] = false,
-                    ["ETag"] = song.Id,
-                    ["RunTimeTicks"] = runTimeTicks,
-                    ["ReadAtNativeFramerate"] = false,
-                    ["IgnoreDts"] = false,
-                    ["IgnoreIndex"] = false,
-                    ["GenPtsInput"] = false,
-                    ["SupportsTranscoding"] = false,
-                    ["SupportsDirectStream"] = true,
-                    ["SupportsDirectPlay"] = true,
-                    ["IsInfiniteStream"] = false,
-                    ["UseMostCompatibleTranscodingProfile"] = false,
-                    ["RequiresOpening"] = false,
-                    ["RequiresClosing"] = false,
-                    ["RequiresLooping"] = false,
-                    ["SupportsProbing"] = true,
-                    ["MediaStreams"] = new[]
-                    {
-                        new Dictionary<string, object?>
-                        {
-                            ["VideoRange"] = "Unknown",
-                            ["VideoRangeType"] = "Unknown",
-                            ["AudioSpatialFormat"] = "None",
-                            ["LocalizedDefault"] = "Default",
-                            ["LocalizedExternal"] = "External",
-                            ["LocalizedOriginal"] = "Original",
-                            ["IsInterlaced"] = false,
-                            ["IsDefault"] = false,
-                            ["IsForced"] = false,
-                            ["IsHearingImpaired"] = false,
-                            ["IsOriginal"] = false,
-                            ["Type"] = "Audio",
-                            ["Index"] = 0,
-                            ["IsExternal"] = false,
-                            ["IsTextSubtitleStream"] = false,
-                            ["SupportsExternalStream"] = false
-                        }
-                    },
-                    ["MediaAttachments"] = new List<object>(),
-                    ["Formats"] = new List<string>(),
-                    ["RequiredHttpHeaders"] = new Dictionary<string, string>(),
-                    ["TranscodingSubProtocol"] = "http",
-                    ["DefaultAudioStreamIndex"] = 0,
-                    ["HasSegments"] = false
-                }
-            };
-        }
-        else if (song.IsLocal && song.JellyfinMetadata != null && song.JellyfinMetadata.ContainsKey("MediaSources"))
-        {
-            // Preserve native technical metadata such as bitrate.
-            item["MediaSources"] = song.JellyfinMetadata["MediaSources"];
+            item["MediaSources"] = new[] { ExternalMediaSource(song, download!, runTimeTicks) };
         }
 
         if (!song.IsLocal)
@@ -520,6 +388,86 @@ public partial class JellyfinResponseBuilder
         }
         return item;
     }
+
+    // Synthetic audio needs a complete Jellyfin MediaSource shape for client playback.
+    private static Dictionary<string, object?> ExternalMediaSource(Song song, JellyfinDownloadMetadata download, long runTimeTicks) => new()
+    {
+        ["Protocol"] = "File",
+        ["Id"] = song.Id,
+        ["Path"] = download.Path,
+        ["DirectStreamUrl"] = $"/Audio/{Uri.EscapeDataString(song.Id)}/stream?static=true",
+        ["Type"] = "Default",
+        ["Container"] = download.Container,
+        ["Name"] = download.Name,
+        ["IsRemote"] = false,
+        ["ETag"] = song.Id,
+        ["RunTimeTicks"] = runTimeTicks,
+        ["ReadAtNativeFramerate"] = false,
+        ["IgnoreDts"] = false,
+        ["IgnoreIndex"] = false,
+        ["GenPtsInput"] = false,
+        ["SupportsTranscoding"] = false,
+        ["SupportsDirectStream"] = true,
+        ["SupportsDirectPlay"] = true,
+        ["IsInfiniteStream"] = false,
+        ["UseMostCompatibleTranscodingProfile"] = false,
+        ["RequiresOpening"] = false,
+        ["RequiresClosing"] = false,
+        ["RequiresLooping"] = false,
+        ["SupportsProbing"] = true,
+        ["MediaStreams"] = new[]
+        {
+            new Dictionary<string, object?>
+            {
+                ["VideoRange"] = "Unknown",
+                ["VideoRangeType"] = "Unknown",
+                ["AudioSpatialFormat"] = "None",
+                ["LocalizedDefault"] = "Default",
+                ["LocalizedExternal"] = "External",
+                ["LocalizedOriginal"] = "Original",
+                ["IsInterlaced"] = false,
+                ["IsDefault"] = false,
+                ["IsForced"] = false,
+                ["IsHearingImpaired"] = false,
+                ["IsOriginal"] = false,
+                ["Type"] = "Audio",
+                ["Index"] = 0,
+                ["IsExternal"] = false,
+                ["IsTextSubtitleStream"] = false,
+                ["SupportsExternalStream"] = false
+            }
+        },
+        ["MediaAttachments"] = new List<object>(),
+        ["Formats"] = new List<string>(),
+        ["RequiredHttpHeaders"] = new Dictionary<string, string>(),
+        ["TranscodingSubProtocol"] = "http",
+        ["DefaultAudioStreamIndex"] = 0,
+        ["HasSegments"] = false
+    };
+
+    private static Dictionary<string, object> UnplayedUserData(string key, string itemId) => new()
+    {
+        ["PlaybackPositionTicks"] = 0,
+        ["PlayCount"] = 0,
+        ["IsFavorite"] = false,
+        ["Played"] = false,
+        ["Key"] = key,
+        ["ItemId"] = itemId
+    };
+
+    private static Dictionary<string, object?> ArtistReference(string name, string id) => new() { ["Name"] = name, ["Id"] = id };
+
+    private static Dictionary<string, object?>[] ArtistReferences(string? name, string? id) =>
+        string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(id) ? [] : [ArtistReference(name, id)];
+
+    // Every artist of the song with a page of its own, or the main one when they can't be told apart.
+    private static Dictionary<string, object?>[] SongArtistReferences(Song song, List<string> artistNames, string artistName) =>
+        song.ArtistIds.Count != artistNames.Count
+            ? ArtistReferences(artistName, song.ArtistId)
+            : artistNames.Zip(song.ArtistIds)
+                .Where(artist => !string.IsNullOrWhiteSpace(artist.First) && !string.IsNullOrWhiteSpace(artist.Second))
+                .Select(artist => ArtistReference(artist.First, artist.Second))
+                .ToArray();
 
     public object CreatePlaybackMediaSources(Song song, ProviderAudioDeliveryDecision? delivery = null)
     {
@@ -651,18 +599,7 @@ public partial class JellyfinResponseBuilder
             artistName = ExternalTrackPresentation.Name(artistName, preferences);
         }
 
-        Dictionary<string, object?>[] albumArtistItems =
-            !string.IsNullOrWhiteSpace(artistName) &&
-            !string.IsNullOrWhiteSpace(album.ArtistId)
-            ?
-            [
-                new Dictionary<string, object?>
-                {
-                    ["Name"] = artistName,
-                    ["Id"] = album.ArtistId
-                }
-            ]
-            : [];
+        var albumArtistItems = ArtistReferences(artistName, album.ArtistId);
         var item = new Dictionary<string, object?>
         {
             ["Name"] = albumName,
@@ -695,15 +632,7 @@ public partial class JellyfinResponseBuilder
             ["ParentLogoItemId"] = album.ArtistId ?? album.Id,
             ["ParentBackdropItemId"] = album.ArtistId ?? album.Id,
             ["ParentBackdropImageTags"] = new string[0],
-            ["UserData"] = new Dictionary<string, object>
-            {
-                ["PlaybackPositionTicks"] = 0,
-                ["PlayCount"] = 0,
-                ["IsFavorite"] = false,
-                ["Played"] = false,
-                ["Key"] = $"{album.Artist}-{album.Title}",
-                ["ItemId"] = album.Id
-            },
+            ["UserData"] = UnplayedUserData($"{album.Artist}-{album.Title}", album.Id),
             ["Artists"] = new[] { artistName },
             ["ArtistItems"] = albumArtistItems,
             ["AlbumArtist"] = artistName,
@@ -763,15 +692,7 @@ public partial class JellyfinResponseBuilder
             ["PrimaryImageAspectRatio"] = 1.0,
             ["BasicSyncInfo"] = new Dictionary<string, object?>(),
             ["GenreItems"] = new Dictionary<string, object?>[0],
-            ["UserData"] = new Dictionary<string, object>
-            {
-                ["PlaybackPositionTicks"] = 0,
-                ["PlayCount"] = 0,
-                ["IsFavorite"] = false,
-                ["Played"] = false,
-                ["Key"] = $"Artist-{artist.Name}",
-                ["ItemId"] = artist.Id
-            },
+            ["UserData"] = UnplayedUserData($"Artist-{artist.Name}", artist.Id),
             ["ImageTags"] = !artist.IsLocal && string.IsNullOrWhiteSpace(artist.ImageUrl)
                 ? new Dictionary<string, string>()
                 : new Dictionary<string, string> { ["Primary"] = artist.IsLocal ? artist.Id : ArtistArtworkCache.ImageTag(artist) },
@@ -794,24 +715,6 @@ public partial class JellyfinResponseBuilder
         return artist.IsLocal ? item : ApplyExternalFields(item, includeAllFields);
     }
 
-    public object ConvertJellyfinJsonElement(JsonElement element)
-    {
-        return element.ValueKind switch
-        {
-            JsonValueKind.Object => element.EnumerateObject()
-                .ToDictionary(p => p.Name, p => ConvertJellyfinJsonElement(p.Value)),
-            JsonValueKind.Array => element.EnumerateArray()
-                .Select(ConvertJellyfinJsonElement)
-                .ToList(),
-            JsonValueKind.String => element.GetString() ?? "",
-            JsonValueKind.Number => element.TryGetInt64(out var l) ? l : element.GetDouble(),
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Null => null!,
-            _ => element.ToString()
-        };
-    }
-
     public Dictionary<string, object?> ConvertPlaylistToJellyfinItem(ExternalPlaylist playlist) =>
         ConvertPlaylistToJellyfinItem(playlist, _httpContexts?.HttpContext?.Request.Query);
 
@@ -830,15 +733,7 @@ public partial class JellyfinResponseBuilder
             ["IsFolder"] = true,
             ["Type"] = "Playlist",
             ["GenreItems"] = new Dictionary<string, object?>[0],
-            ["UserData"] = new Dictionary<string, object>
-            {
-                ["PlaybackPositionTicks"] = 0,
-                ["PlayCount"] = 0,
-                ["IsFavorite"] = false,
-                ["Played"] = false,
-                ["Key"] = playlist.Id,
-                ["ItemId"] = playlist.Id
-            },
+            ["UserData"] = UnplayedUserData(playlist.Id, playlist.Id),
             ["ChildCount"] = playlist.TrackCount,
             ["ImageTags"] = new Dictionary<string, string>
             {
@@ -884,15 +779,7 @@ public partial class JellyfinResponseBuilder
                 : "1970-01-01T00:00:00.0000000Z",
             ["BasicSyncInfo"] = new Dictionary<string, object?>(),
             ["GenreItems"] = new Dictionary<string, object?>[0],
-            ["UserData"] = new Dictionary<string, object>
-            {
-                ["PlaybackPositionTicks"] = 0,
-                ["PlayCount"] = 0,
-                ["IsFavorite"] = false,
-                ["Played"] = false,
-                ["Key"] = playlist.Id,
-                ["ItemId"] = playlist.Id
-            },
+            ["UserData"] = UnplayedUserData(playlist.Id, playlist.Id),
             ["ChildCount"] = playlist.TrackCount,
             ["Artists"] = new[] { curatorName },
             ["ArtistItems"] = new[]

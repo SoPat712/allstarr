@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 using allstarr.Models.Settings;
@@ -86,36 +85,6 @@ public class JellyfinResponseBuilderTests
             "ServerId", "MediaType", "Container", "HasLyrics", "Genres", "GenreItems", "UserData",
             "ImageTags", "BackdropImageTags", "ImageBlurHashes", "LocationType", "ParentLogoItemId",
             "ParentBackdropItemId", "ParentBackdropImageTags");
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ConvertSongToJellyfinItem_LocalSnapshotPreservesTheEntireOriginalObject(bool showExternalLabel)
-    {
-        using var source = JsonDocument.Parse("""
-            {
-              "Id": "song-123",
-              "Name": "Original track",
-              "ServerId": "original-server",
-              "Artists": ["Original artist"],
-              "ArtistItems": [{"Id": "artist-1", "Name": "Original artist"}],
-              "AlbumArtists": [{"Id": "artist-1", "Name": "Original artist"}],
-              "MediaSources": [{"Id": "media-1", "MediaStreams": [{"BitRate": 1411000}]}],
-              "UserData": {"IsFavorite": true, "PlayCount": 7},
-              "UnknownFutureField": {"Keep": [1, 2, 3]}
-            }
-            """);
-        var song = new Song { Id = "song-123", IsLocal = true };
-        JellyfinItemSnapshotHelper.StoreRawItemSnapshot(song, source.RootElement);
-
-        var item = _builder.ConvertSongToJellyfinItem(song,
-            new allstarr.Core.Settings.ListeningPreferences { ShowExternalLabel = showExternalLabel });
-        var actual = JsonSerializer.SerializeToNode(item);
-        var expected = JsonNode.Parse(source.RootElement.GetRawText());
-
-        Assert.True(JsonNode.DeepEquals(expected, actual));
-        Assert.Equal(JsonSerializer.Serialize(source.RootElement), JsonSerializer.Serialize(item));
     }
 
     [Fact]
@@ -625,21 +594,6 @@ public class JellyfinResponseBuilderTests
         var result = _builder.ConvertPlaylistToAlbumItem(playlist);
 
         Assert.Equal("deezer", result["AlbumArtist"]);
-    }
-
-    [Fact]
-    public void CreateItemsResponse_ReturnsPaginatedResult()
-    {
-        var songs = new List<Song>
-        {
-            new() { Id = "1", Title = "Song One", Artist = "Artist", Duration = 200 },
-            new() { Id = "2", Title = "Song Two", Artist = "Artist", Duration = 180 }
-        };
-
-        var result = _builder.CreateItemsResponse(songs);
-
-        var jsonResult = Assert.IsType<JsonResult>(result);
-        Assert.NotNull(jsonResult.Value);
     }
 
     [Fact]
