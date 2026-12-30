@@ -1,4 +1,3 @@
-using allstarr.Core.Caching;
 using allstarr.Core.Playback;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -15,7 +14,6 @@ using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace allstarr.Tests;
@@ -130,30 +128,38 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
         collection.AddDbContext<AllstarrDbContext>(builder => builder.UseSqlite(database.ConnectionString));
         collection.AddManagedFilePlacement();
         services = collection.BuildServiceProvider();
-        var workspaces = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(directory, "workspaces") };
-        var resolver = new ProviderDownloadArtifactResolver(new EfProviderDownloadArtifactStore(factory), workspaces);
-        var cache = new FileMediaApplicationCache(new FileMediaCacheOptions(Path.Combine(directory, "cache")), new SystemPlatformClock(),
-            NullLogger<FileMediaApplicationCache>.Instance);
         libraryAccess = new(factory, "music");
-        service = new(factory, queue, roots, resolver, workspaces, services.GetRequiredService<IServiceScopeFactory>(),
-            new InterruptingWriter(new TagLibManagedMetadataWriter(mutator, new PhysicalManagedFileOperations()), mutator), new AudioQualityAnalyzer(cache),
-            libraryAccess);
+        service = SongService();
+    }
+
+    // Adds the one song its catalog knows, from the given file.
+    private LibraryPromotionService SongService(VerifiedProviderDownloadArtifact? source = null, string title = "Song")
+    {
+        var catalog = new Mock<IPromotionCatalog>();
+        catalog.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), recordingId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => [new() { CanonicalRecordingId = recordingId, Title = title, Artist = "Artist", Album = "Album",
+                ExternalProvider = "deezer", ExternalId = "track", Codec = "flac", Container = "flac", BitDepth = 16, SampleRate = 44100 }]);
+        var acquisition = new Mock<IPromotionAcquisition>();
+        if (source != null) acquisition.Setup(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(),
+                It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PromotionAcquisitionResult(source, false, "Verified source."));
+        return BatchService(catalog.Object, acquisition.Object);
     }
 
     [Fact]
     public async Task ProfileNaming_IsUsedForPreviewAndFrozenForPlacement()
     {
         var profiles = new PromotionProfiles(factory);
-        await profiles.SaveMineAsync(Context, new() { NamingConfirmed = true, NamingScript = "Custom/\u2460-%title%.%_extension%" });
-        var preview = await service.PreviewAsync(Context, Request());
-        Assert.EndsWith("Custom/\u2460-Song.flac", preview.DestinationPath.Replace('\\', '/'));
-        var run = await service.StartAsync(Context, Request());
-        await profiles.SaveMineAsync(Context, new() { NamingConfirmed = true, NamingScript = "Changed/%title%.%_extension%" });
-        await ExecuteAsync();
-        var placed = await service.GetAsync(Context, run.Id);
+        var mine = new PromotionProfile { NamingConfirmed = true, NamingScript = "Custom/\u2460-%title%.%_extension%", ReplayGain = false, CoverMode = "none", LyricsMode = "off" };
+        await profiles.SaveMineAsync(Context, mine);
+        var adding = SongService(await WaveSourceAsync());
+        Assert.EndsWith("Custom/\u2460-Song.flac", (await adding.PreviewAsync(Context, Request())).DestinationPath.Replace('\\', '/'));
+        var run = await adding.StartAsync(Context, Request());
+        await profiles.SaveMineAsync(Context, mine with { NamingScript = "Changed/%title%.%_extension%" });
+        await ExecuteBatchAsync(adding);
+        var placed = await adding.GetAsync(Context, run.Id);
         Assert.Equal("Placed", placed.Outcome);
-        await using var db = factory.CreateDbContext();
-        Assert.Equal(preview.DestinationPath, (await db.ManagedFiles.SingleAsync(item => item.Id == placed.ManagedFileId)).CanonicalPath);
+        Assert.EndsWith("Custom/\u2460-Song.wav", placed.Tracks[0].DestinationPath!.Replace('\\', '/'));
     }
 
     [Fact]
@@ -181,21 +187,6 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Preview_RejectsFragmentAndForeignArtifactWithoutWritingWorkspace()
-    {
-        await using var db = factory.CreateDbContext();
-        var artifact = await db.Set<ProviderDownloadArtifactEntity>().SingleAsync();
-        artifact.State = ProviderDownloadArtifactState.Pending;
-        await db.SaveChangesAsync();
-        await Assert.ThrowsAsync<PromotionException>(() => service.PreviewAsync(Context, Request()));
-        artifact.State = ProviderDownloadArtifactState.Verified;
-        artifact.OwnerUserId = null;
-        await db.SaveChangesAsync();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.PreviewAsync(Context, Request()));
-        Assert.False(Directory.Exists(Path.Combine(directory, "workspaces", "promotions")));
-    }
-
-    [Fact]
     public async Task Roots_RejectEscapesSymlinksAndNonAdministratorWrites()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => roots.SaveAsync(owner,
@@ -213,157 +204,64 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
             [new(rootId, "Music", Path.Combine(directory, "library", "linked"))]));
     }
 
-    [Theory]
-    [InlineData("lossy-transcode-suspected")]
-    [InlineData("upsampled")]
-    [InlineData("padded-bit-depth")]
-    public async Task SuspiciousAudio_RequiresRecordedApprovalBeforePlacement(string verdict)
-    {
-        await using (var db = factory.CreateDbContext())
-        {
-            (await db.Set<ProviderDownloadArtifactEntity>().SingleAsync()).QualityCheckJson =
-                JsonSerializer.Serialize(new AudioQualityCheck(96000, 24, 18000, verdict, .8));
-            await db.SaveChangesAsync();
-        }
-        var run = await service.StartAsync(Context, Request());
-        await ExecuteAsync();
-        var review = await service.GetAsync(Context, run.Id);
-        Assert.Equal("Needs review", review.Outcome);
-        Assert.Null(review.ManagedFileId);
-        await Assert.ThrowsAsync<ArgumentException>(() => service.ApproveAsync(Context, run.Id, ""));
-        await service.ApproveAsync(Context, run.Id, "Checked the source");
-        await ExecuteAsync();
-        var placed = await service.GetAsync(Context, run.Id);
-        Assert.Equal("Placed", placed.Outcome);
-        Assert.Equal(owner, placed.ApprovedByUserId);
-        Assert.Equal("Checked the source", placed.ApprovalReason);
-        Assert.Equal(1, mutator.Writes);
-        await using var verify = factory.CreateDbContext();
-        Assert.Equal(1, await verify.Jobs.CountAsync(item => item.Type == "library.refresh"));
-    }
-
     [Fact]
     public async Task AudioTheScreenCouldNotJudge_IsPlacedWithoutApproval()
     {
-        await using (var db = factory.CreateDbContext())
-        {
-            (await db.Set<ProviderDownloadArtifactEntity>().SingleAsync()).QualityCheckJson =
-                JsonSerializer.Serialize(new AudioQualityCheck(96000, 24, 18000, "unknown", .25));
-            await db.SaveChangesAsync();
-        }
-        var run = await service.StartAsync(Context, Request());
-        await ExecuteAsync();
-        var placed = await service.GetAsync(Context, run.Id);
+        await SaveBatchProfileAsync(fakeLosslessCheck: true);
+        var adding = SongService(await WaveSourceAsync(96000, 24));
+        var run = await adding.StartAsync(Context, Request());
+        await ExecuteBatchAsync(adding);
+        var placed = await adding.GetAsync(Context, run.Id);
         Assert.Equal("Placed", placed.Outcome);
-        Assert.Null(placed.ApprovedByUserId);
+        Assert.Equal("unknown", placed.Tracks[0].QualityCheck!.Verdict);
+        Assert.Null(placed.Tracks[0].ApprovedByUserId);
     }
 
     [Fact]
-    public async Task Placement_RefusesExistingFileAndDirectorySymlink()
+    public async Task Preview_RefusesADestinationBehindALink()
     {
-        var preview = await service.PreviewAsync(Context, Request());
-        Assert.Contains("MusicBrainz tags and cover", preview.Steps);
-        Assert.EndsWith("/Song.flac", preview.DestinationPath.Replace('\\', '/'));
-        Assert.Equal(17, preview.Size);
-        var run = await service.StartAsync(Context, Request());
-        Directory.CreateDirectory(Path.GetDirectoryName(preview.DestinationPath)!);
-        await File.WriteAllTextAsync(preview.DestinationPath, "unowned");
-        await ExecuteAsync();
-        Assert.Equal("Failed", (await service.GetAsync(Context, run.Id)).Outcome);
-        Assert.Equal("unowned", await File.ReadAllTextAsync(preview.DestinationPath));
         if (OperatingSystem.IsWindows()) return;
-        File.Delete(preview.DestinationPath);
-        var artist = Directory.GetParent(Path.GetDirectoryName(preview.DestinationPath)!)!.FullName;
-        Directory.Delete(artist, true);
-        Directory.CreateSymbolicLink(artist, Path.Combine(directory, "workspaces"));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.PreviewAsync(Context, Request("linked")));
+        Directory.CreateSymbolicLink(Path.Combine(directory, "library", "music", "Artist"), Path.Combine(directory, "workspaces"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.PreviewAsync(Context, Request()));
     }
 
     [Fact]
-    public async Task Cancel_CleansOnlyPrivateWorkspaceAndCannotPublishLater()
+    public async Task Approval_OfAFileThatChangedSinceItWasCheckedPlacesNothing()
     {
-        await using (var db = factory.CreateDbContext())
-        {
-            (await db.Set<ProviderDownloadArtifactEntity>().SingleAsync()).QualityCheckJson =
-                System.Text.Json.JsonSerializer.Serialize(new allstarr.Core.Playback.AudioQualityCheck(96000, 24, 18000, "upsampled", .8));
-            await db.SaveChangesAsync();
-        }
-        var run = await service.StartAsync(Context, Request());
-        await ExecuteAsync();
-        Assert.Equal("Needs review", (await service.GetAsync(Context, run.Id)).Outcome);
-        await service.CancelAsync(Context, run.Id);
-        Assert.Equal("Cancelled", (await service.GetAsync(Context, run.Id)).Outcome);
-        Assert.False(Directory.Exists(Path.Combine(directory, "workspaces", "promotions", run.Id.ToString("N"))));
-        Assert.True(File.Exists(Path.Combine(directory, "workspaces", "source", "song.flac")));
-        await Assert.ThrowsAsync<PromotionException>(() => service.ApproveAsync(Context, run.Id, "Too late"));
-    }
-
-    [Fact]
-    public async Task Approval_RejectsChangedWorkingBytesAndForeignListener()
-    {
-        await using (var db = factory.CreateDbContext())
-        {
-            (await db.Set<ProviderDownloadArtifactEntity>().SingleAsync()).QualityCheckJson =
-                System.Text.Json.JsonSerializer.Serialize(new allstarr.Core.Playback.AudioQualityCheck(96000, 24, 18000, "upsampled", .8));
-            db.Users.Add(new()
-            {
-                Id = Guid.NewGuid(),
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "other",
-                DisplayName = "Other"
-            });
-            await db.SaveChangesAsync();
-        }
-        var run = await service.StartAsync(Context, Request());
-        await ExecuteAsync();
-        await using (var db = factory.CreateDbContext())
-        {
-            var other = await db.Users.SingleAsync(item => item.Id != owner);
-            var foreign = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", "other",
-                new AllstarrPrincipal(other.Id, "jellyfin", "backend", "other", "Other", false), "test",
-                DateTimeOffset.UtcNow.AddMinutes(1), default);
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ApproveAsync(foreign, run.Id, "Reviewed"));
-        }
-        await File.AppendAllTextAsync(Path.Combine(directory, "workspaces", "promotions", run.Id.ToString("N"), "song.flac"), "changed");
-        await service.ApproveAsync(Context, run.Id, "Reviewed");
-        await ExecuteAsync();
-        Assert.Equal("Failed", (await service.GetAsync(Context, run.Id)).Outcome);
+        await SaveBatchProfileAsync(fakeLosslessCheck: true);
+        var adding = SongService(await WaveSourceAsync(44100, 24, padded: true));
+        var run = await adding.StartAsync(Context, Request());
+        await ExecuteBatchAsync(adding);
+        Assert.Equal("Needs review", (await adding.GetAsync(Context, run.Id)).Outcome);
+        await File.AppendAllTextAsync(Path.Combine(directory, "workspaces", "promotions", run.Id.ToString("N"), $"{recordingId:N}-0", "song.wav"), "changed");
+        await adding.ApproveAsync(Context, run.Id, "Reviewed");
+        await ExecuteBatchAsync(adding);
+        Assert.Equal("Failed", (await adding.GetAsync(Context, run.Id)).Outcome);
         await using var verify = factory.CreateDbContext();
         Assert.Empty(await verify.ManagedFiles.ToArrayAsync());
     }
 
     [Fact]
-    public async Task Restart_AfterPlacementDoesNotRepeatTagsOrCreateReferences()
+    public async Task PlacedSong_BelongsToItsListenerAndStaysWhenCancelledLater()
     {
-        var run = await service.StartAsync(Context, Request());
-        await ExecuteAsync();
-        await using (var db = factory.CreateDbContext())
-        {
-            var job = await db.Jobs.SingleAsync(item => item.Id == run.JobId);
-            job.State = DurableJobState.Running;
-            await db.SaveChangesAsync();
-        }
-        await queue.RecoverInterruptedAsync();
-        await ExecuteAsync();
-        Assert.Equal("Placed", (await service.GetAsync(Context, run.Id)).Outcome);
-        Assert.Equal(1, mutator.Writes);
-        await using var verify = factory.CreateDbContext();
-        Assert.Single(await verify.ManagedFileReferences.ToArrayAsync());
-        Assert.Single(await verify.Jobs.Where(item => item.Type == "library.refresh").ToArrayAsync());
-    }
-
-    [Fact]
-    public async Task Cancel_AfterPlacementRetainsPlacedStatusAndLibraryFile()
-    {
-        var run = await service.StartAsync(Context, Request());
-        await ExecuteAsync();
-        var result = await service.CancelAsync(Context, run.Id);
-        Assert.Equal("Placed", result.Outcome);
+        await SaveBatchProfileAsync();
+        var adding = SongService(await WaveSourceAsync());
+        var run = await adding.StartAsync(Context, Request());
+        await ExecuteBatchAsync(adding);
+        Assert.Equal("Placed", (await adding.CancelAsync(Context, run.Id)).Outcome);
         await using var db = factory.CreateDbContext();
-        Assert.True(File.Exists((await db.ManagedFiles.SingleAsync()).CanonicalPath));
-        Assert.Null((await db.ManagedFileReferences.SingleAsync()).ReleasedAt);
+        var file = await db.ManagedFiles.SingleAsync();
+        Assert.True(File.Exists(file.CanonicalPath));
+        Assert.NotEqual(ManagedFilePlacementMethod.HardLink, file.PlacementMethod);
+        Assert.Equal(owner, file.OwnerUserId);
+        Assert.Equal(run.JobId, file.SourceJobId);
+        Assert.Equal(ManagedFileScopeKey.Create(owner, rootId), file.ScopeKey);
+        var reference = await db.ManagedFileReferences.SingleAsync();
+        Assert.StartsWith("promotion:", reference.ReferenceKey);
+        Assert.Equal(owner, reference.OwnerUserId);
+        Assert.Null(reference.ReleasedAt);
+        // The library file does not depend on a heart, as a kept copy does.
+        Assert.Empty(await db.Set<RecordingKeptRouteEntity>().ToArrayAsync());
     }
 
     [Fact]
@@ -381,36 +279,9 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
     [Fact]
     public async Task Preview_SanitizesMetadataBeforeBuildingDestination()
     {
-        await using (var db = factory.CreateDbContext())
-        {
-            (await db.CanonicalRecordings.SingleAsync()).Title = "../../outside";
-            await db.SaveChangesAsync();
-        }
-        var preview = await service.PreviewAsync(Context, Request());
+        var preview = await SongService(title: "../../outside").PreviewAsync(Context, Request());
         Assert.StartsWith(Path.Combine(directory, "library", "music") + Path.DirectorySeparatorChar, preview.DestinationPath);
         Assert.EndsWith("/.._.._outside.flac", preview.DestinationPath.Replace('\\', '/'));
-    }
-
-    [Fact]
-    public async Task Tags_UsePersistedRecordingIdentityAndClearUnsupportedReleaseIdentity()
-    {
-        var recordingMbid = Guid.NewGuid().ToString("D");
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Set<RecordingIdentifierRecord>().Add(new()
-            {
-                Id = Guid.NewGuid(),
-                RecordingId = recordingId,
-                Kind = RecordingIdentifierKinds.MusicBrainz,
-                Value = recordingMbid,
-                Source = "verified"
-            });
-            await db.SaveChangesAsync();
-        }
-        await service.StartAsync(Context, Request());
-        await ExecuteAsync();
-        Assert.Equal(recordingMbid, mutator.Tags!["musicbrainz_recordingid"]);
-        Assert.Equal("", mutator.Tags["musicbrainz_releaseid"]);
     }
 
     [Fact]
@@ -425,39 +296,6 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
         Assert.Equal("", tag.Object.MusicBrainzReleaseId);
         Assert.Equal(cover, Assert.Single(tag.Object.Pictures).Data.Data);
         Assert.Equal(TagLib.PictureType.FrontCover, tag.Object.Pictures[0].Type);
-    }
-
-    [Fact]
-    public async Task Restart_ResumesAfterTagSwapAndKeepsPublicationIndependentOfHearts()
-    {
-        var run = await service.StartAsync(Context, Request());
-        mutator.Interrupt = true;
-        await Assert.ThrowsAsync<OperationCanceledException>(() => ExecuteAsync());
-        await queue.RecoverInterruptedAsync();
-        await ExecuteAsync();
-        var placed = await service.GetAsync(Context, run.Id);
-        Assert.Equal("Placed", placed.Outcome);
-        Assert.Equal(1, mutator.Writes);
-        await using var db = factory.CreateDbContext();
-        var file = await db.ManagedFiles.SingleAsync(item => item.Id == placed.ManagedFileId);
-        Assert.NotEqual(ManagedFilePlacementMethod.HardLink, file.PlacementMethod);
-        var reference = await db.ManagedFileReferences.SingleAsync(item => item.ManagedFileId == file.Id);
-        Assert.StartsWith("promotion:", reference.ReferenceKey);
-        Assert.Equal(owner, file.OwnerUserId);
-        Assert.Equal(run.JobId, file.SourceJobId);
-        Assert.Equal(owner, reference.OwnerUserId);
-        Assert.Equal(ManagedFileScopeKey.Create(owner, rootId), file.ScopeKey);
-        Assert.Empty(await db.Set<RecordingKeptRouteEntity>().Where(item => item.ManagedFileId == file.Id).ToArrayAsync());
-        Assert.Equal("complete original", await File.ReadAllTextAsync(Path.Combine(directory, "workspaces", "source", "song.flac")));
-        Assert.True(File.Exists(file.CanonicalPath));
-    }
-
-    private async Task ExecuteAsync()
-    {
-        var claim = await queue.ClaimNextAsync("promotion-test", [LibraryPromotionService.JobType]);
-        Assert.NotNull(claim);
-        var completion = await service.ExecuteAsync(new(claim, services), default);
-        await queue.CompleteAsync(claim, completion);
     }
 
     public async Task DisposeAsync()

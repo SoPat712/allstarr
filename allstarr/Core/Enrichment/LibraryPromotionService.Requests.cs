@@ -156,15 +156,14 @@ public sealed partial class LibraryPromotionService
         // asks again before writing tags. Anything that keeps what is found now (a request for approval) waits as long
         // as it always did.
         using (direct && profile.MusicBrainzTags ? PromotionCatalog.ListenerWaiting() : null)
-            songs = await RequestSongsAsync(db, context, request, unit, token);
-        if (promotionCatalog != null)
-            foreach (var song in songs)
-            {
-                var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
-                if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
-                if (PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear)).RelativePath == null)
-                    throw new PromotionException(PromotionFailure.InvalidRequest);
-            }
+            songs = await RequestSongsAsync(context, request, unit, token);
+        foreach (var song in songs)
+        {
+            var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
+            if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
+            if (PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear)).RelativePath == null)
+                throw new PromotionException(PromotionFailure.InvalidRequest);
+        }
         return new(unit, songs, RequestIdentity(context, request, unit, songs), direct, mine);
     }
 
@@ -286,19 +285,13 @@ public sealed partial class LibraryPromotionService
         return request;
     }
 
-    private async Task<IReadOnlyList<Song>> RequestSongsAsync(AllstarrDbContext db, ProtocolExecutionContext context,
-        PromoteSongRequest request, string unit, CancellationToken token)
+    private async Task<IReadOnlyList<Song>> RequestSongsAsync(ProtocolExecutionContext context, PromoteSongRequest request,
+        string unit, CancellationToken token)
     {
-        if (promotionCatalog != null)
-        {
-            var songs = await promotionCatalog.ResolveAsync(context, request.RecordingId, unit, token);
-            if (songs.Count is 0 or > 256 || songs.Any(song => song.CanonicalRecordingId is null || song.CanonicalRecordingId == Guid.Empty))
-                throw new PromotionException(PromotionFailure.InvalidRequest);
-            return songs.DistinctBy(song => song.CanonicalRecordingId).ToArray();
-        }
-        var recording = await db.CanonicalRecordings.AsNoTracking().SingleOrDefaultAsync(item => item.Id == request.RecordingId, token)
-            ?? throw new KeyNotFoundException();
-        return [new() { CanonicalRecordingId = recording.Id, Title = recording.Title, Album = recording.Title }];
+        var songs = await promotionCatalog.ResolveAsync(context, request.RecordingId, unit, token);
+        if (songs.Count is 0 or > 256 || songs.Any(song => song.CanonicalRecordingId is null || song.CanonicalRecordingId == Guid.Empty))
+            throw new PromotionException(PromotionFailure.InvalidRequest);
+        return songs.DistinctBy(song => song.CanonicalRecordingId).ToArray();
     }
 
     private static string? ReleaseIdentity(Song song)

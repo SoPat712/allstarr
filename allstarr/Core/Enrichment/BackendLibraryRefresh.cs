@@ -236,11 +236,8 @@ public static class MetadataEnrichmentRegistration
 {
     public static IServiceCollection AddMetadataEnrichment(this IServiceCollection services)
     {
-        services.AddSingleton<IMetadataEnrichmentPlanner, MetadataEnrichmentPlanner>();
         services.AddSingleton<IManagedTagFileMutator, TagLibManagedTagFileMutator>();
         services.AddSingleton<IManagedMetadataWriter, TagLibManagedMetadataWriter>();
-        services.AddSingleton<ManagedMetadataPlanApplicator>();
-        services.AddSingleton<DurableMetadataEnrichmentService>();
         services.AddHttpClient(JellyfinLibraryRefresher.HttpClientName);
         services.AddHttpClient(SubsonicLibraryRefresher.HttpClientName);
         services.AddSingleton<IBackendLibraryRefresher, JellyfinLibraryRefresher>();

@@ -1,8 +1,6 @@
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
-using allstarr.Core.ManagedFiles;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
 using allstarr.Services.Admin;
@@ -24,7 +22,6 @@ public sealed partial class LibraryPromotionTests
     [InlineData(PromotionFailure.NamingMetadataMissing, 409, "naming-metadata-missing")]
     [InlineData(PromotionFailure.ReleaseMetadataUnavailable, 409, "release-metadata-unavailable")]
     [InlineData(PromotionFailure.SourceChanged, 409, "source-changed")]
-    [InlineData(PromotionFailure.DestinationExists, 409, "destination-exists")]
     [InlineData(PromotionFailure.PromotionChanged, 409, "promotion-changed")]
     [InlineData(PromotionFailure.NotAuthorized, 403, "not-authorized")]
     [InlineData(PromotionFailure.InvalidRequest, 400, "invalid-request")]
@@ -108,75 +105,6 @@ public sealed partial class LibraryPromotionTests
         Assert.Equal(503, result.StatusCode);
         Assert.DoesNotContain("changed", JsonSerializer.Serialize(result.Value));
         Assert.Equal("library-folder-not-set", (await roots.SetupAsync()).Reason);
-    }
-
-    [Fact]
-    public async Task OccupiedDestinationReturnsItsOwnConflictWithoutOverwriting()
-    {
-        var path = (await service.PreviewAsync(Context, Request())).DestinationPath;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await File.WriteAllTextAsync(path, "existing library file");
-        var failure = await Assert.ThrowsAsync<PromotionException>(() => service.PreviewAsync(Context, Request()));
-        Assert.Equal(PromotionFailure.DestinationExists, failure.Failure);
-        Assert.Equal(PromotionFailure.DestinationExists,
-            (await Assert.ThrowsAsync<PromotionException>(() => service.StartAsync(Context, Request()))).Failure);
-        var result = Assert.IsType<ObjectResult>(await FailureController().Preview(Request(), default));
-        Assert.Equal(409, result.StatusCode);
-        Assert.Contains("destination-exists", JsonSerializer.Serialize(result.Value));
-        Assert.Equal("existing library file", await File.ReadAllTextAsync(path));
-    }
-
-    [Fact]
-    public async Task MissingSourceReturnsSourceChangedInsteadOfAnUnexpectedServerError()
-    {
-        File.Delete(Path.Combine(directory, "workspaces", "source", "song.flac"));
-        var failure = await Assert.ThrowsAsync<PromotionException>(() => service.PreviewAsync(Context, Request()));
-        Assert.Equal(PromotionFailure.SourceChanged, failure.Failure);
-        var result = Assert.IsType<ObjectResult>(await FailureController().Preview(Request(), default));
-        Assert.Equal(409, result.StatusCode);
-        Assert.Contains("source-changed", JsonSerializer.Serialize(result.Value));
-    }
-
-    [Theory]
-    [InlineData("missing")]
-    [InlineData("length")]
-    [InlineData("content")]
-    public async Task ChangedKeptSourceReturnsItsOwnConflict(string change)
-    {
-        var path = Path.Combine(directory, "workspaces", "source", "song.flac");
-        await using (var db = factory.CreateDbContext())
-        {
-            var artifact = await db.Set<ProviderDownloadArtifactEntity>().SingleAsync();
-            var fileId = Guid.NewGuid();
-            db.ManagedFiles.Add(new()
-            {
-                Id = fileId,
-                RootId = rootId,
-                TargetRootPath = Path.GetDirectoryName(path)!,
-                CanonicalPath = path,
-                IsManaged = true,
-                ScopeKey = ManagedFileScopeKey.Create(null, rootId),
-                ContentSha256 = artifact.ContentSha256,
-                Length = artifact.Length
-            });
-            db.Add(new RecordingKeptRouteEntity
-            {
-                CanonicalRecordingId = recordingId,
-                ManagedFileId = fileId,
-                PublishedByUserId = owner,
-                PublicationJobId = artifact.DurableJobId,
-                SourceArtifactId = artifactId
-            });
-            await db.SaveChangesAsync();
-        }
-        if (change == "missing") File.Delete(path);
-        else await File.WriteAllTextAsync(path, change == "length" ? "short" : "modified original");
-
-        var failure = await Assert.ThrowsAsync<PromotionException>(() => service.PreviewAsync(Context, Request()));
-        Assert.Equal(PromotionFailure.SourceChanged, failure.Failure);
-        var result = Assert.IsType<ObjectResult>(await FailureController().Preview(Request(), default));
-        Assert.Equal(409, result.StatusCode);
-        Assert.Contains("source-changed", JsonSerializer.Serialize(result.Value));
     }
 
     [Fact]

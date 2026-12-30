@@ -366,7 +366,7 @@ public sealed class FilePlacementServiceTests : IDisposable
         var first = await placement.PlaceAsync(request);
         var writer = new TagLibManagedMetadataWriter(new TextAppendingMutator(), operations);
         var operation = new string('9', 64);
-        var write = await writer.WriteAsync(new(first.File.CanonicalPath, first.File.ContentSha256, true, false)
+        var write = await writer.WriteAsync(new(first.File.CanonicalPath, first.File.ContentSha256)
         {
             TargetRootPath = first.File.TargetRootPath,
             FileSystemDeviceId = first.File.FileSystemDeviceId,

@@ -72,7 +72,7 @@ public sealed partial class LibraryPromotionService
         if (library == null || !access.Allows(library)) throw new UnauthorizedAccessException();
         if (root.BackendLibraryId != library) throw new PromotionException(PromotionFailure.LibraryFolderMismatch);
         if (!profile.NamingConfirmed) throw new PromotionException(PromotionFailure.NamingPatternNotSelected);
-        var songs = savedSongs ?? await promotionCatalog!.ResolveAsync(context, request.RecordingId, Unit(request, profile), token);
+        var songs = savedSongs ?? await promotionCatalog.ResolveAsync(context, request.RecordingId, Unit(request, profile), token);
         if (songs.Count is 0 or > 256) throw new PromotionException(PromotionFailure.InvalidRequest);
         var opened = songs.FirstOrDefault(song => song.CanonicalRecordingId == request.RecordingId)
             ?? throw new PromotionException(PromotionFailure.InvalidRequest);
@@ -157,83 +157,80 @@ public sealed partial class LibraryPromotionService
         _ => throw new ArgumentException("Choose album or song.")
     };
 
-    private async Task<PromotionRunRecord> StartAlbumAsync(ProtocolExecutionContext context, PromoteSongRequest request, CancellationToken token,
+    // Creating a run never waits for the gate a running addition holds for its whole pass. Its callers hold the request
+    // gate, which keeps two creations of one addition apart.
+    private async Task<PromotionRunRecord> StartRunAsync(ProtocolExecutionContext context, PromoteSongRequest request, CancellationToken token,
         IReadOnlyList<allstarr.Models.Domain.Song>? savedSongs = null, Guid? requestId = null, Guid? approver = null,
         AuditEventRecord? clientReceipt = null)
     {
         if (request.RecordingId == Guid.Empty || string.IsNullOrWhiteSpace(request.BackendLibraryId) ||
             string.IsNullOrWhiteSpace(request.RequestKey) || request.RequestKey.Length > 100)
             throw new ArgumentException("A recording, library and request key are required.");
-        // Creating a run never waits for the gate a running addition holds for its whole pass, which kept a listener's
-        // add waiting until another album was done. Its callers hold the request gate, which keeps two creations of one
-        // addition apart.
+        await using var db = await factory.CreateDbContextAsync(token);
+        await AuthorizeAsync(db, context, token);
+        var owner = context.Principal!.UserId;
+        var json = JsonSerializer.Serialize(request);
+        var existing = await db.Set<PromotionRunRecord>().SingleOrDefaultAsync(item => item.OwnerUserId == owner && item.RequestKey == request.RequestKey, token);
+        if (existing != null)
         {
-            await using var db = await factory.CreateDbContextAsync(token);
-            await AuthorizeAsync(db, context, token);
-            var owner = context.Principal!.UserId;
-            var json = JsonSerializer.Serialize(request);
-            var existing = await db.Set<PromotionRunRecord>().SingleOrDefaultAsync(item => item.OwnerUserId == owner && item.RequestKey == request.RequestKey, token);
-            if (existing != null)
-            {
-                if (existing.RequestJson != json) throw new PromotionException(PromotionFailure.PromotionChanged);
-                HydrateTracks(existing);
-                return existing;
-            }
-            var access = await libraryAccess.ResolveAsync(context, token);
-            if (!access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
-            var profile = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values;
-            var root = await roots.RequireAsync(request.RootId == Guid.Empty ? profile.LibraryRootId ?? Guid.Empty : request.RootId, token, backendLibraryId: request.BackendLibraryId);
-            if (!profile.NamingConfirmed) throw new PromotionException(PromotionFailure.NamingPatternNotSelected);
-            var songs = savedSongs ?? await promotionCatalog!.ResolveAsync(context, request.RecordingId, Unit(request, profile), token);
-            if (songs.Count is 0 or > 256 || songs.Any(song => song.CanonicalRecordingId is null || song.CanonicalRecordingId == Guid.Empty))
-                throw new PromotionException(PromotionFailure.InvalidRequest);
-            var tracks = new List<PromotionTrack>();
-            foreach (var song in songs.DistinctBy(song => song.CanonicalRecordingId))
-            {
-                var track = new PromotionTrack { RecordingId = song.CanonicalRecordingId!.Value, Song = song };
-                if (await AlreadyInLibraryAsync(db, context, request.BackendLibraryId, track, token))
-                {
-                    track.Outcome = "Skipped";
-                    track.Reason = track.LibraryCopyItemId == null ? EarlierFileReason : "This recording or ISRC is already in the backend library.";
-                    track.Steps.Add(new("Dedupe", "Skipped", track.Reason));
-                }
-                var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
-                if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
-                var rendered = PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear));
-                if (rendered.RelativePath == null) throw new ArgumentException("The naming script does not produce a safe path.");
-                PromotionRoots.RejectLinks(PromotionNaming.ContainedPath(root.Path, rendered.RelativePath));
-                tracks.Add(track);
-            }
-            var id = Guid.CreateVersion7();
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
-            var queued = await jobs.EnqueueInExistingTransactionAsync(db, new DurableJobEnqueueRequest<Guid>(JobType,
-                $"promotion:{id:N}", id, owner, MaxAttempts: 3, MaxDeferrals: 10000), token);
-            var run = new PromotionRunRecord
-            {
-                Id = id,
-                OwnerUserId = owner,
-                JobId = queued.JobId,
-                RequestKey = request.RequestKey,
-                RequestJson = json,
-                RootPath = root.Path,
-                PlanJson = JsonSerializer.Serialize(new PromotionAlbumPlan(profile, tracks)
-                {
-                    MusicBrainzUnansweredAt = profile.MusicBrainzTags && PromotionCatalog.MusicBrainzUnanswered(songs)
-                        ? (time ?? TimeProvider.System).GetUtcNow() : null
-                }),
-                CreatedAt = DateTimeOffset.UtcNow,
-                Step = "Acquire",
-                Reason = "Waiting to acquire the release tracks.",
-                Tracks = tracks
-            };
-            db.Add(run);
-            AttachClientReceipt(db, clientReceipt, run.Id);
-            if (requestId is { } approvalId) await LinkApprovedRequestAsync(db, approvalId, run, approver, token);
-            await db.SaveChangesAsync(token);
-            await transaction.CommitAsync(token);
-            await PublishRunAsync(run, token);
-            return run;
+            if (existing.RequestJson != json) throw new PromotionException(PromotionFailure.PromotionChanged);
+            HydrateTracks(existing);
+            return existing;
         }
+        var access = await libraryAccess.ResolveAsync(context, token);
+        if (!access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
+        var profile = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values;
+        var root = await roots.RequireAsync(request.RootId == Guid.Empty ? profile.LibraryRootId ?? Guid.Empty : request.RootId, token, backendLibraryId: request.BackendLibraryId);
+        if (!profile.NamingConfirmed) throw new PromotionException(PromotionFailure.NamingPatternNotSelected);
+        var songs = savedSongs ?? await promotionCatalog.ResolveAsync(context, request.RecordingId, Unit(request, profile), token);
+        if (songs.Count is 0 or > 256 || songs.Any(song => song.CanonicalRecordingId is null || song.CanonicalRecordingId == Guid.Empty))
+            throw new PromotionException(PromotionFailure.InvalidRequest);
+        var tracks = new List<PromotionTrack>();
+        foreach (var song in songs.DistinctBy(song => song.CanonicalRecordingId))
+        {
+            var track = new PromotionTrack { RecordingId = song.CanonicalRecordingId!.Value, Song = song };
+            if (await AlreadyInLibraryAsync(db, context, request.BackendLibraryId, track, token))
+            {
+                track.Outcome = "Skipped";
+                track.Reason = track.LibraryCopyItemId == null ? EarlierFileReason : "This recording or ISRC is already in the backend library.";
+                track.Steps.Add(new("Dedupe", "Skipped", track.Reason));
+            }
+            var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
+            if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
+            var rendered = PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear));
+            if (rendered.RelativePath == null) throw new ArgumentException("The naming script does not produce a safe path.");
+            PromotionRoots.RejectLinks(PromotionNaming.ContainedPath(root.Path, rendered.RelativePath));
+            tracks.Add(track);
+        }
+        var id = Guid.CreateVersion7();
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        var queued = await jobs.EnqueueInExistingTransactionAsync(db, new DurableJobEnqueueRequest<Guid>(JobType,
+            $"promotion:{id:N}", id, owner, MaxAttempts: 3, MaxDeferrals: 10000), token);
+        var run = new PromotionRunRecord
+        {
+            Id = id,
+            OwnerUserId = owner,
+            JobId = queued.JobId,
+            RequestKey = request.RequestKey,
+            RequestJson = json,
+            RootPath = root.Path,
+            PlanJson = JsonSerializer.Serialize(new PromotionAlbumPlan(profile, tracks)
+            {
+                MusicBrainzUnansweredAt = profile.MusicBrainzTags && PromotionCatalog.MusicBrainzUnanswered(songs)
+                    ? (time ?? TimeProvider.System).GetUtcNow() : null
+            }),
+            CreatedAt = DateTimeOffset.UtcNow,
+            Step = "Acquire",
+            Reason = "Waiting to acquire the release tracks.",
+            Tracks = tracks
+        };
+        db.Add(run);
+        AttachClientReceipt(db, clientReceipt, run.Id);
+        if (requestId is { } approvalId) await LinkApprovedRequestAsync(db, approvalId, run, approver, token);
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        await PublishRunAsync(run, token);
+        return run;
     }
 
     private async Task<bool> AlreadyInLibraryAsync(AllstarrDbContext db, ProtocolExecutionContext context, string library,
@@ -399,7 +396,7 @@ public sealed partial class LibraryPromotionService
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(workspace, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                 if (track.ArtifactId == null)
                 {
-                    var result = await promotionAcquisition!.AcquireAsync(run.OwnerUserId, run.Id, track, album.Profile, token);
+                    var result = await promotionAcquisition.AcquireAsync(run.OwnerUserId, run.Id, track, album.Profile, token);
                     track.WaitingUntil = result.WaitingUntil;
                     if (result.Pending) { await Step(track, "Acquire", "Running", result.Reason); continue; }
                     if (result.Artifact is not { } source)
@@ -613,7 +610,7 @@ public sealed partial class LibraryPromotionService
         static bool Holdable(Exception error) => error is IOException || error is PromotionException
         {
             Failure: PromotionFailure.DestinationChoiceRequired or PromotionFailure.ExistingAlbumLayoutMismatch or
-                PromotionFailure.NamingMetadataMissing or PromotionFailure.DestinationExists or PromotionFailure.SourceChanged
+                PromotionFailure.NamingMetadataMissing or PromotionFailure.SourceChanged
         };
         var batch = new List<(PromotionTrack Track, PromotionPlacement Placement)>();
         foreach (var track in unplaced)
@@ -764,7 +761,7 @@ public sealed partial class LibraryPromotionService
     private async Task<bool> AwaitMusicBrainzAsync(ProtocolExecutionContext context, PromoteSongRequest request, PromotionAlbumPlan album,
         Func<Task> persist, CancellationToken token)
     {
-        if (album.MusicBrainzUnansweredAt is not { } since || promotionCatalog == null) return false;
+        if (album.MusicBrainzUnansweredAt is not { } since) return false;
         var clock = time ?? TimeProvider.System;
         if (album.MusicBrainzAskedAt is { } asked && clock.GetUtcNow() - asked < MusicBrainzAskEvery && clock.GetUtcNow() - since < MusicBrainzWait)
             return true;
@@ -819,7 +816,7 @@ public sealed partial class LibraryPromotionService
         run.Reason = step.Reason;
         await persist();
         var operation = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(tags)));
-        var result = await writer.WriteAsync(new(TrackPath(run.Id, track), track.ContentSha256!, true, false)
+        var result = await writer.WriteAsync(new(TrackPath(run.Id, track), track.ContentSha256!)
         { TargetRootPath = TrackWorkspace(run.Id, track), OperationFingerprint = operation }, tags, token);
         await using var lease = result.Lease;
         track.ContentSha256 = result.ContentSha256;

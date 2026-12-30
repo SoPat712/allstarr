@@ -40,8 +40,7 @@ public sealed partial class LibraryPromotionService
         var request = JsonSerializer.Deserialize<PromoteSongRequest>(pending.RequestJson)!;
         if (!access.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
         var songs = JsonSerializer.Deserialize<List<Song>>(pending.SongsJson)!;
-        var preview = promotionCatalog == null ? await PreviewAsync(requester, request, token) :
-            await PreviewAlbumAsync(requester, request, token, songs);
+        var preview = await PreviewAlbumAsync(requester, request, token, songs);
         return preview with { CanAddDirectly = await CanAddDirectlyAsync(requester, token) };
     }
 }

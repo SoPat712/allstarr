@@ -273,9 +273,9 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
         var acquisition = new PromotionAcquisition(factory, queue, identities.Object, artifacts, registry: registry.Object);
         var cache = new allstarr.Core.Caching.FileMediaApplicationCache(new allstarr.Core.Caching.FileMediaCacheOptions(Path.Combine(directory, "cache")),
             new SystemPlatformClock(), NullLogger<allstarr.Core.Caching.FileMediaApplicationCache>.Instance);
-        promotions = new(factory, queue, roots, artifacts, new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(directory, "workspaces") },
+        promotions = new(factory, queue, roots, new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(directory, "workspaces") },
             services.GetRequiredService<IServiceScopeFactory>(), writer, new allstarr.Core.Playback.AudioQualityAnalyzer(cache),
-            new TestBackendLibraryAccess(factory, "music"), promotionCatalog: catalog.Object, promotionAcquisition: acquisition, time: clock)
+            new TestBackendLibraryAccess(factory, "music"), catalog.Object, acquisition, time: clock)
         {
             // A cancel waits this long only for another addition's pass; this model has one addition, so a cancel that
             // waits it out did not stop its own pass.

@@ -81,7 +81,7 @@ internal static class ClientLibraryAdditionProgress
     private static ClientLibraryAddition Single(ClientLibraryAddition value, PromotionRunRecord run)
     {
         ManagedTrackPathValues? track = null;
-        try { track = string.IsNullOrEmpty(run.PlanJson) ? null : JsonSerializer.Deserialize<PromotionPlan>(run.PlanJson)?.Track; }
+        try { track = string.IsNullOrEmpty(run.PlanJson) ? null : JsonSerializer.Deserialize<SingleSongPlan>(run.PlanJson)?.Track; }
         catch (JsonException) { }
         var scanning = Scanning(value, run);
         var step = value.State == "adding" ? Step(run.Step) : scanning ? "scanning" : null;

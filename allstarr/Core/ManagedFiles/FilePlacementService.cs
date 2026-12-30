@@ -10,8 +10,8 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         PlaceAsync(request, reuseExisting: true, cancellationToken);
 
     internal Task<ManagedFilePlacementResult> PlacePromotionAsync(ManagedFilePlacementRequest request, CancellationToken cancellationToken,
-        string? relativePath = null, bool collisionSafe = false) =>
-        PlaceAsync(request, reuseExisting: true, cancellationToken, exactDestination: !collisionSafe, relativePath, numberedCollisions: collisionSafe);
+        string relativePath) =>
+        PlaceAsync(request, reuseExisting: true, cancellationToken, relativePath);
 
     internal Task<ManagedFilePlacementResult> PlaceFreshHouseholdAsync(
         ManagedFilePlacementRequest request, CancellationToken cancellationToken)
@@ -21,11 +21,11 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         return PlaceAsync(request, reuseExisting: false, cancellationToken);
     }
 
+    // A caller that names the exact path gets that path or nothing.
     private async Task<ManagedFilePlacementResult> PlaceAsync(
-        ManagedFilePlacementRequest request, bool reuseExisting, CancellationToken cancellationToken, bool exactDestination = false,
-        string? relativePath = null, bool numberedCollisions = false)
+        ManagedFilePlacementRequest request, bool reuseExisting, CancellationToken cancellationToken, string? exactPath = null)
     {
-        var prepared = await PrepareAsync(request, reuseExisting, cancellationToken, exactDestination, relativePath, numberedCollisions);
+        var prepared = await PrepareAsync(request, reuseExisting, cancellationToken, exactDestination: exactPath != null, exactPath);
         return prepared.Done ?? await FinishAsync(prepared.Staged!, cancellationToken);
     }
 

@@ -27,24 +27,6 @@ public sealed partial class LibraryPromotionTests
     }
 
     [Fact]
-    public async Task Promotion_ExistingSingleSongReviewRemainsAvailable()
-    {
-        await using (var db = factory.CreateDbContext())
-        {
-            (await db.Set<ProviderDownloadArtifactEntity>().SingleAsync()).QualityCheckJson =
-                System.Text.Json.JsonSerializer.Serialize(new allstarr.Core.Playback.AudioQualityCheck(96000, 24, 18000, "upsampled", .8));
-            await db.SaveChangesAsync();
-        }
-        var run = await service.StartAsync(Context, Request());
-        await ExecuteAsync();
-        Assert.Equal("Needs review", (await service.GetAsync(Context, run.Id)).Outcome);
-        var current = BatchService(Mock.Of<IPromotionCatalog>(), Mock.Of<IPromotionAcquisition>());
-        var approved = await current.ApproveAsync(Context, run.Id, "Reviewed this file");
-        Assert.Equal("Queued", approved.Outcome);
-        Assert.Equal("Reviewed this file", approved.ApprovalReason);
-    }
-
-    [Fact]
     public async Task Album_DefaultUsesProfileAndKeepsPerTrackProgress()
     {
         var sources = new Mock<IPromotionAcquisition>();
@@ -436,6 +418,8 @@ public sealed partial class LibraryPromotionTests
         await ExecuteBatchAsync(batch);
         Assert.Equal("Placed", (await batch.GetAsync(Context, run.Id)).Outcome);
         Assert.Equal(2, mutator.Writes);
+        // The catalog named no release, so one the source file carried is cleared.
+        Assert.Equal("", mutator.Tags!["musicbrainz_releaseid"]);
         acquisition.Verify(item => item.AcquireAsync(owner, It.IsAny<Guid>(), It.IsAny<PromotionTrack>(), It.IsAny<PromotionProfile>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -703,12 +687,12 @@ public sealed partial class LibraryPromotionTests
         Assert.Equal(DurableJobState.Cancelled, (await db.Jobs.SingleAsync(item => item.Id == child.JobId)).State);
     }
 
-    private Task SaveBatchProfileAsync() => new PromotionProfiles(factory).SaveMineAsync(Context, new()
+    private Task SaveBatchProfileAsync(bool fakeLosslessCheck = false) => new PromotionProfiles(factory).SaveMineAsync(Context, new()
     {
         NamingConfirmed = true,
         DefaultUnit = "album",
         NamingScript = "%title%.%_extension%",
-        FakeLosslessCheck = false,
+        FakeLosslessCheck = fakeLosslessCheck,
         ReplayGain = false,
         CoverMode = "none",
         LyricsMode = "off"
@@ -754,12 +738,11 @@ public sealed partial class LibraryPromotionTests
         TimeProvider? clock = null, IProtocolProviderGateway? gateway = null, allstarr.Core.Notifications.IListenerNotifications? notifications = null)
     {
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(directory, "workspaces") };
-        var resolver = new ProviderDownloadArtifactResolver(new EfProviderDownloadArtifactStore(factory), options);
         var cache = new allstarr.Core.Caching.FileMediaApplicationCache(new allstarr.Core.Caching.FileMediaCacheOptions(Path.Combine(directory, "batch-cache")),
             new SystemPlatformClock(), Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Core.Caching.FileMediaApplicationCache>.Instance);
-        return new(factory, queue, promotionRoots ?? roots, resolver, options, services.GetRequiredService<IServiceScopeFactory>(),
-            writer ?? new TagLibManagedMetadataWriter(new TagLibManagedTagFileMutator(), new PhysicalManagedFileOperations()), new allstarr.Core.Playback.AudioQualityAnalyzer(cache), new TestBackendLibraryAccess(factory, "music"),
-            identities: identityService, promotionCatalog: catalog, promotionAcquisition: acquisition, lyrics: lyricsResolver, events: clientEvents,
+        return new(factory, queue, promotionRoots ?? roots, options, services.GetRequiredService<IServiceScopeFactory>(),
+            writer ?? new TagLibManagedMetadataWriter(new TagLibManagedTagFileMutator(), new PhysicalManagedFileOperations()), new allstarr.Core.Playback.AudioQualityAnalyzer(cache), libraryAccess, catalog, acquisition,
+            identities: identityService, lyrics: lyricsResolver, events: clientEvents,
             scanners: catalogScanners, time: clock, providers: gateway, notifications: notifications);
     }
 }

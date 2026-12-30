@@ -54,6 +54,22 @@ public sealed partial class LibraryPromotionTests
     }
 
     [Fact]
+    public async Task PromotionReceipt_ShowsASongAddedBeforeAlbumsWithItsSavedNames()
+    {
+        var id = await SeedReceiptAsync([ReceiptTrack("Placed")], outcome: "Placed");
+        await using (var db = factory.CreateDbContext())
+        {
+            (await db.Set<PromotionRunRecord>().SingleAsync(item => item.Id == id)).PlanJson =
+                """{"Metadata":{"Decisions":[]},"Track":{"Title":"Old","Artist":"Artist","Album":"Album","Year":2020},"Provider":"deezer","ExternalId":"track","QualityJson":null}""";
+            db.Add(new PromotionStepRecord { RunId = id, Name = "Copy", Reason = "Copied." });
+            await db.SaveChangesAsync();
+        }
+        var track = Assert.Single((await service.GetReceiptAsync(Context, id)).Tracks);
+        Assert.Equal(("Old", "Artist", "Album", 2020, "deezer"), (track.Song.Title, track.Song.Artist, track.Song.Album, track.Song.Year, track.Provider));
+        Assert.Contains(track.Steps, step => step.Name == "Copy" && step.Reason == "Copied.");
+    }
+
+    [Fact]
     public async Task PromotionList_RestrictsOwnersAndAllowsAdministrators()
     {
         await SeedReceiptAsync([ReceiptTrack("Queued")]);

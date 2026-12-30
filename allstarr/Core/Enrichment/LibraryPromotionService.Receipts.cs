@@ -171,7 +171,7 @@ public sealed partial class LibraryPromotionService
 
     private static List<PromotionTrack> LegacyTracks(PromotionRunRecord run, PromoteSongRequest request)
     {
-        var plan = JsonSerializer.Deserialize<PromotionPlan>(run.PlanJson)!;
+        var plan = JsonSerializer.Deserialize<SingleSongPlan>(run.PlanJson)!;
         return [new() { RecordingId = request.RecordingId, Song = new Song { Title = plan.Track.Title,
             Artist = plan.Track.Artist, Album = plan.Track.Album ?? "", AlbumArtist = plan.Track.AlbumArtist, Year = plan.Track.Year },
             Step = run.Step, Outcome = run.Outcome, Reason = run.Reason, ManagedFileId = run.ManagedFileId,
