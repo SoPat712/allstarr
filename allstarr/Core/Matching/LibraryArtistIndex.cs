@@ -210,65 +210,12 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         LibraryTrackRecord[]? known = null)
     {
         var tracks = known ?? await TracksAsync(db, access, name, token);
-        var recordings = tracks.Select(item => item.CanonicalRecordingId).OfType<Guid>().Distinct().ToArray();
-        var soloRecordings = tracks.Where(item => FuzzyMatcher.NormalizeForMatching(item.Artist) == FuzzyMatcher.NormalizeForMatching(name))
-            .Select(item => item.CanonicalRecordingId).OfType<Guid>().ToHashSet();
-        // The library's own ISRC tags for each recording: a service song shares a library song only when it reports one
-        // of them. A recording can tie a library song to a service song by title, artist and length alone, which two
-        // namesakes' songs can both pass; an ISRC names one recording.
-        var libraryIsrcs = tracks.Where(item => item.CanonicalRecordingId != null && TrackIdentityService.LibraryIsrc(item) != null)
-            .ToLookup(item => item.CanonicalRecordingId!.Value, item => TrackIdentityService.LibraryIsrc(item)!);
-        var links = (await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
-            recordings.Contains(item.CanonicalRecordingId) && item.ResourceKind == ProviderResourceKind.Track &&
-            (item.Scope == ProviderIdentityScope.Catalog || db.ProviderAccounts.Any(account =>
-                account.Id == item.ProviderAccountId && account.Enabled && (account.OwnerUserId == null || account.OwnerUserId == owner))))
-            .ToArrayAsync(token)).Where(CatalogIdentityPolicy.IsPlaybackEligible).OrderBy(item => item.Id).ToArray();
-        var providerIds = links.Select(item => item.ProviderId).Distinct().ToArray();
-        var hashes = links.Select(item => item.ExternalIdHash).Distinct().ToArray();
-        var publicLinks = links.Where(item => item.Scope == ProviderIdentityScope.Catalog).Select(item => item.Id).ToArray();
+        var links = await ServiceLinksAsync(db, owner, tracks, token);
         // Callers resolve access first and stop when it has no context.
         var context = access.Context!;
-        var protocol = context.Protocol.ToString().ToLowerInvariant();
-        var snapshots = db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
-            (item.OwnerUserId == owner && item.Protocol == protocol && item.BackendInstanceId == context.BackendInstanceId &&
-                item.BackendPrincipalId == context.VerifiedBackendPrincipalId || item.ProviderAccountId == null &&
-                item.ProviderTrackIdentityId != null && publicLinks.Contains(item.ProviderTrackIdentityId.Value)) &&
-            providerIds.Contains(item.ProviderId) && hashes.Contains(item.ExternalIdHash) &&
-            (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") &&
-            (item.ProviderAccountId == null || db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId &&
-                account.Enabled && (account.OwnerUserId == null || account.OwnerUserId == owner))));
-        var stamps = await snapshots.Select(item => new
-        {
-            item.Id,
-            item.ProviderId,
-            item.ExternalIdHash,
-            item.ProviderAccountId,
-            item.ProviderTrackIdentityId,
-            item.ResourceKind,
-            item.RetrievedAt,
-            item.SnapshotVersion
-        }).ToArrayAsync(token);
-        var current = stamps.GroupBy(item => (item.ProviderId, item.ExternalIdHash, item.ProviderAccountId, item.ResourceKind))
-            .Select(group => group.OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion).First())
-            .OrderBy(item => item.Id).ToArray();
-        var fingerprint = SongRuleRevision + CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
-        {
-            Rule = SongRule,
-            Tracks = tracks.Select(item => new { item.Id, item.CanonicalRecordingId, item.Artist, item.AlbumArtist, Isrc = item.Isrc ?? item.FileIsrc, item.Revision }),
-            Links = links.Select(item => new
-            {
-                item.Id,
-                item.CanonicalRecordingId,
-                item.ProviderAccountId,
-                item.Revision,
-                item.ProviderId,
-                item.ExternalIdHash,
-                item.Scope,
-                item.Verification,
-                item.VerificationMethod
-            }),
-            Snapshots = current.Select(item => item.Id)
-        }));
+        var snapshots = StoredSongs(db, owner, context, links);
+        var current = await NewestAsync(snapshots, token);
+        var fingerprint = Fingerprint(tracks, links, current);
         var key = Key(context, name);
         var remembered = $"{owner:N}|{key}";
         var previous = await LatestAsync(db, owner, IndexKind, key, token);
@@ -283,54 +230,8 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
             }
         }
         if (savedOnly) return null;
-        var ids = current.Select(item => item.Id).ToArray();
-        var metadata = await snapshots.Where(item => ids.Contains(item.Id)).ToArrayAsync(token);
-        var votes = new List<(string Provider, Guid Recording, string[] Artists, bool Named, string Name)>();
-        foreach (var link in links)
-        {
-            foreach (var snapshot in metadata.Where(item => item.ProviderId == link.ProviderId && item.ExternalIdHash == link.ExternalIdHash &&
-                (item.ProviderTrackIdentityId == null || item.ProviderTrackIdentityId == link.Id) &&
-                (link.Scope == ProviderIdentityScope.Catalog || item.ProviderAccountId == link.ProviderAccountId))
-                .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion))
-            {
-                Song? song;
-                try { song = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, link.ProviderId, "stored"); }
-                catch (JsonException) { continue; }
-                var artists = ArtistIds(song, link.ProviderId, name, soloRecordings.Contains(link.CanonicalRecordingId));
-                if (artists.Ids.Length == 0) continue;
-                // The newest readable copy of the service's song speaks for it, and it votes only when it reports the
-                // library song's ISRC.
-                if (TrackIdentityService.NormalizeLibraryIsrc(song!.Isrc) is { } isrc && libraryIsrcs[link.CanonicalRecordingId].Contains(isrc))
-                    votes.Add((NormalizeProvider(link.ProviderId), link.CanonicalRecordingId, artists.Ids, artists.Named, artists.Name));
-                break;
-            }
-        }
-        var result = new List<SavedLink>();
-        // The evidence is gathered on every full pass and kept with the fingerprint, so a read that wants it while the
-        // songs are unchanged need not read each song's service copy again.
-        var found = new List<LibraryArtistEvidence>();
-        foreach (var provider in votes.GroupBy(item => item.Provider))
-        {
-            // A song linked to several of the service's artists counts against the majority but votes for none.
-            var songs = provider.GroupBy(item => item.Recording).Select(group => (
-                Recording: group.Key,
-                Ids: group.SelectMany(item => item.Artists).Distinct(StringComparer.Ordinal).ToArray(),
-                Named: group.Any(item => item.Named))).ToArray();
-            foreach (var artist in provider.SelectMany(vote => vote.Artists).Distinct(StringComparer.Ordinal))
-            {
-                var shared = songs.Where(song => song.Ids.Length == 1 && song.Ids[0] == artist).ToArray();
-                var recordingsShared = shared.Select(song => song.Recording).ToHashSet();
-                found.Add(new(provider.Key, artist, provider.First(vote => vote.Artists.Contains(artist)).Name, shared.Length,
-                    tracks.Where(track => track.CanonicalRecordingId is { } recording && recordingsShared.Contains(recording))
-                        .DistinctBy(track => track.CanonicalRecordingId).Take(5).Select(track => track.Title).ToArray(), shared.Any(vote => vote.Named)));
-            }
-            var best = songs.Where(song => song.Ids.Length == 1).GroupBy(song => song.Ids[0])
-                .OrderByDescending(group => group.Count()).FirstOrDefault();
-            if (best == null) continue;
-            // One song is enough when the service credits the library's own name; a differently credited artist needs two.
-            var needed = best.Any(song => song.Named) ? 1 : 2;
-            if (best.Count() >= needed && best.Count() * 2 > songs.Length) result.Add(new(provider.Key, best.Key));
-        }
+        var metadata = await snapshots.Where(item => current.Contains(item.Id)).ToArrayAsync(token);
+        var (result, found) = CountVotes(Votes(tracks, links, metadata, name), tracks);
         evidence?.AddRange(found);
         // Albums that proved an artist keep doing so while the library still has their songs; the services are not asked
         // again here, and neither is MusicBrainz. The rest of what was compared is compared anew, now that the songs have changed.
@@ -360,6 +261,137 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
             return worked;
         }
         return ParseLinks(previous.PayloadJson);
+    }
+
+    // The service songs that the artist's library songs are linked to and that this person may use.
+    private static async Task<ProviderTrackIdentityRecord[]> ServiceLinksAsync(AllstarrDbContext db, Guid owner,
+        LibraryTrackRecord[] tracks, CancellationToken token)
+    {
+        var recordings = tracks.Select(item => item.CanonicalRecordingId).OfType<Guid>().Distinct().ToArray();
+        return (await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
+            recordings.Contains(item.CanonicalRecordingId) && item.ResourceKind == ProviderResourceKind.Track &&
+            (item.Scope == ProviderIdentityScope.Catalog || db.ProviderAccounts.Any(account =>
+                account.Id == item.ProviderAccountId && account.Enabled && (account.OwnerUserId == null || account.OwnerUserId == owner))))
+            .ToArrayAsync(token)).Where(CatalogIdentityPolicy.IsPlaybackEligible).OrderBy(item => item.Id).ToArray();
+    }
+
+    private static IQueryable<ExternalMetadataSnapshotRecord> StoredSongs(AllstarrDbContext db, Guid owner,
+        ProtocolExecutionContext context, ProviderTrackIdentityRecord[] links)
+    {
+        var providerIds = links.Select(item => item.ProviderId).Distinct().ToArray();
+        var hashes = links.Select(item => item.ExternalIdHash).Distinct().ToArray();
+        var publicLinks = links.Where(item => item.Scope == ProviderIdentityScope.Catalog).Select(item => item.Id).ToArray();
+        var protocol = context.Protocol.ToString().ToLowerInvariant();
+        return db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
+            (item.OwnerUserId == owner && item.Protocol == protocol && item.BackendInstanceId == context.BackendInstanceId &&
+                item.BackendPrincipalId == context.VerifiedBackendPrincipalId || item.ProviderAccountId == null &&
+                item.ProviderTrackIdentityId != null && publicLinks.Contains(item.ProviderTrackIdentityId.Value)) &&
+            providerIds.Contains(item.ProviderId) && hashes.Contains(item.ExternalIdHash) &&
+            (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") &&
+            (item.ProviderAccountId == null || db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId &&
+                account.Enabled && (account.OwnerUserId == null || account.OwnerUserId == owner))));
+    }
+
+    // The newest stored copy of each service song, by id, without reading what the copies hold.
+    private static async Task<Guid[]> NewestAsync(IQueryable<ExternalMetadataSnapshotRecord> snapshots, CancellationToken token)
+    {
+        var stamps = await snapshots.Select(item => new
+        {
+            item.Id,
+            item.ProviderId,
+            item.ExternalIdHash,
+            item.ProviderAccountId,
+            item.ResourceKind,
+            item.RetrievedAt,
+            item.SnapshotVersion
+        }).ToArrayAsync(token);
+        return stamps.GroupBy(item => (item.ProviderId, item.ExternalIdHash, item.ProviderAccountId, item.ResourceKind))
+            .Select(group => group.OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion).First().Id)
+            .Order().ToArray();
+    }
+
+    // Saved links stand while this is unchanged, so a new or renamed field here makes every artist be worked out again.
+    private static string Fingerprint(LibraryTrackRecord[] tracks, ProviderTrackIdentityRecord[] links, Guid[] snapshots) =>
+        SongRuleRevision + CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
+        {
+            Rule = SongRule,
+            Tracks = tracks.Select(item => new { item.Id, item.CanonicalRecordingId, item.Artist, item.AlbumArtist, Isrc = item.Isrc ?? item.FileIsrc, item.Revision }),
+            Links = links.Select(item => new
+            {
+                item.Id,
+                item.CanonicalRecordingId,
+                item.ProviderAccountId,
+                item.Revision,
+                item.ProviderId,
+                item.ExternalIdHash,
+                item.Scope,
+                item.Verification,
+                item.VerificationMethod
+            }),
+            Snapshots = snapshots
+        }));
+
+    private readonly record struct Vote(string Provider, Guid Recording, string[] Artists, bool Named, string Name);
+
+    // Which of a service's artists each shared song names. A service song shares a library song only when it reports the
+    // library's own ISRC: title, artist and length alone can agree for the songs of two namesakes.
+    private List<Vote> Votes(LibraryTrackRecord[] tracks, ProviderTrackIdentityRecord[] links,
+        ExternalMetadataSnapshotRecord[] metadata, string name)
+    {
+        var soloRecordings = tracks.Where(item => FuzzyMatcher.NormalizeForMatching(item.Artist) == FuzzyMatcher.NormalizeForMatching(name))
+            .Select(item => item.CanonicalRecordingId).OfType<Guid>().ToHashSet();
+        var libraryIsrcs = tracks.Where(item => item.CanonicalRecordingId != null && TrackIdentityService.LibraryIsrc(item) != null)
+            .ToLookup(item => item.CanonicalRecordingId!.Value, item => TrackIdentityService.LibraryIsrc(item)!);
+        var votes = new List<Vote>();
+        foreach (var link in links)
+        {
+            foreach (var snapshot in metadata.Where(item => item.ProviderId == link.ProviderId && item.ExternalIdHash == link.ExternalIdHash &&
+                (item.ProviderTrackIdentityId == null || item.ProviderTrackIdentityId == link.Id) &&
+                (link.Scope == ProviderIdentityScope.Catalog || item.ProviderAccountId == link.ProviderAccountId))
+                .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion))
+            {
+                Song? song;
+                try { song = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, link.ProviderId, "stored"); }
+                catch (JsonException) { continue; }
+                var artists = ArtistIds(song, link.ProviderId, name, soloRecordings.Contains(link.CanonicalRecordingId));
+                if (artists.Ids.Length == 0) continue;
+                // The newest readable copy speaks for the service's song, whether or not it has a vote.
+                if (TrackIdentityService.NormalizeLibraryIsrc(song!.Isrc) is { } isrc && libraryIsrcs[link.CanonicalRecordingId].Contains(isrc))
+                    votes.Add(new(NormalizeProvider(link.ProviderId), link.CanonicalRecordingId, artists.Ids, artists.Named, artists.Name));
+                break;
+            }
+        }
+        return votes;
+    }
+
+    // The artist most of the shared songs name at each service, and the evidence for every artist they name.
+    private static (List<SavedLink> Links, List<LibraryArtistEvidence> Evidence) CountVotes(List<Vote> votes, LibraryTrackRecord[] tracks)
+    {
+        var result = new List<SavedLink>();
+        var found = new List<LibraryArtistEvidence>();
+        foreach (var provider in votes.GroupBy(item => item.Provider))
+        {
+            // A song linked to several of the service's artists counts against the majority but votes for none.
+            var songs = provider.GroupBy(item => item.Recording).Select(group => (
+                Recording: group.Key,
+                Ids: group.SelectMany(item => item.Artists).Distinct(StringComparer.Ordinal).ToArray(),
+                Named: group.Any(item => item.Named))).ToArray();
+            foreach (var artist in provider.SelectMany(vote => vote.Artists).Distinct(StringComparer.Ordinal))
+            {
+                var shared = songs.Where(song => song.Ids.Length == 1 && song.Ids[0] == artist).ToArray();
+                var recordingsShared = shared.Select(song => song.Recording).ToHashSet();
+                found.Add(new(provider.Key, artist, provider.First(vote => vote.Artists.Contains(artist)).Name, shared.Length,
+                    tracks.Where(track => track.CanonicalRecordingId is { } recording && recordingsShared.Contains(recording))
+                        .DistinctBy(track => track.CanonicalRecordingId).Take(5).Select(track => track.Title).ToArray(), shared.Any(vote => vote.Named)));
+            }
+            var best = songs.Where(song => song.Ids.Length == 1).GroupBy(song => song.Ids[0])
+                .OrderByDescending(group => group.Count()).FirstOrDefault();
+            if (best == null) continue;
+            // One song is enough when the service credits the library's own name; a differently credited artist needs two.
+            var needed = best.Any(song => song.Named) ? 1 : 2;
+            if (best.Count() >= needed && best.Count() * 2 > songs.Length) result.Add(new(provider.Key, best.Key));
+        }
+        return (result, found);
     }
 
     // The last saved links for each name, without rechecking the songs behind them, for hot paths such as search.
