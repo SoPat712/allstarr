@@ -73,67 +73,43 @@ public sealed class KeptLyricsReader(
         var roots = GetAllowedRoots(configuration);
         LyricsInfo? plainFallback = null;
 
-        // A canonical recording can be proven from the retained route even when the
-        // caller has no provider alias (or the original source account is retired).
-        if (keptFiles != null && actor != null &&
-            song.CanonicalRecordingId is { } canonical && canonical != Guid.Empty)
+        // The song's own recording comes first: its kept file is known even when no source id is given any more. All ids are
+        // looked up together, since a library song has six or more and few of them lead anywhere.
+        var recordingItem = song.CanonicalRecordingId is { } canonical && canonical != Guid.Empty ? canonical.ToString("D") : null;
+        var sources = identities.Where(identity => identity != null && !string.IsNullOrWhiteSpace(identity.ProviderId) &&
+            !string.IsNullOrWhiteSpace(identity.ExternalId)).Select(identity => (Identity: identity, ItemId: ItemId(identity))).ToArray();
+        IReadOnlyDictionary<string, Guid> recordings = keptFiles == null ? new Dictionary<string, Guid>() : await keptFiles.ResolveForLyricsAsync(actor,
+            sources.Select(source => source.ItemId).Prepend(recordingItem).OfType<string>().ToArray(), cancellationToken);
+        var read = new HashSet<Guid>();
+
+        async Task<(LyricsInfo? Lyrics, bool Timed)> ReadKeptAsync(string? itemId)
         {
-            var kept = await keptFiles.FindForLyricsAsync(actor, canonical.ToString("D"), cancellationToken);
-            if (kept != null)
-            {
-                var text = await ReadKeptSidecarAsync(kept, cancellationToken);
-                if (text != null)
-                {
-                    var candidate = ParseCandidate(song, text, cancellationToken, out var timed);
-                    if (timed) return candidate;
-                    if (candidate != null) plainFallback = candidate;
-                }
-            }
+            // Two ids of one recording lead to the same file.
+            if (itemId == null || !recordings.TryGetValue(itemId, out var recording) || !read.Add(recording) ||
+                await keptFiles!.FindForLyricsAsync(recording, cancellationToken) is not { } kept ||
+                await ReadKeptSidecarAsync(kept, cancellationToken) is not { } text) return default;
+            return (ParseCandidate(song, text, cancellationToken, out var timed), timed);
         }
 
-        foreach (var identity in identities)
+        var (lyrics, isTimed) = await ReadKeptAsync(recordingItem);
+        if (isTimed) return lyrics;
+        plainFallback = lyrics;
+
+        var providers = sources.Select(source => source.Identity.ProviderId).Distinct(StringComparer.Ordinal).ToArray();
+        var externalIds = sources.Select(source => source.Identity.ExternalId).Distinct(StringComparer.Ordinal).ToArray();
+        var downloads = sources.Length == 0 ? null : (await db.DownloadedSongMappings.AsNoTracking()
+            .Where(item => providers.Contains(item.ProviderId) && externalIds.Contains(item.ExternalId))
+            .OrderBy(item => item.AudioQuality).ThenBy(item => item.Id).ToListAsync(cancellationToken))
+            .ToLookup(item => (item.ProviderId, item.ExternalId));
+
+        foreach (var (identity, itemId) in sources)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (identity == null ||
-                string.IsNullOrWhiteSpace(identity.ProviderId) ||
-                string.IsNullOrWhiteSpace(identity.ExternalId))
-                continue;
+            (lyrics, isTimed) = await ReadKeptAsync(itemId);
+            if (isTimed) return lyrics;
+            plainFallback ??= lyrics;
 
-            if (keptFiles != null && actor != null)
-            {
-                KeptRecordingFile? kept;
-                try
-                {
-                    var source = new ProviderExternalResourceId(identity.ProviderId, ProviderResourceKind.Track, identity.ExternalId);
-                    kept = await keptFiles.FindForLyricsAsync(actor,
-                        $"ext-{source.ProviderId}-song-{source.Value}",
-                        cancellationToken);
-                }
-                catch (ArgumentException)
-                {
-                    kept = null;
-                }
-
-                if (kept != null)
-                {
-                    var text = await ReadKeptSidecarAsync(kept, cancellationToken);
-                    if (text != null)
-                    {
-                        var candidate = ParseCandidate(song, text, cancellationToken, out var timed);
-                        if (timed) return candidate;
-                        if (candidate != null) plainFallback ??= candidate;
-                    }
-                }
-            }
-
-            var mappings = await db.DownloadedSongMappings
-                .AsNoTracking()
-                .Where(item => item.ProviderId == identity.ProviderId && item.ExternalId == identity.ExternalId)
-                .OrderBy(item => item.AudioQuality)
-                .ThenBy(item => item.Id)
-                .ToListAsync(cancellationToken);
-
-            foreach (var mapping in mappings)
+            foreach (var mapping in downloads![(identity.ProviderId, identity.ExternalId)])
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!await IsMappingAllowedAsync(db, mapping, identity.ProviderId, listenerId, householdOnly, cancellationToken) ||
@@ -169,6 +145,16 @@ public sealed class KeptLyricsReader(
 
         cancellationToken.ThrowIfCancellationRequested();
         return plainFallback;
+    }
+
+    private static string? ItemId(KeptLyricsIdentity identity)
+    {
+        try
+        {
+            var source = new ProviderExternalResourceId(identity.ProviderId, ProviderResourceKind.Track, identity.ExternalId);
+            return $"ext-{source.ProviderId}-song-{source.Value}";
+        }
+        catch (ArgumentException) { return null; }
     }
 
     private static LyricsInfo? ParseCandidate(Song song, string text, CancellationToken cancellationToken, out bool timed)

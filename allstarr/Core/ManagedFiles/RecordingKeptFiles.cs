@@ -301,20 +301,24 @@ public sealed partial class RecordingKeptFiles(
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    internal async Task<KeptRecordingFile?> FindForLyricsAsync(ProviderActorContext actor, string itemId,
-        CancellationToken cancellationToken)
+    /// <summary>The recording behind each of a song's ids, or nothing for a listener who may not ask.</summary>
+    internal async Task<IReadOnlyDictionary<string, Guid>> ResolveForLyricsAsync(ProviderActorContext actor,
+        IReadOnlyCollection<string> itemIds, CancellationToken cancellationToken)
     {
-        if (actor.EffectiveUserId == null) return null;
+        try { return await ResolveKeptRecordingIdsAsync(actor, itemIds, cancellationToken); }
+        catch (UnauthorizedAccessException) { return new Dictionary<string, Guid>(); }
+    }
+
+    internal async Task<KeptRecordingFile?> FindForLyricsAsync(Guid recordingId, CancellationToken cancellationToken)
+    {
         try
         {
-            var recordingId = await ResolveKeptRecordingIdAsync(actor, itemId, cancellationToken);
-            if (recordingId == null) return null;
             await using var scope = scopes.CreateAsyncScope();
             var candidate = await FindCandidateAsync(scope.ServiceProvider.GetRequiredService<AllstarrDbContext>(),
                 scope.ServiceProvider.GetRequiredService<FilePlacementService>(),
-                scope.ServiceProvider.GetRequiredService<IManagedFileRemovalStore>(), recordingId.Value, true,
+                scope.ServiceProvider.GetRequiredService<IManagedFileRemovalStore>(), recordingId, true,
                 cancellationToken, verifyContent: false);
-            return candidate == null ? null : ToResult(recordingId.Value, candidate.File, candidate.MimeType);
+            return candidate == null ? null : ToResult(recordingId, candidate.File, candidate.MimeType);
         }
         catch (UnauthorizedAccessException) { return null; }
     }

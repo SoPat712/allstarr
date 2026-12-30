@@ -114,28 +114,44 @@ public sealed partial class RecordingKeptFiles
     }
 
     internal async Task<Guid?> ResolveKeptRecordingIdAsync(ProviderActorContext actor, string itemId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        (await ResolveKeptRecordingIdsAsync(actor, [itemId], cancellationToken)).TryGetValue(itemId, out var id) ? id : null;
+
+    /// <summary>The recording behind each item id, for the ids that are known or that one song was kept from.</summary>
+    internal async Task<IReadOnlyDictionary<string, Guid>> ResolveKeptRecordingIdsAsync(ProviderActorContext actor,
+        IReadOnlyCollection<string> itemIds, CancellationToken cancellationToken)
     {
-        if (actor.EffectiveUserId == null) return null;
-        var known = await identities.ResolveRecordingAsync(actor, itemId, cancellationToken);
-        if (known != null) return known.Id;
-        var parsed = LocalLibraryService.ParseExternalResource(itemId);
-        if (!parsed.isExternal || parsed.type != "song") return null;
+        var found = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        if (actor.EffectiveUserId == null || itemIds.Count == 0) return found;
+        foreach (var (itemId, known) in await identities.ResolveRecordingsAsync(actor, itemIds, cancellationToken))
+            if (known != null) found[itemId] = known.Id;
+        var sources = itemIds.Where(itemId => !found.ContainsKey(itemId)).Distinct(StringComparer.Ordinal)
+            .Select(itemId => (ItemId: itemId, Parsed: LocalLibraryService.ParseExternalResource(itemId)))
+            .Where(item => item.Parsed.isExternal && item.Parsed.type == "song").ToArray();
+        if (sources.Length == 0) return found;
+        var providers = sources.Select(item => item.Parsed.provider!).Distinct(StringComparer.Ordinal).ToArray();
+        var externalIds = sources.Select(item => item.Parsed.externalId!).Distinct(StringComparer.Ordinal).ToArray();
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var published = await (from route in db.Set<RecordingKeptRouteEntity>().AsNoTracking()
                                join artifact in db.Set<allstarr.Core.Downloads.ProviderDownloadArtifactEntity>().AsNoTracking()
                                    on route.SourceArtifactId equals artifact.Id
                                join recording in db.CanonicalRecordings.AsNoTracking()
                                    on route.CanonicalRecordingId equals recording.Id
-                               where artifact.ProviderId == parsed.provider && artifact.SourceExternalTrackId == parsed.externalId
-                               select recording.MergedIntoId ?? recording.Id).Distinct().OrderBy(id => id).Take(2).ToArrayAsync(cancellationToken);
-        var adoptedIds = db.Set<LegacyMediaAdoptionRecord>()
-            .Where(adoption => adoption.ProviderId == parsed.provider && adoption.ExternalId == parsed.externalId)
-            .Select(adoption => adoption.CanonicalRecordingId);
-        var adopted = await db.CanonicalRecordings.AsNoTracking().Where(recording => adoptedIds.Contains(recording.Id))
-            .Select(recording => recording.MergedIntoId ?? recording.Id).Distinct().OrderBy(id => id).Take(2).ToArrayAsync(cancellationToken);
-        var candidates = published.Concat(adopted).Distinct().Take(2).ToArray();
-        return candidates.Length == 1 ? candidates[0] : null;
+                               where providers.Contains(artifact.ProviderId) && artifact.SourceExternalTrackId != null &&
+                                   externalIds.Contains(artifact.SourceExternalTrackId)
+                               select new { artifact.ProviderId, ExternalId = artifact.SourceExternalTrackId, RecordingId = recording.MergedIntoId ?? recording.Id })
+            .Distinct().ToArrayAsync(cancellationToken);
+        var adopted = await (from adoption in db.Set<LegacyMediaAdoptionRecord>().AsNoTracking()
+                             join recording in db.CanonicalRecordings.AsNoTracking()
+                                 on adoption.CanonicalRecordingId equals (Guid?)recording.Id
+                             where adoption.ProviderId != null && providers.Contains(adoption.ProviderId) &&
+                                 adoption.ExternalId != null && externalIds.Contains(adoption.ExternalId)
+                             select new { ProviderId = adoption.ProviderId!, ExternalId = adoption.ExternalId!, RecordingId = recording.MergedIntoId ?? recording.Id })
+            .Distinct().ToArrayAsync(cancellationToken);
+        var kept = published.Concat(adopted).ToLookup(item => (item.ProviderId, item.ExternalId), item => item.RecordingId);
+        foreach (var (itemId, parsed) in sources)
+            if (kept[(parsed.provider!, parsed.externalId!)].Distinct().Take(2).ToArray() is [var only]) found[itemId] = only;
+        return found;
     }
 
     private async Task AuthorizeFavoritePublicationAsync(AllstarrDbContext db, DurableJobRecord job,

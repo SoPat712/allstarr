@@ -1,10 +1,15 @@
 using allstarr.Core.Identity;
 using Microsoft.EntityFrameworkCore;
 using allstarr.Core.Downloads;
+using allstarr.Core.ManagedFiles;
+using allstarr.Core.Matching;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
+using allstarr.Models.Lyrics;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace allstarr.Tests;
 
@@ -105,6 +110,39 @@ public sealed partial class RecordingKeptFilesTests
         Assert.NotNull(result);
         Assert.Equal("[00:02.500]Alias words", result.SyncedLyrics);
         Assert.Equal(audio, await File.ReadAllBytesAsync(published.Path));
+    }
+
+    [Fact]
+    public async Task KeptLyricsLookupAsksNoMoreForASongWithManyIds()
+    {
+        UsePhysicalKeptLyricsRoot();
+        var published = await Service().PublishAsync(Request());
+        await File.WriteAllTextAsync(Path.ChangeExtension(published.Path, ".lrc"), "[00:02.500]Alias words");
+        await using (var db = new AllstarrDbContext(database.Options)) await db.ProviderTrackIdentities.ExecuteDeleteAsync();
+        KeptLyricsIdentity kept = new("deezer", "source-track");
+        KeptLyricsIdentity[] unknown = [new("spotify", "a"), new("isrc", "USRC17607839"), new("musicbrainz", "b"), new("tidal", "source-track"), new("deezer", "c")];
+
+        var one = await ReadAsync([kept]);
+        var many = await ReadAsync([.. unknown, kept]);
+
+        Assert.Equal(("[00:02.500]Alias words", one.Questions), (one.Lyrics?.SyncedLyrics, many.Questions));
+        Assert.Equal("[00:02.500]Alias words", many.Lyrics?.SyncedLyrics);
+        Assert.Null((await ReadAsync(unknown)).Lyrics);
+
+        async Task<(LyricsInfo? Lyrics, int Questions)> ReadAsync(KeptLyricsIdentity[] ids)
+        {
+            var probe = new IdentityReadProbe();
+            var counted = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
+                .UseSqlite(database.ConnectionString).AddInterceptors(new SqlitePragmaInterceptor(), probe).Options);
+            var ready = new DurableStorageState(database.StorageOptions);
+            ready.Set(DurableStorageReadiness.Ready);
+            var clock = new SystemPlatformClock();
+            var files = new RecordingKeptFiles(counted, artifacts, services.GetRequiredService<IServiceScopeFactory>(), placement,
+                new TrackIdentityService(counted, ready, clock), clock, audioVerifier: FixtureAudioVerifier.Instance);
+            var lyrics = await new KeptLyricsReader(counted, new ConfigurationBuilder().Build(), files)
+                .ReadAsync(LyricsContext(other), new() { Id = "library-song", IsLocal = true, Title = "Song", Artist = "Artist" }, ids);
+            return (lyrics, probe.Reads);
+        }
     }
 
     [Fact]

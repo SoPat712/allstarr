@@ -83,7 +83,8 @@ public sealed partial class LegacyEnvMigrationServiceTests
         Assert.NotNull(read?.Content);
         using (var stream = read!.Content!) using (var text = new StreamReader(stream))
             Assert.Equal("original fixture bytes", await text.ReadToEndAsync());
-        Assert.Equal(known, (await reader.FindForLyricsAsync(actor, "ext-deezer-123", default))!.Path);
+        Assert.Equal(known, (await reader.FindForLyricsAsync(
+            Assert.Single(await reader.ResolveForLyricsAsync(actor, ["ext-deezer-123"], default)).Value, default))!.Path);
         Assert.Null(await reader.FindAsync(new(ProviderActorKind.PublicRead, null), read.File.RecordingId));
         Assert.Equal("Song", (await reader.FindSongAsync(actor, "ext-deezer-song-123"))!.Title);
     }
@@ -111,7 +112,8 @@ public sealed partial class LegacyEnvMigrationServiceTests
         Assert.Equal(path, read.File.Path);
         Assert.Equal("Song", (await reader.FindSongAsync(actor, "ext-squidwtf-song-123456"))!.Title);
         Assert.Equal("Song", (await reader.FindSongAsync(actor, "ext-squidwtf-123456"))!.Title);
-        Assert.Equal(path, (await reader.FindForLyricsAsync(actor, "ext-squidwtf-song-123456", default))!.Path);
+        Assert.Equal(path, (await reader.FindForLyricsAsync(
+            Assert.Single(await reader.ResolveForLyricsAsync(actor, ["ext-squidwtf-song-123456"], default)).Value, default))!.Path);
         // Another number from the same old source is a different song and must never open this file.
         Assert.Null(await reader.FindSongAsync(actor, "ext-squidwtf-song-654321"));
         Assert.Null(await reader.OpenForPlaybackAsync(actor, new("squidwtf", ProviderResourceKind.Track, "654321"), false));
