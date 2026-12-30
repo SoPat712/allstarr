@@ -4,7 +4,6 @@ using allstarr.Core.ClientApi;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using System.Net;
-using System.Diagnostics;
 using allstarr.Core.Health;
 using allstarr.Core.Music;
 using System.Collections.Immutable;

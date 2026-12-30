@@ -1,4 +1,3 @@
-using allstarr.Core.Health;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
 using allstarr.Models.Domain;

@@ -8,11 +8,9 @@ using allstarr.Core.Matching;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using allstarr.Core.ClientApi;
-using allstarr.Core.Music;
 using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Storage;
-using allstarr.Core.ManagedFiles;
 
 namespace allstarr.Core.Protocols;
 

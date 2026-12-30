@@ -7,7 +7,6 @@ using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
-using allstarr.Models.Domain;
 using SourcePlan = allstarr.Core.Routing.ProviderRoutePlan<allstarr.Core.Capabilities.IProviderStreamingCapability>;
 
 namespace allstarr.Core.Protocols;

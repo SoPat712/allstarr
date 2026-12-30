@@ -10,7 +10,6 @@ using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Services.Subsonic;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Protocols.Subsonic;
 
