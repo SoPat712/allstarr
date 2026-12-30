@@ -81,8 +81,8 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
         finally { gate.Release(); }
     }
 
-    // A folder of a library that was removed was offered for good. It goes once the media server no longer reads it, it is
-    // gone from the disk as well, and nobody adds songs to it.
+    // A folder of a removed library goes once the media server no longer reads it, it is gone from the disk as well, and
+    // nobody adds songs to it.
     private async Task<bool> DropLeftOversAsync(List<PromotionRoot> approved, IReadOnlySet<string>? listed, CancellationToken token)
     {
         var gone = listed == null ? [] : approved.Where(root => root.BackendPath is { Length: > 0 } path &&

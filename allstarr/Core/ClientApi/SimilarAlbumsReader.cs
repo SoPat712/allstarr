@@ -270,7 +270,7 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
             .Where(source => execution.Policy?.IsAutomatic(source) != false)
             .Distinct(StringComparer.Ordinal).Take(4).ToArray();
         // The first source in order with related artists answers. While a source is still answering, the next one is
-        // asked as well after a short wait, so a slow or empty source early in the order no longer holds back the rest.
+        // asked as well after a short wait, so a slow or empty source doesn't hold back the rest.
         using var answered = CancellationTokenSource.CreateLinkedTokenSource(execution.CancellationToken);
         var asking = ClientApiV2.V2AutoplayReader.Bounded(execution, execution.Deadline, answered.Token);
         var lookups = new Task<IReadOnlyList<Artist>>?[sources.Length];

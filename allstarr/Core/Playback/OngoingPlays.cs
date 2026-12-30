@@ -3,9 +3,9 @@ using allstarr.Core.ListeningHistory;
 namespace allstarr.Core.Playback;
 
 /// <summary>
-/// Which play a report belongs to when it names no play session, as Feishin's never do. The time less the position
-/// alone used to decide it, so a pause, a skip ahead or a wrong position made two listens of one play, and two scrobbles.
-/// Reports of one song on one device are one play until it starts over, or stops and isn't heard of again.
+/// Which play a report belongs to when it names no play session, as Feishin's never do. Reports of one song on one device
+/// are one play until it starts over, or stops and isn't heard of again: a pause, a skip ahead or a wrong position isn't
+/// a second listen.
 /// </summary>
 internal sealed class OngoingPlays
 {

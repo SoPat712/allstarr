@@ -533,8 +533,8 @@ public sealed partial class ProtocolProviderGateway(
         var rows = CollapseMetadataSearchTracks(songs.Where(song => !hidden.Contains(song)).ToArray(),
             providerOrder, searchOrder, policy, protocol, evidence);
         KeepSearchCopies(protocol, rows, songs, policy);
-        // A row of several copies stands where the best placed of them did. It used to stand where the copy it shows did, and
-        // the better a song is known, the more albums have it: the hit a service listed first came eleventh.
+        // A row of several copies stands where the best placed of them did, not where the copy it shows did: a hit is on many
+        // albums, and the copy shown is often not the one its service lists first.
         var places = new Dictionary<ProviderExternalResourceId, (int Service, int Row)>();
         var own = new Dictionary<Song, (int Service, int Row)>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < songs.Count; index++)

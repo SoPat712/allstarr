@@ -3,9 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
 
-// Descriptions of a song used to be stored again whenever two callers knew it a little differently, for some songs
-// more than a thousand times. A description that was stored again later, word for word and for the same source, says
-// nothing new, so only the latest of each stays. Whatever another record points at stays too.
+// A description of a song that was stored again later, word for word and for the same source, says nothing new, so only
+// the latest of each stays. Whatever another record points at stays too.
 internal static class SongMetadataRetention
 {
     private const int Batch = 500;
