@@ -284,6 +284,33 @@ public sealed partial class LibraryPromotionTests
         Assert.Equal(6, (await configured.ReadAsync()).Length);
     }
 
+    [Fact]
+    public async Task PromotionFolders_ASavedListCanBeChangedAgain()
+    {
+        await SetPromotionRoleAsync(true, false);
+        var configuration = new ConfigurationBuilder().Build();
+        var configured = new PromotionRoots(new DurableRuntimeSettingsService(factory, configuration, new SystemPlatformClock(),
+            new RuntimeSettingsChangeSignal()), factory, configuration);
+        PromotionRoot Root(string name)
+        {
+            var path = Path.Combine(directory, name);
+            Directory.CreateDirectory(path);
+            return new(Guid.NewGuid(), name, path, path, name);
+        }
+        var (kept, removed, added) = (Root("kept"), Root("removed"), Root("added"));
+        var discovered = new HashSet<string>(StringComparer.Ordinal) { kept.Path, removed.Path, added.Path };
+        await configured.SaveAsync(owner, [kept, removed], default, discovered);
+
+        Directory.Delete(removed.Path);
+        using var client = new HttpClient(new FolderResponseHandler(JsonSerializer.Serialize(new[]
+            { new { ItemId = "kept", Name = "kept", CollectionType = "music", Locations = new[] { kept.Path } } })));
+        await FolderDiscovery(configured, client).ReadAsync(FolderSession(true));
+        Assert.Equal([kept], await configured.ReadAsync());
+
+        await configured.SaveAsync(owner, [kept, added], default, discovered);
+        Assert.Equal([kept, added], await configured.ReadAsync());
+    }
+
     [Theory]
     [InlineData("music", true)]
     [InlineData("music,private", false)]
@@ -334,13 +361,19 @@ public sealed partial class LibraryPromotionTests
     private PromotionRoots FolderRoots(PromotionRoot[] approved, string? allowed = null, string? minimumFree = null)
     {
         var current = JsonSerializer.Serialize(approved);
+        var revision = 1L;
         var durable = new Mock<IDurableRuntimeSettings>();
         durable.Setup(item => item.GetAsync(PromotionRoots.Key, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new EffectiveRuntimeSetting(PromotionRoots.Key, RuntimeSettingValueType.String,
-                current, current, RuntimeSettingOrigin.Durable, 1, "test", null, null));
+                current, current, RuntimeSettingOrigin.Durable, revision, "test", null, null));
         durable.Setup(item => item.ApplyBatchAsync(It.IsAny<IReadOnlyList<RuntimeSettingWrite>>(), "promotion",
                 It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<RuntimeSettingWrite>, string, Guid?, CancellationToken>((writes, _, _, _) => current = writes.Single().RawValue)
+            .Callback<IReadOnlyList<RuntimeSettingWrite>, string, Guid?, CancellationToken>((writes, _, _, _) =>
+            {
+                // As the real store does: a saved value is replaced only by a write that names its revision.
+                if (writes.Single().ExpectedRevision != revision) throw new RuntimeSettingConflictException("Another revision is saved.");
+                (current, revision) = (writes.Single().RawValue, revision + 1);
+            })
             .ReturnsAsync(new RuntimeSettingBatchResult([], 1));
         return new(durable.Object, factory, new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?> { ["Promotion:AllowedBase"] = allowed, ["Promotion:MinimumFreeBytes"] = minimumFree }).Build());

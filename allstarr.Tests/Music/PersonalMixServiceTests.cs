@@ -695,6 +695,10 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         Assert.Equal(403, Assert.IsType<StatusCodeResult>(await listener.SetPublishSetting(new(true), default)).StatusCode);
         Assert.IsType<OkObjectResult>(await Controller(owner, true).List());
         Assert.IsType<OkObjectResult>(await Controller(owner, true).DryRun(other));
+        // The saved choice is replaced by its revision, or the store refuses every change after the first.
+        Assert.IsType<OkObjectResult>(await Controller(owner, true).SetPublishSetting(new(false), default));
+        settings.Verify(item => item.ApplyBatchAsync(It.Is<IReadOnlyList<RuntimeSettingWrite>>(writes => writes.Single() ==
+            new RuntimeSettingWrite(PersonalMixService.PublishKey, "false", 1)), "mixes", owner, It.IsAny<CancellationToken>()));
         Assert.Equal("true", RuntimeSettingCatalog.Require(PersonalMixService.PublishKey).DefaultValue);
     }
 

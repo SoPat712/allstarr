@@ -19,8 +19,14 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
         IConfiguration configuration, Func<string, long?> readFreeBytes) : this(settings, factory, configuration) =>
         this.readFreeBytes = readFreeBytes;
 
-    public async Task<PromotionRoot[]> ReadAsync(CancellationToken token = default) =>
-        JsonSerializer.Deserialize<PromotionRoot[]>((string)(await settings.GetAsync(Key, token)).Value) ?? [];
+    public async Task<PromotionRoot[]> ReadAsync(CancellationToken token = default) => (await ReadSavedAsync(token)).Roots;
+
+    // A saved list is only replaced by a write that names the revision it read.
+    private async Task<(PromotionRoot[] Roots, long? Revision)> ReadSavedAsync(CancellationToken token)
+    {
+        var saved = await settings.GetAsync(Key, token);
+        return (JsonSerializer.Deserialize<PromotionRoot[]>((string)saved.Value) ?? [], saved.Revision);
+    }
 
     public async Task SaveAsync(Guid actor, PromotionRoot[] roots, CancellationToken token = default,
         IReadOnlySet<string>? discoveredBackendPaths = null)
@@ -33,7 +39,7 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
                 throw new UnauthorizedAccessException("Administrator permissions required.");
             if (roots.Length > 16 || roots.Select(item => item.Id).Distinct().Count() != roots.Length)
                 throw new ArgumentException("Choose at most sixteen distinct library roots.");
-            var approved = await ReadAsync(token);
+            var (approved, revision) = await ReadSavedAsync(token);
             foreach (var root in roots)
             {
                 if ((!AllowedBaseConfigured || !string.IsNullOrWhiteSpace(root.BackendPath)) &&
@@ -45,7 +51,7 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
                 if (!approved.Any(item => SameLocation(item, root) && item.Name == root.Name)) Validate(root);
             }
             var normalized = roots.Select(root => root with { Path = System.IO.Path.GetFullPath(root.Path) }).ToArray();
-            await settings.ApplyBatchAsync([new(Key, JsonSerializer.Serialize(normalized))], "promotion", actor, token);
+            await settings.ApplyBatchAsync([new(Key, JsonSerializer.Serialize(normalized), revision)], "promotion", actor, token);
         }
         finally { gate.Release(); }
     }
@@ -57,7 +63,8 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
         await gate.WaitAsync(token);
         try
         {
-            var approved = (await ReadAsync(token)).ToList();
+            var (saved, revision) = await ReadSavedAsync(token);
+            var approved = saved.ToList();
             var changed = await DropLeftOversAsync(approved, listed, token);
             foreach (var root in discovered)
             {
@@ -68,7 +75,7 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
                 changed = true;
             }
             if (changed)
-                await settings.ApplyBatchAsync([new(Key, JsonSerializer.Serialize(approved))], "promotion", null, token);
+                await settings.ApplyBatchAsync([new(Key, JsonSerializer.Serialize(approved), revision)], "promotion", null, token);
             return approved.ToArray();
         }
         finally { gate.Release(); }

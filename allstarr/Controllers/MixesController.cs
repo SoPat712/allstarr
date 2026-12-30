@@ -133,7 +133,8 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
 
     [HttpPut("publish-setting")]
     public Task<IActionResult> SetPublishSetting(MixPublishSetting request, CancellationToken token) => ExecuteAsync(async user =>
-        await settings.ApplyBatchAsync([new(PersonalMixService.PublishKey, request.Enabled ? "true" : "false")], "mixes", user.Id, token), token, true);
+        await settings.ApplyBatchAsync([new(PersonalMixService.PublishKey, request.Enabled ? "true" : "false",
+            (await settings.GetAsync(PersonalMixService.PublishKey, token)).Revision)], "mixes", user.Id, token), token, true);
 
     [HttpPost("dry-run")]
     public Task<IActionResult> DryRun([FromQuery] Guid listenerId, [FromQuery] string? timeZoneId = null, CancellationToken token = default) =>
