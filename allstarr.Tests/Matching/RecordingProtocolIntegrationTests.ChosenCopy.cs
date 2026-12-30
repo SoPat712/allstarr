@@ -52,10 +52,13 @@ public sealed partial class TrackIdentityServiceTests
         var (gateway, context) = await ServiceAwayAsync(new() { AudioSource = true, OwnAudioPlays = true, ChosenHangs = true, Deadline = TimeSpan.FromSeconds(8) },
             ListedSong, "tidal");
         await ChooseCopyAsync("qobuz", "chosen", _userA);
+        using var timing = new PlaybackStartTimings(TimeProvider.System);
+        timing.Enter(); timing.Enable();
 
         var opened = await gateway.OpenStreamAsync(context(), "tidal", "shown", ProviderAudioQuality.Any, null).WaitAsync(TimeSpan.FromSeconds(20));
 
         Assert.Equal("shown", opened!.ServingExternalId);
+        Assert.Equal([("qobuz", PlaybackAttemptOutcome.TimedOut)], timing.Attempts.Select(attempt => (attempt.Provider, attempt.Outcome)));
         Assert.Equal(4, (await opened.Response.Content.ReadAsByteArrayAsync()).Length);
         opened.Response.Dispose();
     }

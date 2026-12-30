@@ -73,14 +73,30 @@ public sealed partial class ProtocolProviderGateway
             var start = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken);
             using var limit = new CancellationTokenSource(share, clock);
             using var overdue = limit.Token.Register(start.Cancel);
-            var opened = await OpenSourceAsync(protocol.Within(start.Token) with { RequestedItemId = PickedItemId(protocol, providerId, externalId) },
-                copy.ProviderId, copy.Value, quality, rangeHeader, headOnly, standsIn: true, chosen: itsServiceOnly);
+            ProtocolProviderStream? opened;
+            try
+            {
+                opened = await OpenSourceAsync(protocol.Within(start.Token) with { RequestedItemId = PickedItemId(protocol, providerId, externalId) },
+                    copy.ProviderId, copy.Value, quality, rangeHeader, headOnly, standsIn: true, chosen: itsServiceOnly);
+            }
+            catch (OperationCanceledException) when (!protocol.CancellationToken.IsCancellationRequested)
+            {
+                TooSlow();
+                throw;
+            }
             overdue.Dispose();
             // The time ran out in the moment it opened: this stream would break off at once.
             if (opened == null || !start.IsCancellationRequested) return opened;
             opened.Response.Dispose();
             protocol.CancellationToken.ThrowIfCancellationRequested();
+            TooSlow();
             return null;
+
+            // The listener asked for this source by name, so the play says why another one is heard.
+            void TooSlow()
+            {
+                if (itsServiceOnly) NoteAttempt(protocol, NormalizeProvider(copy.ProviderId), new(ProviderErrorKind.TransientFailure), timedOut: true, elapsed: share);
+            }
         }
 
         async Task<bool> IsSameRecordingAsync(ProviderExternalResourceId copy) =>
