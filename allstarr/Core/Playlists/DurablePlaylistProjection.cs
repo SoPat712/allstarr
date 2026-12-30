@@ -321,6 +321,79 @@ public sealed class DurablePlaylistProjectionReader(
             .Select(group => group.OrderByDescending(item => item.SnapshotVersion)
                 .ThenByDescending(item => item.RetrievedAt).First()).ToArrayAsync(cancellationToken);
         if (snapshots.Length == 0) return;
+        var countOnly = summaries != null;
+        var rows = await ReadPublishedRowsAsync(database, snapshots, countOnly, cancellationToken);
+        var runs = await ReadPublishedRunsAsync(database, snapshots, countOnly, cancellationToken);
+        foreach (var viewerSnapshots in snapshots.GroupBy(item => viewerUserId ?? ownerUserId ?? item.OwnerUserId))
+        {
+            var viewer = viewerSnapshots.Key;
+            var access = await libraryAccess.ResolveUserAsync(viewer, cancellationToken);
+            var policy = effectivePolicies == null ? null : await effectivePolicies.ResolveForUserAsync(viewer, cancellationToken);
+            var providerOrder = providerGateway == null ? null : access.Context?.Actor is { } actor
+                ? await providerGateway.GetPlayableProviderOrderAsync(actor, cancellationToken) : [];
+            var overrideRecords = await ManualTrackOverrides.LoadAsync(database, viewer, rows.External, cancellationToken);
+            var overrides = ManualTrackOverrides.Index(rows.External, overrideRecords, viewer);
+            if (countOnly) await WithRejectionCandidatesAsync(database, rows.Entries, rows.Matches, overrides, cancellationToken);
+            var viewerRoutes = new Dictionary<(string Backend, string Protocol), TrackRouteLibrary>();
+            foreach (var snapshot in viewerSnapshots)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var playlist = SelectPublished(rows, snapshot, overrides, providerOrder, policy);
+                var link = playlist.Link;
+                var libraryScope = (link.TargetBackendInstanceId, link.TargetProtocol);
+                if (!viewerRoutes.TryGetValue(libraryScope, out var routes))
+                {
+                    routes = await RouteLibraryAsync(database, access, link.TargetBackendInstanceId, link.TargetProtocol, cancellationToken);
+                    viewerRoutes.Add(libraryScope, routes);
+                }
+                if (summaries != null) summaries[link.Id] = Summarize(playlist, runs, routes, policy, preferLocalCopies);
+                else result![link.Id] = await ProjectPublishedAsync(database, playlist, rows, runs, routes, policy, preferLocalCopies, cancellationToken);
+            }
+        }
+    }
+
+    // The rows of all asked-for playlists, read together.
+    private sealed record PublishedRows(
+        Dictionary<Guid, PlaylistLinkRecord> Links,
+        PlaylistSourceEntryRecord[] Entries,
+        ILookup<Guid, PlaylistSourceEntryRecord> EntriesBySnapshot,
+        ExternalMetadataSnapshotRecord[] External,
+        Dictionary<Guid, ProviderTrackIdentityRecord> ScopedSources,
+        Dictionary<Guid, ProviderTrackIdentityRecord> LinkedSources,
+        TrackMatchRecord[] Matches,
+        ILookup<Guid, ProviderTrackIdentityRecord> IdentitiesByRecording,
+        Dictionary<Guid, long?> Durations);
+
+    private sealed record PublishedRuns(
+        PlaylistSyncRunRecord[] Latest,
+        Dictionary<Guid, int> Materialized,
+        Dictionary<(Guid LinkId, Guid OwnerUserId), DateTimeOffset?> CompletedAt,
+        Dictionary<(Guid LinkId, Guid OwnerUserId), int> SourceVersions);
+
+    // One playlist's share of those rows, with this listener's picks and service order.
+    private sealed record PublishedPlaylist(
+        PlaylistLinkRecord Link,
+        PlaylistSourceSnapshotRecord Snapshot,
+        PlaylistSourceEntryRecord[] Entries,
+        Dictionary<Guid, ExternalMetadataSnapshotRecord> External,
+        Dictionary<Guid, ProviderTrackIdentityRecord> Sources,
+        Dictionary<Guid, TrackMatchRecord> Matches,
+        RecordingProviderIdentities Identities,
+        IReadOnlyList<string> ProviderOrder,
+        Dictionary<Guid, ManualTrackOverrideLayers> Overrides)
+    {
+        public ExternalMetadataSnapshotRecord ExternalOf(int index) => External[Entries[index].ExternalMetadataSnapshotId];
+
+        public TrackMatchRecord? MatchOf(int index) =>
+            Entries[index].PublishedTrackMatchId is { } id ? Matches.GetValueOrDefault(id) : null;
+
+        public PlaylistSyncRunRecord? RunIn(PublishedRuns runs) => runs.Latest.SingleOrDefault(item =>
+            item.PlaylistSourceSnapshotId == Snapshot.Id && item.PlaylistLinkId == Link.Id && item.OwnerUserId == Snapshot.OwnerUserId);
+    }
+
+    private static async Task<PublishedRows> ReadPublishedRowsAsync(AllstarrDbContext database,
+        PlaylistSourceSnapshotRecord[] snapshots, bool countOnly, CancellationToken cancellationToken)
+    {
         var linkIds = snapshots.Select(item => item.PlaylistLinkId).ToArray();
         var snapshotIds = snapshots.Select(item => item.Id).ToArray();
         var links = await database.PlaylistLinks.AsNoTracking()
@@ -328,7 +401,6 @@ public sealed class DurablePlaylistProjectionReader(
         var entries = await database.PlaylistSourceEntries.AsNoTracking()
             .Where(item => EF.Parameter(snapshotIds).Contains(item.PlaylistSourceSnapshotId))
             .OrderBy(item => item.SourcePosition).ToArrayAsync(cancellationToken);
-        var entriesBySnapshot = entries.ToLookup(item => item.PlaylistSourceSnapshotId);
         var externalIds = entries.Select(item => item.ExternalMetadataSnapshotId).Distinct().ToArray();
         var external = await database.ExternalMetadataSnapshots.AsNoTracking()
             .Where(item => EF.Parameter(externalIds).Contains(item.Id)).ToArrayAsync(cancellationToken);
@@ -349,7 +421,7 @@ public sealed class DurablePlaylistProjectionReader(
             .Select(item => item.PublishedTrackMatchId!.Value).Distinct().ToArray();
         var matchQuery = database.TrackMatches.AsNoTracking().Where(item => EF.Parameter(matchIds).Contains(item.Id));
         // Counting reads no candidates up front: only a rejection can depend on them, and those are read below.
-        var matches = await (summaries != null ? PlaylistMatchReads.WithoutCandidates(matchQuery)
+        var matches = await (countOnly ? PlaylistMatchReads.WithoutCandidates(matchQuery)
             : PlaylistMatchReads.WithoutLibraryCandidates(matchQuery)).ToArrayAsync(cancellationToken);
         var canonicalIds = scopedSources.Values.Select(item => item.CanonicalRecordingId)
             .Concat(matches.Where(item => item.CanonicalRecordingId.HasValue).Select(item => item.CanonicalRecordingId!.Value))
@@ -358,12 +430,20 @@ public sealed class DurablePlaylistProjectionReader(
             .Where(item => EF.Parameter(canonicalIds).Contains(item.CanonicalRecordingId) &&
                 item.ResourceKind == ProviderResourceKind.Track &&
                 (item.Verification == ProviderIdentityVerification.Verified || item.Verification == ProviderIdentityVerification.Pinned));
-        var identities = await (summaries != null ? RoutingColumns(identityQuery) : identityQuery).ToArrayAsync(cancellationToken);
-        var identitiesByRecording = identities.ToLookup(item => item.CanonicalRecordingId);
+        var identities = await (countOnly ? RoutingColumns(identityQuery) : identityQuery).ToArrayAsync(cancellationToken);
         // Lengths are only shown with the songs.
-        var durations = summaries != null ? new Dictionary<Guid, long?>() : await database.CanonicalRecordings.AsNoTracking()
+        var durations = countOnly ? new Dictionary<Guid, long?>() : await database.CanonicalRecordings.AsNoTracking()
             .Where(item => EF.Parameter(canonicalIds).Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.DurationMilliseconds, cancellationToken);
+        return new(links, entries, entries.ToLookup(item => item.PlaylistSourceSnapshotId), external, scopedSources, linkedSources,
+            matches, identities.ToLookup(item => item.CanonicalRecordingId), durations);
+    }
+
+    private static async Task<PublishedRuns> ReadPublishedRunsAsync(AllstarrDbContext database,
+        PlaylistSourceSnapshotRecord[] snapshots, bool countOnly, CancellationToken cancellationToken)
+    {
+        var linkIds = snapshots.Select(item => item.PlaylistLinkId).ToArray();
+        var snapshotIds = snapshots.Select(item => item.Id).ToArray();
         // Only current-generation terminal runs and aggregate summary metadata are needed by list callers.
         var runs = await database.PlaylistSyncRuns.AsNoTracking()
             .Where(item => EF.Parameter(snapshotIds).Contains(item.PlaylistSourceSnapshotId) &&
@@ -383,110 +463,98 @@ public sealed class DurablePlaylistProjectionReader(
                 (item.State == PlaylistSyncState.Succeeded || item.State == PlaylistSyncState.PartiallySucceeded))
             .GroupBy(item => new { item.PlaylistLinkId, item.OwnerUserId })
             .Select(group => new { group.Key.PlaylistLinkId, group.Key.OwnerUserId, CompletedAt = group.Max(item => item.CompletedAt) })
-            .ToArrayAsync(cancellationToken);
-        var versions = summaries != null ? [] : await database.PlaylistSourceSnapshots.AsNoTracking()
+            .ToDictionaryAsync(item => (item.PlaylistLinkId, item.OwnerUserId), item => item.CompletedAt, cancellationToken);
+        var versions = countOnly ? [] : await database.PlaylistSourceSnapshots.AsNoTracking()
             .Where(item => EF.Parameter(linkIds).Contains(item.PlaylistLinkId))
             .GroupBy(item => new { item.PlaylistLinkId, item.OwnerUserId })
             .Select(group => new { group.Key.PlaylistLinkId, group.Key.OwnerUserId, Version = group.Max(item => item.SnapshotVersion) })
-            .ToArrayAsync(cancellationToken);
-        foreach (var viewerSnapshots in snapshots.GroupBy(item => viewerUserId ?? ownerUserId ?? item.OwnerUserId))
+            .ToDictionaryAsync(item => (item.PlaylistLinkId, item.OwnerUserId), item => item.Version, cancellationToken);
+        return new(runs, materialized, completed, versions);
+    }
+
+    private static PublishedPlaylist SelectPublished(PublishedRows rows, PlaylistSourceSnapshotRecord snapshot,
+        IReadOnlyDictionary<Guid, ManualTrackOverrideLayers> overrides, IReadOnlyList<string>? providerOrder, EffectiveProviderPolicySnapshot? policy)
+    {
+        var link = rows.Links[snapshot.PlaylistLinkId];
+        if (link.OwnerUserId != snapshot.OwnerUserId || link.ProviderAccountId != snapshot.ProviderAccountId)
+            throw new InvalidOperationException("The published playlist source does not match its link.");
+        var entries = rows.EntriesBySnapshot[snapshot.Id].ToArray();
+        var externalIds = entries.Select(item => item.ExternalMetadataSnapshotId).ToHashSet();
+        var external = rows.External.Where(item => externalIds.Contains(item.Id) &&
+            item.OwnerUserId == snapshot.OwnerUserId && item.ProviderAccountId == link.ProviderAccountId &&
+            item.BackendInstanceId == link.TargetBackendInstanceId).ToDictionary(item => item.Id);
+        var matchIds = entries.Select(item => item.PublishedTrackMatchId).ToHashSet();
+        var matches = rows.Matches.Where(item => matchIds.Contains(item.Id) && item.OwnerUserId == snapshot.OwnerUserId)
+            .ToDictionary(item => item.Id);
+        var sources = rows.ScopedSources.Where(item => external.ContainsKey(item.Key)).ToDictionary();
+        var canonicalIds = sources.Values.Select(item => item.CanonicalRecordingId)
+            .Concat(matches.Values.Where(item => item.CanonicalRecordingId.HasValue)
+                .Select(item => item.CanonicalRecordingId!.Value)).ToHashSet();
+        var identities = canonicalIds.SelectMany(id => rows.IdentitiesByRecording[id]).ToArray();
+        var picks = overrides.Where(item => external.ContainsKey(item.Key)).ToDictionary();
+        var order = providerOrder ?? new[] { link.SourceProviderId }
+            .Concat(identities.Select(item => item.ProviderId))
+            .Concat(picks.Values.Select(item => item.Effective?.TargetProviderId).OfType<string>())
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (providerOrder == null && policy != null)
+            order = policy.ApplyProviderAvailability(ProviderCapabilityKind.Streaming, order);
+        return new(link, snapshot, entries, external, sources, matches, new RecordingProviderIdentities(identities), order, picks);
+    }
+
+    // Each song is routed as for its full projection; a service song's candidates only add its length, so they aren't read.
+    private static DurablePlaylistSummary Summarize(PublishedPlaylist playlist, PublishedRuns runs, TrackRouteLibrary routes,
+        EffectiveProviderPolicySnapshot? policy, bool preferLocalCopies)
+    {
+        var (link, snapshot, run) = (playlist.Link, playlist.Snapshot, playlist.RunIn(runs));
+        var counts = new PlaylistProjectionCounts.Builder(link.TargetProtocol);
+        for (var index = 0; index < playlist.Entries.Length; index++)
         {
-            var viewer = viewerSnapshots.Key;
-            var access = await libraryAccess.ResolveUserAsync(viewer, cancellationToken);
-            var policy = effectivePolicies == null ? null : await effectivePolicies.ResolveForUserAsync(viewer, cancellationToken);
-            var providerOrder = providerGateway == null ? null : access.Context?.Actor is { } actor
-                ? await providerGateway.GetPlayableProviderOrderAsync(actor, cancellationToken) : [];
-            var overrideRecords = await ManualTrackOverrides.LoadAsync(database, viewer, external, cancellationToken);
-            var overrides = ManualTrackOverrides.Index(external, overrideRecords, viewer);
-            if (summaries != null) await WithRejectionCandidatesAsync(database, entries, matches, overrides, cancellationToken);
-            var viewerRoutes = new Dictionary<(string Backend, string Protocol), TrackRouteLibrary>();
-            foreach (var snapshot in viewerSnapshots)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var link = links[snapshot.PlaylistLinkId];
-                if (link.OwnerUserId != snapshot.OwnerUserId || link.ProviderAccountId != snapshot.ProviderAccountId)
-                    throw new InvalidOperationException("The published playlist source does not match its link.");
-                var currentEntries = entriesBySnapshot[snapshot.Id].ToArray();
-                var currentExternalIds = currentEntries.Select(item => item.ExternalMetadataSnapshotId).ToHashSet();
-                var currentExternal = external.Where(item => currentExternalIds.Contains(item.Id) &&
-                    item.OwnerUserId == snapshot.OwnerUserId && item.ProviderAccountId == link.ProviderAccountId &&
-                    item.BackendInstanceId == link.TargetBackendInstanceId).ToDictionary(item => item.Id);
-                var currentMatchIds = currentEntries.Select(item => item.PublishedTrackMatchId).ToHashSet();
-                var currentMatches = matches.Where(item => currentMatchIds.Contains(item.Id) && item.OwnerUserId == snapshot.OwnerUserId)
-                    .ToDictionary(item => item.Id);
-                var currentSources = scopedSources.Where(item => currentExternal.ContainsKey(item.Key)).ToDictionary();
-                var currentCanonicalIds = currentSources.Values.Select(item => item.CanonicalRecordingId)
-                    .Concat(currentMatches.Values.Where(item => item.CanonicalRecordingId.HasValue)
-                        .Select(item => item.CanonicalRecordingId!.Value)).ToHashSet();
-                var currentIdentities = currentCanonicalIds.SelectMany(id => identitiesByRecording[id]).ToArray();
-                var currentOverrides = overrides.Where(item => currentExternal.ContainsKey(item.Key)).ToDictionary();
-                IReadOnlyList<string> currentOrder = providerOrder ?? new[] { link.SourceProviderId }
-                    .Concat(currentIdentities.Select(item => item.ProviderId))
-                    .Concat(currentOverrides.Values.Select(item => item.Effective?.TargetProviderId).OfType<string>())
-                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-                if (providerOrder == null && policy != null)
-                    currentOrder = policy.ApplyProviderAvailability(ProviderCapabilityKind.Streaming, currentOrder);
-                var libraryScope = (link.TargetBackendInstanceId, link.TargetProtocol);
-                if (!viewerRoutes.TryGetValue(libraryScope, out var currentRoutes))
-                {
-                    currentRoutes = await RouteLibraryAsync(database, access, link.TargetBackendInstanceId, link.TargetProtocol, cancellationToken);
-                    viewerRoutes.Add(libraryScope, currentRoutes);
-                }
-                var identityIndex = new RecordingProviderIdentities(currentIdentities);
-                var entryMatches = currentEntries.Select(entry =>
-                    entry.PublishedTrackMatchId is { } id ? currentMatches.GetValueOrDefault(id) : null).ToArray();
-                var run = runs.SingleOrDefault(item => item.PlaylistSourceSnapshotId == snapshot.Id &&
-                    item.PlaylistLinkId == link.Id && item.OwnerUserId == snapshot.OwnerUserId);
-                var completedAt = completed.SingleOrDefault(item =>
-                    item.PlaylistLinkId == link.Id && item.OwnerUserId == snapshot.OwnerUserId)?.CompletedAt;
-                if (summaries != null)
-                {
-                    // Each song is routed as below; a service song's candidates only add its length, so they aren't read.
-                    var counts = new PlaylistProjectionCounts.Builder(link.TargetProtocol);
-                    for (var index = 0; index < currentEntries.Length; index++)
-                    {
-                        var route = RouteEntry(currentExternal[currentEntries[index].ExternalMetadataSnapshotId], currentSources,
-                            identityIndex, currentOrder, entryMatches[index], currentOverrides, currentRoutes, policy, preferLocalCopies);
-                        counts.Add(RouteKindName(route), RouteProviderId(route), route.Classification.ReviewState);
-                    }
-                    summaries[link.Id] = new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name, snapshot.Description,
-                        snapshot.ArtworkReferenceKey, completedAt, run?.State, run?.ConflictCode, run?.Id, run?.Generation,
-                        run == null ? 0 : materialized.GetValueOrDefault(run.Id), counts.Build())
-                    {
-                        PlannedTargetTrackCount = run?.PlannedTargetTrackCount,
-                        PlannedTargetDurationMilliseconds = run?.PlannedTargetDurationMilliseconds,
-                        VerifiedTargetTrackCount = run?.VerifiedTargetTrackCount,
-                        VerifiedTargetDurationMilliseconds = run?.VerifiedTargetDurationMilliseconds,
-                        VerificationCode = run?.VerificationCode,
-                        VerifiedAt = run?.VerifiedAt
-                    };
-                    continue;
-                }
-                DurablePlaylistEntryProjection Project(int index) => ProjectEntry(currentEntries[index],
-                    currentExternal[currentEntries[index].ExternalMetadataSnapshotId], currentSources, identityIndex, currentOrder,
-                    entryMatches[index], currentOverrides, currentRoutes, policy, durations, preferLocalCopies);
-                var projected = await WithServiceRouteCandidatesAsync(database, entryMatches,
-                    Enumerable.Range(0, currentEntries.Length).Select(Project).ToArray(), Project, cancellationToken);
-                result![link.Id] = new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name,
-                    link.SourceProviderId, link.SourcePlaylistId, link.ProviderAccountId, link.TargetProtocol,
-                    link.TargetPlaylistId, snapshot.ArtworkReferenceKey, snapshot.RetrievedAt,
-                    completedAt,
-                    run?.State, projected, run?.PlannedTargetTrackCount, run?.PlannedTargetDurationMilliseconds,
-                    run?.VerifiedTargetTrackCount, run?.VerifiedTargetDurationMilliseconds, run?.VerificationCode, run?.VerifiedAt)
-                {
-                    SyncFailureCode = run?.ConflictCode,
-                    Description = snapshot.Description,
-                    LastMatchedAt = currentMatches.Count == 0 ? null : currentMatches.Values.Max(item => item.DecidedAt),
-                    RunId = run?.Id,
-                    Generation = run?.Generation,
-                    MaterializedCount = run == null ? 0 : materialized.GetValueOrDefault(run.Id),
-                    ProjectionMode = link.ProjectionMode,
-                    LatestSourceSnapshotVersion = versions.Single(item => item.PlaylistLinkId == link.Id && item.OwnerUserId == snapshot.OwnerUserId).Version,
-                    SourceEntries = currentEntries.Select(entry => ProjectSourceEntry(entry,
-                        currentExternal[entry.ExternalMetadataSnapshotId], linkedSources)).ToArray()
-                };
-            }
+            var route = RouteEntry(playlist.ExternalOf(index), playlist.Sources, playlist.Identities, playlist.ProviderOrder,
+                playlist.MatchOf(index), playlist.Overrides, routes, policy, preferLocalCopies);
+            counts.Add(RouteKindName(route), RouteProviderId(route), route.Classification.ReviewState);
         }
+        return new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name, snapshot.Description,
+            snapshot.ArtworkReferenceKey, runs.CompletedAt.GetValueOrDefault((link.Id, snapshot.OwnerUserId)), run?.State, run?.ConflictCode,
+            run?.Id, run?.Generation, run == null ? 0 : runs.Materialized.GetValueOrDefault(run.Id), counts.Build())
+        {
+            PlannedTargetTrackCount = run?.PlannedTargetTrackCount,
+            PlannedTargetDurationMilliseconds = run?.PlannedTargetDurationMilliseconds,
+            VerifiedTargetTrackCount = run?.VerifiedTargetTrackCount,
+            VerifiedTargetDurationMilliseconds = run?.VerifiedTargetDurationMilliseconds,
+            VerificationCode = run?.VerificationCode,
+            VerifiedAt = run?.VerifiedAt
+        };
+    }
+
+    private static async Task<DurablePlaylistProjection> ProjectPublishedAsync(AllstarrDbContext database, PublishedPlaylist playlist,
+        PublishedRows rows, PublishedRuns runs, TrackRouteLibrary routes, EffectiveProviderPolicySnapshot? policy, bool preferLocalCopies,
+        CancellationToken cancellationToken)
+    {
+        var (link, snapshot, run) = (playlist.Link, playlist.Snapshot, playlist.RunIn(runs));
+        var songs = Enumerable.Range(0, playlist.Entries.Length).ToArray();
+        DurablePlaylistEntryProjection Project(int index) => ProjectEntry(playlist.Entries[index], playlist.ExternalOf(index),
+            playlist.Sources, playlist.Identities, playlist.ProviderOrder, playlist.MatchOf(index), playlist.Overrides, routes, policy,
+            rows.Durations, preferLocalCopies);
+        var projected = await WithServiceRouteCandidatesAsync(database, songs.Select(playlist.MatchOf).ToArray(),
+            songs.Select(Project).ToArray(), Project, cancellationToken);
+        return new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name,
+            link.SourceProviderId, link.SourcePlaylistId, link.ProviderAccountId, link.TargetProtocol,
+            link.TargetPlaylistId, snapshot.ArtworkReferenceKey, snapshot.RetrievedAt,
+            runs.CompletedAt.GetValueOrDefault((link.Id, snapshot.OwnerUserId)),
+            run?.State, projected, run?.PlannedTargetTrackCount, run?.PlannedTargetDurationMilliseconds,
+            run?.VerifiedTargetTrackCount, run?.VerifiedTargetDurationMilliseconds, run?.VerificationCode, run?.VerifiedAt)
+        {
+            SyncFailureCode = run?.ConflictCode,
+            Description = snapshot.Description,
+            LastMatchedAt = playlist.Matches.Count == 0 ? null : playlist.Matches.Values.Max(item => item.DecidedAt),
+            RunId = run?.Id,
+            Generation = run?.Generation,
+            MaterializedCount = run == null ? 0 : runs.Materialized.GetValueOrDefault(run.Id),
+            ProjectionMode = link.ProjectionMode,
+            LatestSourceSnapshotVersion = runs.SourceVersions[(link.Id, snapshot.OwnerUserId)],
+            SourceEntries = playlist.Entries.Select(entry => ProjectSourceEntry(entry,
+                playlist.External[entry.ExternalMetadataSnapshotId], rows.LinkedSources)).ToArray()
+        };
     }
 
     internal async Task<(int PlayableTracks, int UnresolvedTracks)> ReadHomeCountsAsync(
