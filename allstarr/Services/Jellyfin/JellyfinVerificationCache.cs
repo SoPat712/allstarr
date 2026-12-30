@@ -74,11 +74,14 @@ internal sealed class JellyfinVerificationCache(TimeProvider clock) : IDisposabl
         var forwarded = new HeaderDictionary();
         if (authorization != null) forwarded["Authorization"] = authorization;
         var token = AuthHeaderHelper.ExtractToken(forwarded);
-        if (token == null && authorization?.StartsWith("MediaBrowser ", StringComparison.OrdinalIgnoreCase) != true)
-            token = authorization;
         var normalized = JellyfinProxyService.NormalizeQueryCredentials("/" + query);
         var parameters = QueryHelpers.ParseQuery(normalized.Contains('?') ? normalized[normalized.IndexOf('?')..] : "");
         var queryToken = parameters.TryGetValue("ApiKey", out var value) ? value.ToString() : null;
+        // Jellyfin may still read a token we didn't recognize. The whole header is the key then, so two people never share
+        // one. A MediaBrowser header beside a query token only describes the app.
+        if (token == null && (queryToken == null ||
+            authorization?.StartsWith("MediaBrowser ", StringComparison.OrdinalIgnoreCase) != true))
+            token = authorization;
         return (token, queryToken);
     }
 

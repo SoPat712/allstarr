@@ -220,6 +220,43 @@ public sealed class JellyfinAuthVerificationTests
         Assert.Equal(1, backend.Verifications);
     }
 
+    [Theory]
+    [InlineData("MediaBrowser Token=first", "MediaBrowser Token=second")]
+    [InlineData("MediaBrowser Client=\"App\", Token=\"first", "MediaBrowser Client=\"App\", Token=\"second")]
+    public async Task TwoPeopleNeverShareAVerificationHoweverTheirTokenIsWritten(string first, string second)
+    {
+        var backend = new Backend { VerificationBody = """{"Id":"first-listener"}""" };
+        var filter = CreateFilter(backend);
+        Assert.Equal("first-listener", await SignedInAs(first));
+
+        backend.VerificationBody = """{"Id":"second-listener"}""";
+        Assert.Equal("second-listener", await SignedInAs(second));
+        Assert.Equal("first-listener", await SignedInAs(first));
+
+        backend.VerificationStatus = HttpStatusCode.Unauthorized;
+        Assert.Null(await SignedInAs("MediaBrowser Client=\"App\""));
+
+        async Task<object?> SignedInAs(string authorization)
+        {
+            var context = Context(null);
+            context.HttpContext.Request.Headers.Authorization = authorization;
+            await filter.OnActionExecutionAsync(context, () => Next(context));
+            return context.HttpContext.Items.TryGetValue(JellyfinAuthFilter.BackendPrincipalIdItemKey, out var id) ? id : null;
+        }
+    }
+
+    [Fact]
+    public async Task ATokenWithoutQuotesIsTheSameSignIn()
+    {
+        var backend = new Backend();
+        var filter = CreateFilter(backend);
+        await Execute(filter);
+        var context = Context(null);
+        context.HttpContext.Request.Headers.Authorization = "MediaBrowser Client=App, Token=first, DeviceId=phone";
+        await filter.OnActionExecutionAsync(context, () => Next(context));
+        Assert.Equal(1, backend.Verifications);
+    }
+
     [Fact]
     public async Task MissingCredentialsStillRejectAndBootstrapStaysPublic()
     {

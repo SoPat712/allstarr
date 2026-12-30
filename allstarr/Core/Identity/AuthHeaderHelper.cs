@@ -162,15 +162,16 @@ public static class AuthHeaderHelper
         return null;
     }
 
+    // Jellyfin takes the token with or without quotes around it.
     private static string? ExtractTokenFromAuthorizationValue(string? value)
     {
         var match = System.Text.RegularExpressions.Regex.Match(
             value ?? string.Empty,
-            @"(?:^|[,\s])Token\s*=\s*""([^""]+)""",
+            @"(?:^|[,\s])Token\s*=\s*(?:""(?<token>[^""]+)""|(?<token>[^"",\s]+))",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (match.Success)
         {
-            return match.Groups[1].Value;
+            return match.Groups["token"].Value;
         }
 
         return value?.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) == true
