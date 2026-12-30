@@ -363,7 +363,7 @@ public class ExtensionManager : IDisposable
         {
             using var client = _httpClientFactory.CreateClient(PackageHttpClientName);
             client.Timeout = TimeSpan.FromSeconds(15);
-            var stagingName = $".install-{Guid.NewGuid():N}";
+            var stagingName = $"{ExtensionControlPlaneService.InstallFolderPrefix}{Guid.NewGuid():N}";
             stagingDirectory = ResolveContainedPath(stagingName);
             var archivePath = ResolveContainedPath(Path.Combine(stagingName, "package.zip"));
             var extractedDirectory = ResolveContainedPath(Path.Combine(stagingName, "extracted"));

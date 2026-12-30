@@ -144,7 +144,7 @@ public sealed partial class ExtensionControlPlaneService
         VerifyStagedContents(kept);
         var manifest = ExtensionSdkV1.ParseManifest(kept.ManifestJson);
         ExtensionRuntimeCoordinator.ValidateRuntimeFeatures(manifest);
-        var copy = Path.Combine(_packageRoot, $".install-{Guid.NewGuid():N}", "extracted");
+        var copy = Path.Combine(_packageRoot, $"{InstallFolderPrefix}{Guid.NewGuid():N}", "extracted");
         try
         {
             Directory.CreateDirectory(copy);

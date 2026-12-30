@@ -5,6 +5,9 @@ namespace allstarr.Core.Extensions;
 
 public sealed partial class ExtensionControlPlaneService
 {
+    /// <summary>Each download is unpacked in a folder of its own under the package root.</summary>
+    internal const string InstallFolderPrefix = ".install-";
+
     internal async Task ReconcileSupersededPackagesAsync(CancellationToken cancellationToken)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
@@ -27,6 +30,7 @@ public sealed partial class ExtensionControlPlaneService
             .ToListAsync(cancellationToken);
         foreach (var package in pending)
             await CleanupSupersededPackageAsync(package, cancellationToken);
+        RemoveOldEmptyInstallFolders();
     }
 
     private static Task RetireSupersededPackageAsync(
@@ -71,6 +75,29 @@ public sealed partial class ExtensionControlPlaneService
             await WriteLogAsync(package.Id, "warning", "package.cleanup-pending",
                 "Previous extension version files could not be removed; cleanup will retry at startup.",
                 "extension-update", cancellationToken);
+        }
+    }
+
+    // A download that is just starting has an empty folder too, so only those of an earlier day go.
+    private void RemoveOldEmptyInstallFolders()
+    {
+        if (!Directory.Exists(_packageRoot)) return;
+        foreach (var folder in new DirectoryInfo(_packageRoot).GetDirectories(InstallFolderPrefix + "*"))
+            if (folder.LastWriteTimeUtc < _clock.UtcNow.UtcDateTime.AddDays(-1)) RemoveEmptyInstallFolder(folder);
+    }
+
+    private void RemoveEmptyInstallFolder(DirectoryInfo folder)
+    {
+        if (!folder.Name.StartsWith(InstallFolderPrefix, StringComparison.Ordinal) || folder.LinkTarget != null ||
+            folder.Parent?.FullName != Path.TrimEndingDirectorySeparator(_packageRoot)) return;
+        try
+        {
+            // Not recursive: a folder with anything in it refuses to go.
+            if (!folder.EnumerateFileSystemInfos().Any()) folder.Delete();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // An empty folder does no harm; the next start tries again.
         }
     }
 

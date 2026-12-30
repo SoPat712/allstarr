@@ -339,8 +339,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             await RemoveRuntimeAsync(package);
             try
             {
-                var packagePath = ContainedPath(_packageRoot, package.PackagePath);
-                if (Directory.Exists(packagePath)) Directory.Delete(packagePath, recursive: true);
+                _controlPlane.DeletePackageContents(package.PackagePath);
                 if (await RetiredRuntimeStateAsync(package, cancellationToken) is { } runtimeState &&
                     Directory.Exists(runtimeState))
                     Directory.Delete(runtimeState, recursive: true);

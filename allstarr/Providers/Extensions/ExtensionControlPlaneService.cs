@@ -616,11 +616,12 @@ public sealed partial class ExtensionControlPlaneService
             throw new UnauthorizedAccessException("The extension package path is outside the configured package root.");
     }
 
-    private void DeletePackageContents(string path)
+    internal void DeletePackageContents(string path)
     {
         EnsureContainedPackagePath(path);
         if (Directory.Exists(path))
             Directory.Delete(path, recursive: true);
+        if (Directory.GetParent(Path.GetFullPath(path)) is { Exists: true } folder) RemoveEmptyInstallFolder(folder);
     }
 
     private static Task AddLogAsync(AllstarrDbContext db, ExtensionPackageRecord package, string level,

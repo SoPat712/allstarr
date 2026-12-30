@@ -999,6 +999,30 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         Assert.True(Directory.Exists(retained.PackagePath));
     }
 
+    [Fact]
+    public async Task RemovedPackagesLeaveNoFolderAndOnlyOldEmptyOnesAreSwept()
+    {
+        string Folder(string name) => Path.Combine(_root, "extensions", ".install-" + name);
+        var package = Package("1.0.0", "moved");
+        Directory.CreateDirectory(Folder("own"));
+        var contents = Path.Combine(Folder("own"), "extracted");
+        Directory.Move(package.PackageRoot, contents);
+        var staged = await _service.StageAsync(package with { PackageRoot = contents });
+        await _service.AbandonStagingAsync(staged.Id, staged.Revision);
+        Assert.False(Directory.Exists(Folder("own")));
+
+        foreach (var name in new[] { "old", "used", "fresh" }) Directory.CreateDirectory(Folder(name));
+        File.WriteAllText(Path.Combine(Folder("used"), "package.zip"), "fixture");
+        var now = new Clock().UtcNow.UtcDateTime;
+        Directory.SetLastWriteTimeUtc(Folder("old"), now.AddDays(-2));
+        Directory.SetLastWriteTimeUtc(Folder("used"), now.AddDays(-2));
+        Directory.SetLastWriteTimeUtc(Folder("fresh"), now.AddHours(-1));
+        await _service.ReconcileSupersededPackagesAsync(default);
+        Assert.False(Directory.Exists(Folder("old")));
+        Assert.True(File.Exists(Path.Combine(Folder("used"), "package.zip")));
+        Assert.True(Directory.Exists(Folder("fresh")));
+    }
+
     private async Task<ExtensionPackageRecord> ReviewedPackage(string version, string suffix, bool signedSession = false)
     {
         var package = await _service.StageAsync(Package(version, suffix, signedSession));
