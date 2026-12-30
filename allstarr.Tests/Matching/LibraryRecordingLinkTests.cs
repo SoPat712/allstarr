@@ -414,6 +414,21 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal("native-track", await index.ResolveKnownTrackAsync(context, "ext-apple-download-song-catalog-track"));
     }
 
+    [Theory]
+    [InlineData("STAY ALIVE", "Stay Alive")]
+    [InlineData("Alive (100% É)", "ALIVE (100% É)")]
+    [InlineData("кафе", "кафе")]
+    public async Task LibraryRecordingLink_FindsAStoredSongByItsFirstWordInAnyCaseAndScript(string stored, string inLibrary)
+    {
+        var source = await SeedLinkSourceAsync(stored);
+        var local = await SeedLinkLibraryTrackAsync("Jung Kook", null, 210000, title: inLibrary);
+
+        Assert.Equal(1, (await _service.LinkLibraryRecordingsAsync(Actor(_userA), "first-word", libraryTrackId: local.Id)).Linked);
+        await using var saved = await _factory.CreateDbContextAsync();
+        Assert.Equal((await _service.ResolveRecordingAsync(Actor(_userA), source.ToString("D")))!.Id,
+            (await saved.LibraryTracks.SingleAsync()).CanonicalRecordingId);
+    }
+
     [Fact]
     public async Task LibraryRecordingLink_AWordThatTensOfThousandsOfSavedSongsShareStillLinks()
     {
@@ -472,13 +487,13 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Single(await db.ProviderTrackIdentities.ToArrayAsync());
     }
 
-    private async Task<Guid> SeedLinkSourceAsync()
+    private async Task<Guid> SeedLinkSourceAsync(string title = "Stay Alive")
     {
         var actor = Actor(_userA);
         var source = await _service.RememberSourceAsync(Context(actor, "apple-download"), Track("apple-download", "catalog-track"),
             "ext-apple-download-song-catalog-track", ProviderIdentityScope.Catalog);
         await _service.RememberPlaybackMetadataAsync(Context(actor, "apple-download"), Track("apple-download", "catalog-track"),
-            new Song { Title = "Stay Alive", Artist = "Jung Kook", Duration = 210 });
+            new Song { Title = title, Artist = "Jung Kook", Duration = 210 });
         return source;
     }
 

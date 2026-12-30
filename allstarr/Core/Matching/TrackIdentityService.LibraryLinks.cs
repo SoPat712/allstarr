@@ -154,12 +154,15 @@ public sealed partial class TrackIdentityService
             var focusIsrc = LibraryIsrc(focusTrack);
             var focusMbid = LibraryMbid(focusTrack.MusicBrainzRecordingId);
             var titleWord = LibraryLinkTitle(focusTrack.Title, focusTrack.Artist).Split(' ').FirstOrDefault() ?? "";
-            var escapedWord = JsonEncodedText.Encode(titleWord).ToString().ToLowerInvariant();
+            // The word holds letters and digits only, so neither pattern has a wildcard of its own. LIKE ignores case, and
+            // lower() would copy every stored description.
+            var escapedWord = JsonEncodedText.Encode(titleWord).ToString();
+            var (plain, escaped, differs) = ($"%{titleWord}%", $"%{escapedWord}%", escapedWord != titleWord);
             // The sources that mention the song's first title word are found first, in one pass. Asked per source, the
             // database read every unattached snapshot once for each: minutes per song, much of it holding the write lock.
             var mentioned = titleWord == "" ? [] : await db.ExternalMetadataSnapshots.AsNoTracking().Where(snapshot => snapshot.OwnerUserId == user &&
                     (snapshot.ResourceKind == "track" || snapshot.ResourceKind == "playback-metadata") &&
-                    (snapshot.PayloadJson.ToLower().Contains(titleWord) || snapshot.PayloadJson.ToLower().Contains(escapedWord)))
+                    (EF.Functions.Like(snapshot.PayloadJson, plain) || differs && EF.Functions.Like(snapshot.PayloadJson, escaped)))
                 .Select(snapshot => new { snapshot.ProviderTrackIdentityId, snapshot.ProviderId, snapshot.ExternalIdHash })
                 .Distinct().ToArrayAsync(cancellationToken);
             var attached = mentioned.Where(item => item.ProviderTrackIdentityId != null)
