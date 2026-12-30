@@ -71,6 +71,11 @@ jobs:
       # A test that hangs is stopped after five minutes and named in the log, instead of the whole shard running into
       # its watchdog with no word on which test held it.
       - name: Test
+        # A test program that crashes leaves only its call stacks behind (no memory), uploaded with the results.
+        env:
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_EnableCrashReportOnly: 1
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/crash.%p
         run: |
           test_filter="$(python3 tools/tests/backend_test_shards.py --shard ${{ matrix.shard }} --total 7)"
           python3 tools/tests/timing_report.py \
@@ -90,7 +95,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dotnet-test-results-build-and-test-${{ matrix.shard }}
-          path: ${{ runner.temp }}/build-and-test-${{ matrix.shard }}.trx
+          path: |
+            ${{ runner.temp }}/build-and-test-${{ matrix.shard }}.trx
+            ${{ runner.temp }}/crash.*
           if-no-files-found: warn
 
   release-critical-tests:
@@ -118,6 +125,10 @@ jobs:
         run: python3 tools/tests/timing_report.py --name release-critical-build -- dotnet build --configuration Release --no-restore -p:TreatWarningsAsErrors=true
 
       - name: Test release-critical contracts
+        env:
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_EnableCrashReportOnly: 1
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/crash.%p
         run: >-
           python3 tools/tests/timing_report.py
           --name release-critical-test
@@ -135,7 +146,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dotnet-test-results-release-critical
-          path: ${{ runner.temp }}/release-critical-tests.trx
+          path: |
+            ${{ runner.temp }}/release-critical-tests.trx
+            ${{ runner.temp }}/crash.*
           if-no-files-found: warn
 
   csharp-format:
