@@ -73,6 +73,58 @@ public sealed class PlaylistRematchService(
         var rows = links.SelectMany(link => byLink[link.Id].Entries.Select(entry =>
             new PreviewRow(link, entry))).ToArray();
         var externalIds = rows.Select(item => item.Entry.ExternalSnapshotId).Distinct().ToArray();
+        var stored = await ReadStoredAsync(db, ownerUserId, externalIds, byLink, cancellationToken);
+        var (latest, overrides, publishedByLink) = (stored.Latest, stored.Overrides, stored.PublishedByLink);
+        var access = await libraryAccess.ResolveUserAsync(ownerUserId, cancellationToken);
+        var libraryTracks = await LibraryTrackAccess.Query(db, access)
+            .ToListAsync(cancellationToken);
+        var libraryRevisions = links.ToDictionary(
+            item => item.Id,
+            item => decisionEngine.PrepareCandidates(libraryTracks
+                .Where(track => track.BackendInstanceId == item.TargetBackendInstanceId)
+                .Select(LocalCopyPreference.ToCandidate)).Revision);
+        var chosen = Choose(rows, stored, byLink, libraryRevisions, includePending, cancellationToken);
+        var targetIds = chosen.Targets.Select(item => item.ExternalSnapshotId).ToHashSet();
+
+        var scopeFingerprint = CanonicalCatalogKeys.Hash(string.Join('\n', links.Select(link =>
+                $"link:{link.Id:N}:{link.Revision}:{byLink[link.Id].SnapshotId:N}:{byLink[link.Id].SnapshotVersion}")
+            .Concat(links.Select(link => $"library:{link.Id:N}:{libraryRevisions[link.Id]}"))));
+        var confirmationId = CanonicalCatalogKeys.Hash(string.Join('\n', new[] { scopeFingerprint }
+            .Concat(externalIds.Order().Select(id =>
+                $"row:{id:N}:{latest.GetValueOrDefault(id)?.DecisionVersion ?? 0}:" +
+                $"{latest.GetValueOrDefault(id)?.Revision ?? 0}:" +
+                $"{overrides.GetValueOrDefault(id)?.Revision ?? 0}:{targetIds.Contains(id)}:" +
+                string.Join(',', publishedByLink
+                    .Where(item => item.Key.ExternalSnapshotId == id)
+                    .OrderBy(item => item.Key.LinkId)
+                    .SelectMany(item => item.Value.OrderBy(value => value)))))));
+        var conflictingIds = chosen.ContextConflicts
+            .Concat(latest.Where(item => item.Value.State == TrackMatchState.Ambiguous).Select(item => item.Key))
+            .ToHashSet();
+
+        return new(
+            confirmationId,
+            scopeFingerprint,
+            links.Count,
+            libraryTracks.Select(item => new { item.BackendInstanceId, item.BackendLibraryId })
+                .Distinct().Count(),
+            rows.Length,
+            rows.Count(item => item.Entry.RouteKind == "local"),
+            rows.Count(item => item.Entry.RouteKind == "external" && IsExactProvider(item.Entry.RouteProviderId)),
+            rows.Count(item => item.Entry.RouteKind == "external" && !IsExactProvider(item.Entry.RouteProviderId)),
+            rows.Count(item => item.Entry.RouteKind == "unmatched"),
+            rows.Count(item => overrides.ContainsKey(item.Entry.ExternalSnapshotId)),
+            rows.Count(item => chosen.Stale.Contains(item.Entry.ExternalSnapshotId)),
+            rows.Count(item => conflictingIds.Contains(item.Entry.ExternalSnapshotId)),
+            rows.Count(item => targetIds.Contains(item.Entry.ExternalSnapshotId)),
+            chosen.Targets.Count,
+            chosen.Targets);
+    }
+
+    // What is saved about the playlists' songs: their latest match, a person's choice, and the match each playlist shows.
+    private static async Task<StoredRows> ReadStoredAsync(AllstarrDbContext db, Guid ownerUserId, Guid[] externalIds,
+        IReadOnlyDictionary<Guid, DurablePlaylistProjection> byLink, CancellationToken cancellationToken)
+    {
         var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking()
             .Where(item => externalIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, cancellationToken);
@@ -99,15 +151,14 @@ public sealed class PlaylistRematchService(
             .ToDictionary(group => group.Key, group => group
                 .Select(item => item.PublishedTrackMatchId)
                 .ToHashSet());
-        var access = await libraryAccess.ResolveUserAsync(ownerUserId, cancellationToken);
-        var libraryTracks = await LibraryTrackAccess.Query(db, access)
-            .ToListAsync(cancellationToken);
-        var libraryRevisions = links.ToDictionary(
-            item => item.Id,
-            item => decisionEngine.PrepareCandidates(libraryTracks
-                .Where(track => track.BackendInstanceId == item.TargetBackendInstanceId)
-                .Select(LocalCopyPreference.ToCandidate)).Revision);
+        return new(snapshots, latest, overrides, publishedByLink);
+    }
 
+    // The songs whose match was made for something that changed since, or isn't what their playlist shows. A person's choice
+    // stands, and a song two playlists ask different things of can't be matched for both.
+    private static ChosenRows Choose(PreviewRow[] rows, StoredRows stored, IReadOnlyDictionary<Guid, DurablePlaylistProjection> byLink,
+        Dictionary<Guid, long> libraryRevisions, bool includePending, CancellationToken cancellationToken)
+    {
         var contextConflicts = rows
             .GroupBy(item => item.Entry.ExternalSnapshotId)
             .Where(group => group.Select(item => new
@@ -119,32 +170,29 @@ public sealed class PlaylistRematchService(
             .Select(group => group.Key)
             .ToHashSet();
         var staleIds = new HashSet<Guid>();
-        var targetIds = new HashSet<Guid>();
         var targets = new List<PlaylistRematchTarget>();
         foreach (var group in rows.GroupBy(item => item.Entry.ExternalSnapshotId))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = group.First();
-            if (!snapshots.TryGetValue(group.Key, out var snapshot))
+            if (!stored.Snapshots.TryGetValue(group.Key, out var snapshot))
                 continue;
-            latest.TryGetValue(group.Key, out var decision);
-            var libraryRevision = libraryRevisions[row.Link.Id];
+            stored.Latest.TryGetValue(group.Key, out var decision);
             var stale = decision != null &&
                 (decision.SourceSnapshotVersion != snapshot.SnapshotVersion ||
-                 decision.LibraryIndexRevision != libraryRevision ||
+                 decision.LibraryIndexRevision != libraryRevisions[row.Link.Id] ||
                  decision.MatcherVersion != TrackMatchDecisionEngine.AlgorithmVersion ||
                  decision.PolicyVersion != row.Link.PolicyVersion);
             if (stale) staleIds.Add(group.Key);
             var genericProviderIdentity = !includePending && group.Any(item =>
                 item.Entry.RouteKind == "external" && !IsExactProvider(item.Entry.RouteProviderId));
             var publicationOutdated = decision != null && group.Any(item =>
-                !publishedByLink.TryGetValue((item.Link.Id, group.Key), out var published) ||
+                !stored.PublishedByLink.TryGetValue((item.Link.Id, group.Key), out var published) ||
                 published.Any(id => id != decision.Id));
             var pending = decision?.State is TrackMatchState.Unresolved or TrackMatchState.Suggested or TrackMatchState.Ambiguous;
-            if (overrides.ContainsKey(group.Key) || contextConflicts.Contains(group.Key) ||
+            if (stored.Overrides.ContainsKey(group.Key) || contextConflicts.Contains(group.Key) ||
                 decision != null && !stale && !genericProviderIdentity && !publicationOutdated && !(includePending && pending))
                 continue;
-            targetIds.Add(group.Key);
             targets.Add(new(
                 group.Key,
                 snapshot.SnapshotVersion,
@@ -157,40 +205,7 @@ public sealed class PlaylistRematchService(
                 row.Link.TargetBackendInstanceId,
                 row.Link.TargetProtocol));
         }
-
-        var scopeFingerprint = CanonicalCatalogKeys.Hash(string.Join('\n', links.Select(link =>
-                $"link:{link.Id:N}:{link.Revision}:{byLink[link.Id].SnapshotId:N}:{byLink[link.Id].SnapshotVersion}")
-            .Concat(links.Select(link => $"library:{link.Id:N}:{libraryRevisions[link.Id]}"))));
-        var confirmationId = CanonicalCatalogKeys.Hash(string.Join('\n', new[] { scopeFingerprint }
-            .Concat(externalIds.Order().Select(id =>
-                $"row:{id:N}:{latest.GetValueOrDefault(id)?.DecisionVersion ?? 0}:" +
-                $"{latest.GetValueOrDefault(id)?.Revision ?? 0}:" +
-                $"{overrides.GetValueOrDefault(id)?.Revision ?? 0}:{targetIds.Contains(id)}:" +
-                string.Join(',', publishedByLink
-                    .Where(item => item.Key.ExternalMetadataSnapshotId == id)
-                    .OrderBy(item => item.Key.LinkId)
-                    .SelectMany(item => item.Value.OrderBy(value => value)))))));
-        var conflictingIds = contextConflicts
-            .Concat(latest.Where(item => item.Value.State == TrackMatchState.Ambiguous).Select(item => item.Key))
-            .ToHashSet();
-
-        return new(
-            confirmationId,
-            scopeFingerprint,
-            links.Count,
-            libraryTracks.Select(item => new { item.BackendInstanceId, item.BackendLibraryId })
-                .Distinct().Count(),
-            rows.Length,
-            rows.Count(item => item.Entry.RouteKind == "local"),
-            rows.Count(item => item.Entry.RouteKind == "external" && IsExactProvider(item.Entry.RouteProviderId)),
-            rows.Count(item => item.Entry.RouteKind == "external" && !IsExactProvider(item.Entry.RouteProviderId)),
-            rows.Count(item => item.Entry.RouteKind == "unmatched"),
-            rows.Count(item => overrides.ContainsKey(item.Entry.ExternalSnapshotId)),
-            rows.Count(item => staleIds.Contains(item.Entry.ExternalSnapshotId)),
-            rows.Count(item => conflictingIds.Contains(item.Entry.ExternalSnapshotId)),
-            rows.Count(item => targetIds.Contains(item.Entry.ExternalSnapshotId)),
-            targets.Count,
-            targets);
+        return new(targets, staleIds, contextConflicts);
     }
 
     private static PlaylistRematchPreview Empty()
@@ -219,6 +234,14 @@ public sealed class PlaylistRematchService(
     private sealed record PreviewRow(
         PlaylistLinkRecord Link,
         DurablePlaylistEntryProjection Entry);
+
+    private sealed record StoredRows(
+        Dictionary<Guid, ExternalMetadataSnapshotRecord> Snapshots,
+        Dictionary<Guid, TrackMatchRecord> Latest,
+        Dictionary<Guid, ManualTrackOverrideRecord> Overrides,
+        Dictionary<(Guid LinkId, Guid ExternalSnapshotId), HashSet<Guid?>> PublishedByLink);
+
+    private sealed record ChosenRows(List<PlaylistRematchTarget> Targets, HashSet<Guid> Stale, HashSet<Guid> ContextConflicts);
 }
 
 public sealed record PlaylistRematchJobPayload(
