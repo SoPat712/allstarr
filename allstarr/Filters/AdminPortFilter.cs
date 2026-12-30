@@ -3,10 +3,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace allstarr.Filters;
 
-/// <summary>
-/// Filter that restricts access to admin endpoints to only the admin port (5275).
-/// This prevents the admin API from being accessed through the main proxy port.
-/// </summary>
+/// <summary>Answers dashboard addresses on the dashboard's own port only, never on the one apps use.</summary>
 public class AdminPortFilter : IActionFilter
 {
     private const int AdminPort = 5275;

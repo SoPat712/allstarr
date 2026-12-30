@@ -60,9 +60,8 @@ public sealed class ListeningLibraries(
         SearchedAsync(context, null, cancellationToken);
 
     /// <summary>
-    /// The libraries a search may show library items from; null when every library is in use. An app's own pick of one
-    /// of the listener's libraries stays when it is chosen and leaves none when it is not; any other pick, such as a
-    /// folder, keeps the chosen libraries.
+    /// The libraries a search may show items from; null for all. An app's own pick of a library that isn't in use leaves
+    /// none, and any other pick, such as a folder, keeps the chosen ones.
     /// </summary>
     public async Task<IReadOnlyList<string>?> SearchedAsync(ProtocolExecutionContext context, string? picked,
         CancellationToken cancellationToken = default)

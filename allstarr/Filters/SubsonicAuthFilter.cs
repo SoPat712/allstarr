@@ -167,13 +167,8 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
         await next();
     }
 
-    /// <summary>
-    /// Whether the account these credentials signed in to is the known principal <c>known</c>, which
-    /// differs from the typed name only in letter case. getUser names the account as the server stores it (Navidrome
-    /// answers with the signed-in user); where it is kept to administrators, the server accepting these same credentials
-    /// under the known spelling decides. A server that keeps case distinct names the typed account, so its users stay
-    /// distinct.
-    /// </summary>
+    // Whether a name that differs from a known one only in letter case is the same account: getUser says how the server
+    // spells it, and where that is kept to administrators, the server accepting the credentials under the known spelling does.
     private Func<string, CancellationToken, Task<bool>> SameAccount(string typed, SubsonicRequestParameters credentials) =>
         async (known, cancellationToken) =>
         {

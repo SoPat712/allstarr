@@ -6,9 +6,8 @@ using System.Xml.Linq;
 namespace allstarr.Services.Subsonic;
 
 /// <summary>
-/// The fields the media server puts on every subsonic-response envelope (OpenSubsonic's <c>openSubsonic</c>,
-/// <c>type</c> and <c>serverVersion</c>), learned from its own answers. Answers Allstarr builds itself (merged search
-/// results, its own errors and items) carry the same fields, so an app sees one server whichever answer it gets.
+/// The <c>openSubsonic</c>, <c>type</c> and <c>serverVersion</c> of the media server, learned from its answers so that
+/// Allstarr's own carry them too.
 /// </summary>
 public sealed class SubsonicServerEnvelope(TimeProvider? time = null)
 {

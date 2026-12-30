@@ -1,9 +1,8 @@
 namespace allstarr.Core.Protocols;
 
 /// <summary>
-/// Library access for a picture request that carries no sign-in, which most apps send. The normal check trusts only the
-/// listener behind the request and finds nobody there, so the owner's library is read with the access saved for
-/// background work. For answers that show album pictures only.
+/// Library access for a picture request without a sign-in, read with the access saved for background work. Only for
+/// answers that show album pictures.
 /// </summary>
 internal sealed class SavedLibraryAccess(IBackendLibraryAccessResolver inner) : IBackendLibraryAccessResolver
 {

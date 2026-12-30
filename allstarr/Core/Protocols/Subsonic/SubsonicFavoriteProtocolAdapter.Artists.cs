@@ -55,18 +55,7 @@ public static partial class SubsonicFavoriteProtocolAdapter
                             .Select(item => builder.ConvertFavoriteToXml(item, ns))));
                 body = Encoding.UTF8.GetBytes(NativeItemText.PreserveXml(Encoding.UTF8.GetString(native.Body), document.ToString(SaveOptions.DisableFormatting)));
             }
-            return native with
-            {
-                Body = body,
-                Headers = native.Headers.Where(header => !header.Key.Equals("ETag", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Cache-Control", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Expires", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Content-MD5", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Digest", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Content-Encoding", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Last-Modified", StringComparison.OrdinalIgnoreCase))
-                    .ToDictionary(header => header.Key, header => header.Value, StringComparer.OrdinalIgnoreCase)
-            };
+            return WithBody(native, body);
         }
         catch (Exception exception) when (exception is JsonException or System.Xml.XmlException or InvalidOperationException)
         { return native; }

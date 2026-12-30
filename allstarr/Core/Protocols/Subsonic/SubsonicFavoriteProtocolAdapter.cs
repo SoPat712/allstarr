@@ -51,20 +51,19 @@ public static partial class SubsonicFavoriteProtocolAdapter
                 }
                 body = Encoding.UTF8.GetBytes(NativeItemText.PreserveXml(Encoding.UTF8.GetString(native.Body), document.ToString(SaveOptions.DisableFormatting)));
             }
-            return native with
-            {
-                Body = body,
-                Headers = native.Headers.Where(header => !header.Key.Equals("ETag", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Cache-Control", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Expires", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Content-MD5", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Digest", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Content-Encoding", StringComparison.OrdinalIgnoreCase) &&
-                    !header.Key.Equals("Last-Modified", StringComparison.OrdinalIgnoreCase))
-                    .ToDictionary(header => header.Key, header => header.Value, StringComparer.OrdinalIgnoreCase)
-            };
+            return WithBody(native, body);
         }
         catch (Exception exception) when (exception is JsonException or System.Xml.XmlException or InvalidOperationException)
         { return native; }
     }
+
+    private static readonly HashSet<string> HeadersOfTheOldBody = new(StringComparer.OrdinalIgnoreCase)
+        { "ETag", "Cache-Control", "Expires", "Content-MD5", "Digest", "Content-Encoding", "Last-Modified" };
+
+    private static SubsonicProxyResponse WithBody(SubsonicProxyResponse native, byte[] body) => native with
+    {
+        Body = body,
+        Headers = native.Headers.Where(header => !HeadersOfTheOldBody.Contains(header.Key))
+            .ToDictionary(header => header.Key, header => header.Value, StringComparer.OrdinalIgnoreCase)
+    };
 }

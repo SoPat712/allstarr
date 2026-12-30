@@ -7,10 +7,8 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace allstarr.Filters;
 
 /// <summary>
-/// Answers a listing that names only kinds this server does not hold (films, collections, books) with an empty list, as
-/// Jellyfin does for a listener whose libraries are all music. It runs after the sign-in check. Refusing these requests
-/// made apps retry them and hold back the music they had already found. What an app reads around an item that isn't in the
-/// library (theme music, the folders above it) is answered the same way.
+/// Answers a listing of kinds this server doesn't hold (films, books) with an empty list, as Jellyfin does for a music-only
+/// listener. Apps retried a refusal and held back the music they had already found.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class EmptyMusicListingAttribute : ActionFilterAttribute

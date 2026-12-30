@@ -3,12 +3,9 @@ using allstarr.Models.Settings;
 namespace allstarr.Core.Protocols;
 
 /// <summary>
-/// When an app's search box, waiting on one whole answer, gets it. Once the library has answered, music services get
-/// <see cref="CacheSettings.SearchAppWait"/>. That is enough when the library alone fills the page or a service has
-/// answered with what was typed by then. Results that are something else get <see cref="CacheSettings.SearchAppFitWait"/>
-/// for another service to do better. With none at all the search waits for the first automatic service with results, at
-/// most <see cref="CacheSettings.SearchAppColdWait"/> from its start, and gives the others the same short wait to join, so
-/// a cold first search still finds what the listener doesn't own. Manual-only sources never hold the answer.
+/// When an app that waits for one whole answer gets it: once the library fills the page or a service has found what was
+/// typed, and otherwise after the waits in <see cref="CacheSettings"/> (<c>SearchAppWait</c>, <c>SearchAppFitWait</c>,
+/// <c>SearchAppColdWait</c>). Sources asked only by hand never hold it.
 /// </summary>
 internal sealed class AppSearchAnswer
 {

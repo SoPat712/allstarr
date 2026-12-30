@@ -90,10 +90,7 @@ public static partial class SubsonicStructuredLyricsMapper
     private static List<SubsonicLyricLine> ParseSynced(string value) =>
         MusicLyrics.ParseSyncedLines(value).Select(line => new SubsonicLyricLine(line.StartMilliseconds, line.Text)).ToList();
 
-    /// <summary>
-    /// Adds the word times. Every voice on a line gets words of its own, and an app shows those in place of the line, so
-    /// a line where the words of one voice aren't timed goes without.
-    /// </summary>
+    // An app shows a line's timed words in place of the line, so a line where one voice's words aren't timed goes without.
     private static SubsonicStructuredLyrics WithWordTiming(SubsonicStructuredLyrics lyrics, LyricsInfo source, bool taggedWords)
     {
         var parts = LyricsTiming.VocalLines(source.TimedLines ?? []);
@@ -246,11 +243,8 @@ public sealed class SubsonicLyricsProtocolAdapter
         return _responseBuilder.CreateLyricsBySongIdResponse(format, lyrics, enhanced);
     }
 
-    /// <summary>
-    /// The classic lyrics call names a song by artist and title. The media server answers it for its own library only,
-    /// so a service song's words, which getLyricsBySongId finds, came back empty; when the media server has none, the
-    /// same lyrics sources are asked by artist and title.
-    /// </summary>
+    // The media server answers this call for its own library only, so when it has no words the lyrics sources are asked by
+    // artist and title.
     public async Task<IActionResult> GetLyricsAsync(
         SubsonicRequestParameters parameters,
         ProtocolExecutionContext protocol,

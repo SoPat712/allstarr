@@ -11,9 +11,8 @@ using Microsoft.Extensions.Options;
 namespace allstarr.Filters;
 
 /// <summary>
-/// Gives every subsonic-response envelope the media server's <c>openSubsonic</c>, <c>type</c> and <c>serverVersion</c>
-/// when the answer lacks them: answers Allstarr builds itself, merged search results included. Relayed answers already
-/// carry them and pass unchanged. Runs last, after every filter that rewrites the answer.
+/// Adds the media server's <c>openSubsonic</c>, <c>type</c> and <c>serverVersion</c> to answers Allstarr builds itself.
+/// Runs after every filter that rewrites the answer.
 /// </summary>
 public sealed class SubsonicEnvelopeResultFilter(SubsonicServerEnvelope envelope, IOptions<JsonOptions>? json = null) : IResultFilter, IOrderedFilter
 {

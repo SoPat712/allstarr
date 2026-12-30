@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
 using allstarr.Core.Music;
-using allstarr.Models.Search;
 using allstarr.Services.Subsonic;
 
 namespace allstarr.Core.Protocols.Subsonic;
@@ -57,18 +56,6 @@ public sealed class SubsonicSearchProtocolAdapter
             Offset(parameters, "artistOffset"));
     }
 
-    public SearchResult ApplyWindow(SearchResult result, SubsonicSearchWindow window)
-    {
-        ArgumentNullException.ThrowIfNull(result);
-        ArgumentNullException.ThrowIfNull(window);
-        return new SearchResult
-        {
-            Songs = result.Songs.Skip(window.SongOffset).Take(window.SongCount).ToList(),
-            Albums = result.Albums.Skip(window.AlbumOffset).Take(window.AlbumCount).ToList(),
-            Artists = result.Artists.Skip(window.ArtistOffset).Take(window.ArtistCount).ToList()
-        };
-    }
-
     private static int Count(SubsonicRequestParameters parameters, string name) =>
         ReadBounded(parameters, name, 20);
 
@@ -90,9 +77,8 @@ public sealed class SubsonicSearchProtocolAdapter
 }
 
 /// <summary>
-/// The backend half of a Subsonic integrated search: the client's own search2 or search3 request
-/// and single-song lookups, kept in whatever format the backend answered with. Given music folders, the search is
-/// asked once per folder and the rows joined; no folders find nothing.
+/// The media server's half of a search, in the format it answered with. With music folders it is asked once per folder;
+/// no folders find nothing.
 /// </summary>
 public sealed class SubsonicNativeMusicSearch(
     SubsonicProxyService proxy,

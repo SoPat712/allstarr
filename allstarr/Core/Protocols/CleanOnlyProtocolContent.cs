@@ -14,16 +14,10 @@ public sealed class CleanOnlyProtocolContent(IEffectiveProviderPolicyResolver po
 {
     public const string UnavailableMessage = "Only verified clean recordings are available for this listener.";
 
-    // A playlist page waits this long in total for clean versions, the same as one search waits for its sources.
-    internal static readonly TimeSpan CounterpartPageBudget = CleanCounterpartLookups.PageBudget;
-
     // Found clean versions, shared with the synced playlist pages, which search through the same providers.
     internal CleanCounterpartLookups Counterparts { get; } = new();
 
-    /// <summary>
-    /// The clean version of each explicit playlist song, looked up a few at a time. Only the songs answered within the
-    /// page budget are returned; the rest keep looking in the background and are kept for the next visit.
-    /// </summary>
+    // Only the songs answered within the page budget are returned; the rest go on in the background for the next visit.
     internal Task<IReadOnlyDictionary<string, Song?>> CounterpartsAsync(ProtocolExecutionContext protocol,
         IReadOnlyDictionary<string, Song> wanted) => Counterparts.FindAsync(protocol, wanted, providers);
 
@@ -73,10 +67,7 @@ public sealed class CleanOnlyProtocolContent(IEffectiveProviderPolicyResolver po
         catch (Exception error) when (error is System.Text.Json.JsonException or HttpRequestException) { return false; }
     }
 
-    /// <summary>
-    /// Whether the media server's own row for this item is verified clean: the one check for a single item and for a
-    /// list of them read together.
-    /// </summary>
+    // Whether the media server's own row for this item is verified clean.
     internal static bool AllowsRow(JsonObject row, string id, ProtocolKind protocol, bool artwork = false) =>
         Text(row, protocol == ProtocolKind.Jellyfin ? "Id" : "id") == id &&
         (protocol != ProtocolKind.Jellyfin || Text(row, "Type") == "Audio" || artwork && Text(row, "Type") == "MusicAlbum") &&
@@ -135,8 +126,7 @@ public sealed class CleanOnlyProtocolContent(IEffectiveProviderPolicyResolver po
 }
 
 /// <summary>
-/// Clean versions of explicit songs, searched a few at a time within one page budget and kept per listener, so a page
-/// with many explicit songs waits once rather than once per song.
+/// Clean versions of explicit songs, kept per listener and searched a few at a time, so a page waits once for all of them.
 /// </summary>
 internal sealed class CleanCounterpartLookups
 {
@@ -152,10 +142,7 @@ internal sealed class CleanCounterpartLookups
 
     private sealed record CounterpartLookup(Lazy<Task<Song?>> Work, DateTimeOffset Started);
 
-    /// <summary>
-    /// The clean version of each explicit playlist song, looked up a few at a time. Only the songs answered within the
-    /// page budget are returned; the rest keep looking in the background and are kept for the next visit.
-    /// </summary>
+    // Only the songs answered within the page budget are returned; the rest go on in the background for the next visit.
     internal async Task<IReadOnlyDictionary<string, Song?>> FindAsync(ProtocolExecutionContext protocol,
         IReadOnlyDictionary<string, Song> wanted, IProtocolProviderGateway providers)
     {

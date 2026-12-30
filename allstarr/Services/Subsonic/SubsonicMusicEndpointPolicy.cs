@@ -1,9 +1,8 @@
 namespace allstarr.Services.Subsonic;
 
 /// <summary>
-/// Music-only allowlist for Subsonic methods that Allstarr relays to the backend unchanged.
-/// Methods answered by Allstarr itself have their own routes; everything else, including
-/// video, podcasts, internet radio, shares, chat and server administration, is refused.
+/// The Subsonic methods relayed to the media server unchanged. Those Allstarr answers have routes of their own, and the
+/// rest (video, podcasts, radio, shares, chat, administration) is refused.
 /// </summary>
 public static class SubsonicMusicEndpointPolicy
 {

@@ -258,11 +258,8 @@ public class JellyfinAuthFilter : IAsyncActionFilter
             ? values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
             : null).FirstOrDefault(value => value != null);
 
-    /// <summary>
-    /// The caller's headers with a query credential carried over as a token header. A backend read handed only the
-    /// raw headers of a query-signed request sees no caller and falls back to Allstarr's own key, which reaches
-    /// libraries the caller may not open.
-    /// </summary>
+    // A credential in the address is carried over as a header. Without it a backend read falls back to Allstarr's own key,
+    // which reaches libraries the caller may not open.
     internal static IHeaderDictionary CallerHeaders(HttpRequest request)
     {
         var headers = new HeaderDictionary(request.Headers.ToDictionary(pair => pair.Key, pair => pair.Value,

@@ -1,8 +1,6 @@
 using allstarr.Core.Protocols;
 using allstarr.Core.Protocols.Subsonic;
 using allstarr.Core.Playback;
-using allstarr.Models.Domain;
-using allstarr.Models.Search;
 using allstarr.Services.Subsonic;
 
 namespace allstarr.Tests;
@@ -36,19 +34,14 @@ public sealed partial class SubsonicProtocolAdapterTests
         var adapter = new SubsonicSearchProtocolAdapter();
 
         var window = adapter.Parse(parameters, context);
-        var result = adapter.ApplyWindow(new SearchResult
-        {
-            Songs = Enumerable.Range(1, 4).Select(i => new Song { Id = $"song-{i}" }).ToList(),
-            Albums = Enumerable.Range(1, 4).Select(i => new Album { Id = $"album-{i}" }).ToList(),
-            Artists = Enumerable.Range(1, 4).Select(i => new Artist { Id = $"artist-{i}" }).ToList()
-        }, window);
 
+        Assert.Equal("fixture", window.Query);
+        Assert.Equal((2, 1), (window.SongCount, window.SongOffset));
+        Assert.Equal((1, 2), (window.AlbumCount, window.AlbumOffset));
+        Assert.Equal((1, 1), (window.ArtistCount, window.ArtistOffset));
         Assert.Equal(3, window.SongFetchCount);
         Assert.Equal(3, window.AlbumFetchCount);
         Assert.Equal(2, window.ArtistFetchCount);
-        Assert.Equal(["song-2", "song-3"], result.Songs.Select(song => song.Id));
-        Assert.Equal(["album-3"], result.Albums.Select(album => album.Id));
-        Assert.Equal(["artist-2"], result.Artists.Select(artist => artist.Id));
     }
 
     [Fact]

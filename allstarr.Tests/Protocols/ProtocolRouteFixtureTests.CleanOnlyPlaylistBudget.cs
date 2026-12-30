@@ -38,7 +38,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal($"explicit-{index}", rows[index].OriginalItemId);
         }
         Assert.Equal("clean", rows[20].Id);
-        Assert.True(watch.Elapsed < CleanOnlyProtocolContent.CounterpartPageBudget + TimeSpan.FromSeconds(2), $"The page took {watch.Elapsed}.");
+        Assert.True(watch.Elapsed < CleanCounterpartLookups.PageBudget + TimeSpan.FromSeconds(2), $"The page took {watch.Elapsed}.");
         gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 20, 0, 0, null), Times.Exactly(20));
     }
 
@@ -56,7 +56,7 @@ public sealed partial class ProtocolRouteFixtureTests
         watch.Stop();
 
         Assert.Equal("clean", Assert.Single(rows).Id);
-        Assert.True(watch.Elapsed < CleanOnlyProtocolContent.CounterpartPageBudget + TimeSpan.FromSeconds(2), $"The page took {watch.Elapsed}.");
+        Assert.True(watch.Elapsed < CleanCounterpartLookups.PageBudget + TimeSpan.FromSeconds(2), $"The page took {watch.Elapsed}.");
     }
 
     [Fact]

@@ -1,11 +1,8 @@
 namespace allstarr.Services.Jellyfin;
 
 /// <summary>
-/// The routes Allstarr asks Jellyfin for when a request is about one listener. Jellyfin 12 documents only the shapes
-/// that carry the user in the <c>userId</c> query parameter (<c>Items?userId=</c>, <c>Items/{id}?userId=</c>,
-/// <c>UserViews?userId=</c> and so on); the older <c>Users/{userId}/...</c> routes are gone from its API. Jellyfin 10.11,
-/// the oldest version still supported, answers both, so every request Allstarr sends upstream, its own reads and the
-/// requests it relays for an app alike, uses the current shape.
+/// The routes for requests about one listener, in the shape Jellyfin 12 answers: the user in <c>userId</c>. The older
+/// <c>Users/{userId}/...</c> routes are gone from its API, and Jellyfin 10.11 answers both.
 /// </summary>
 public static class JellyfinItemRoutes
 {
@@ -23,11 +20,7 @@ public static class JellyfinItemRoutes
     public static string Item(string userId, string itemId, string? clientQuery) =>
         WithUser("Items/" + Uri.EscapeDataString(itemId), userId, clientQuery);
 
-    /// <summary>
-    /// Rewrites a request in the user-scoped shape older apps still send (for example
-    /// <c>Users/{userId}/Items/{id}?Fields=...</c>) into the shape Jellyfin 12 answers
-    /// (<c>Items/{id}?Fields=...&amp;userId={userId}</c>). Any other endpoint is returned unchanged.
-    /// </summary>
+    /// <summary>Turns a <c>Users/{userId}/...</c> request of an older app into the current shape; any other is unchanged.</summary>
     public static string Current(string endpoint)
     {
         if (!endpoint.StartsWith("Users/", StringComparison.OrdinalIgnoreCase)) return endpoint;

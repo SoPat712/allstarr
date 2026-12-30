@@ -8,10 +8,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace allstarr.Filters;
 
-/// <summary>
-/// Projects protocol-native authentication into a secret-free core request context.
-/// Public bootstrap and backend ping routes have no verified principal and pass through unchanged.
-/// </summary>
+/// <summary>Makes the request's context from the verified sign-in. Routes that need none pass through unchanged.</summary>
 public sealed class ProtocolExecutionContextFilter : IAsyncActionFilter
 {
     private readonly ProtocolExecutionContextFactory _factory;

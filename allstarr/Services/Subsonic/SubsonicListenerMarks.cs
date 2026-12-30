@@ -10,9 +10,8 @@ using Microsoft.Extensions.Options;
 namespace allstarr.Services.Subsonic;
 
 /// <summary>
-/// A listener's stars on a Subsonic server, read and set with the credential they saved in Allstarr. The protocol has
-/// no way to set a play count, so only stars follow a song to a new id; a listener without a saved credential is left
-/// alone.
+/// A listener's stars, read and set with the credential they saved. The protocol can't set a play count, so only stars
+/// follow a song to a new id.
 /// </summary>
 public sealed class SubsonicListenerMarks : ILibraryListenerMarksBackend
 {
