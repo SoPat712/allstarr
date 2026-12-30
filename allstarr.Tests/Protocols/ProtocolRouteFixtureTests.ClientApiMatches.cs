@@ -449,7 +449,7 @@ public sealed partial class ProtocolRouteFixtureTests
     private static string ClientMatchPayloadHash(string payload) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
 
     private static ProtocolFactory ClientMatchFactory(bool administrator, Guid? recording = null, string candidateProvider = "deezer",
-        string[]? order = null, string filter = "All", Action<Mock<IProtocolProviderGateway>>? gatewaySetup = null)
+        string[]? order = null, string filter = "All", Action<Mock<IProtocolProviderGateway>>? gatewaySetup = null, Action<IServiceCollection>? configure = null)
     {
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(service => service.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(order ?? [candidateProvider, "qobuz"]);
@@ -486,6 +486,7 @@ public sealed partial class ProtocolRouteFixtureTests
                     services.RemoveAll<ILibraryIndexService>();
                     services.AddSingleton(library.Object);
                 }
+                configure?.Invoke(services);
             });
     }
 

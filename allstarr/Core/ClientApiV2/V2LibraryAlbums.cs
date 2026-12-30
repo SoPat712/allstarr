@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using allstarr.Core.Caching;
 using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApi;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
@@ -491,14 +492,8 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
     /// </summary>
     internal V2AlbumResponse NameServicesApart(V2AlbumResponse response)
     {
-        var named = (response.Versions ?? []).Concat(response.CouldBe ?? []).Append(response.ServiceAlbum).Select(item => item?.Provider)
-            .Append(response.MissingSongsFrom).OfType<V2Provider>().DistinctBy(item => item.Id, StringComparer.Ordinal).ToArray();
-        var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var group in named.GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1))
-        {
-            var extensions = group.Where(item => libraryArtists?.IsExtension(item.Id) == true).ToArray();
-            foreach (var item in extensions) renamed[item.Id] = extensions.Length == 1 ? $"{item.Name} (extension)" : $"{item.Name} (extension {item.Id})";
-        }
+        var renamed = SourceNames.Apart((response.Versions ?? []).Concat(response.CouldBe ?? []).Append(response.ServiceAlbum).Select(item => item?.Provider)
+            .Append(response.MissingSongsFrom).OfType<V2Provider>().Select(item => (item.Id, item.Name)), id => libraryArtists?.IsExtension(id) == true);
         if (renamed.Count == 0) return response;
         V2Provider? Name(V2Provider? provider) => provider != null && renamed.TryGetValue(provider.Id, out var name) ? provider with { Name = name } : provider;
         V2AlbumTwinRef Apart(V2AlbumTwinRef item) => item with

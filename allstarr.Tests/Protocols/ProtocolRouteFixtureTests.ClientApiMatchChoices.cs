@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -50,6 +51,34 @@ public sealed partial class ProtocolRouteFixtureTests
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var saved = await db.ManualTrackOverrides.SingleAsync();
         Assert.Equal(("qobuz", "copy"), (saved.TargetProviderId, saved.TargetExternalId));
+    }
+
+    [Fact]
+    public async Task ClientApi_MatchChoices_AnExtensionNamedLikeAnotherServiceSaysSo()
+    {
+        const string extension = "house-qobuz";
+        var services = new ChoiceServices("deezer", "qobuz", extension)
+        {
+            Configure = collection => collection.AddProviderDescriptor(new ProviderDescriptor(extension, "Qobuz", "Fixture provider", ProviderOrigin.Extension, "1", "1",
+                [new(ProviderCapabilityKind.Metadata, ProviderCapabilitySupportState.ConfiguredOnly, ProviderAccountRequirement.None, "1")],
+                new ProviderPermissionDescriptor(), entryPoint: "index.js"))
+        };
+        services.Named["ext-deezer-song-listed"] = services.Song("deezer", "listed", "Golden Brown", "The Stranglers", "La Folie");
+        services.Found = [services.Song("qobuz", "copy", "Golden Brown", "The Stranglers", "Greatest Hits"),
+            services.Song(extension, "own", "Golden Brown", "The Stranglers", "Greatest Hits")];
+        using var factory = services.Factory();
+        using var client = services.Client(factory);
+
+        var match = await ReadClientLyricsJsonAsync(client, ListedMatch);
+        Assert.Equal([("deezer", "Deezer"), (extension, "Qobuz (extension)"), ("qobuz", "Qobuz")], Names(match));
+
+        var own = match["candidates"]!.AsArray().Single(item => item!["provider"]!["id"]!.GetValue<string>() == extension)!;
+        using var response = await client.PutAsJsonAsync(ListedMatch, Choice(own, match));
+        var chosen = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Equal("Qobuz (extension)", chosen["current"]!["provider"]!["name"]!.GetValue<string>());
+
+        static (string, string)[] Names(JsonNode match) => match["candidates"]!.AsArray()
+            .Select(item => (item!["provider"]!["id"]!.GetValue<string>(), item["provider"]!["name"]!.GetValue<string>())).Order().ToArray();
     }
 
     [Fact]
@@ -222,6 +251,7 @@ public sealed partial class ProtocolRouteFixtureTests
         public bool Down { get; init; }
         public string Filter { get; init; } = "All";
         public int Searches { get; private set; }
+        public Action<IServiceCollection>? Configure { get; init; }
 
         public Song Song(string provider, string id, string title, string artist, string album, int? explicitness = null) => new()
         {
@@ -238,7 +268,7 @@ public sealed partial class ProtocolRouteFixtureTests
         public ProtocolFactory Factory()
         {
             ProtocolFactory? factory = null;
-            factory = ClientMatchFactory(false, order: order, filter: Filter, gatewaySetup: gateway =>
+            factory = ClientMatchFactory(false, order: order, filter: Filter, configure: Configure, gatewaySetup: gateway =>
             {
                 gateway.Setup(item => item.SearchPlayableSongsWithinAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<TimeSpan>()))
                     .Returns(() =>

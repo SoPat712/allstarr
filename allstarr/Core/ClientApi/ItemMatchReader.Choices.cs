@@ -36,7 +36,7 @@ public sealed partial class ItemMatchReader
         var match = await LoadAsync(http, execution, itemId);
         if (match == null && await NameAsync(execution, await NamingSourcesAsync(execution, itemId)))
             match = await LoadAsync(http, execution, itemId);
-        return match == null ? null : (await WithChoicesAsync(http, execution, match, search: true)).Value;
+        return match == null ? null : Named(await WithChoicesAsync(http, execution, match, search: true));
     }
 
     // The sources that can say what the song is: its own, or for Allstarr's own id the services it is linked to.

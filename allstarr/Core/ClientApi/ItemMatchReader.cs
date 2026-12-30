@@ -27,12 +27,12 @@ public sealed partial class ItemMatchReader(
 {
     /// <summary>What is known of the song's match, with the copies its last <see cref="ReadChoicesAsync"/> found; no service is asked.</summary>
     public async Task<ClientItemMatch?> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string itemId) =>
-        await LoadAsync(http, execution, itemId) is { } match ? (await WithChoicesAsync(http, execution, match, search: false)).Value : null;
+        await LoadAsync(http, execution, itemId) is { } match ? Named(await WithChoicesAsync(http, execution, match, search: false)) : null;
 
     // Item details need only the state, confidence and who decided, so the candidates' ISRCs, icons and revision are skipped.
     public async Task<ClientItemMatch?> ReadSummaryAsync(HttpContext http, ProtocolExecutionContext execution, string itemId,
         TrackMatchLibraryMemo libraryMemo) =>
-        (await LoadAsync(http, execution, itemId, libraryMemo, summary: true))?.Value;
+        await LoadAsync(http, execution, itemId, libraryMemo, summary: true) is { } match ? Named(match) : null;
 
     internal async Task PrepareSummariesAsync(HttpContext http, ProtocolExecutionContext execution,
         IReadOnlyDictionary<string, Guid?> recordings, TrackMatchLibraryMemo libraryMemo) =>
@@ -163,11 +163,23 @@ public sealed partial class ItemMatchReader(
         var match = await LoadAsync(http, execution, itemId);
         if (match == null) return null;
         RequireRevision(match, expectedRevision);
-        if (match.Personal == null) return match.Value;
+        if (match.Personal == null) return Named(match);
         var result = await commands.ClearClientMatchAsync(Actor(execution), match.Snapshot.Id, match.Personal,
             expectedRevision, http.TraceIdentifier, execution.CancellationToken);
         RequireSuccess(result.Succeeded, result.Failure);
         return await ReadAsync(http, execution, itemId);
+    }
+
+    /// <summary>What the listener's app gets, with two sources of one name told apart.</summary>
+    private ClientItemMatch Named(Match match)
+    {
+        var value = match.Value;
+        var names = SourceNames.Apart(value.Candidates.Append(value.Current).OfType<ClientMatchCandidate>().Select(item => (item.Provider.Id, item.Provider.Name)),
+            id => registry.TryGet(id, out var source) && source?.Origin == ProviderOrigin.Extension);
+        if (names.Count == 0) return value;
+        ClientMatchCandidate Apart(ClientMatchCandidate item) => names.TryGetValue(item.Provider.Id, out var name)
+            ? item with { Provider = item.Provider with { Name = name } } : item;
+        return value with { Current = value.Current is { } current ? Apart(current) : null, Candidates = value.Candidates.Select(Apart).ToArray() };
     }
 
     private async Task<Match?> LoadAsync(HttpContext http, ProtocolExecutionContext execution, string itemId,
