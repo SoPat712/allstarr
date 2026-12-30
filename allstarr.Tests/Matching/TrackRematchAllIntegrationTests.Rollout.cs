@@ -120,11 +120,10 @@ public sealed partial class TrackRematchAllIntegrationTests
             Assert.Equal(TimeSpan.FromMinutes(10), await timers.NextTimerAsync());
             await using (var db = factory.CreateDbContext())
             {
-                var jobs = await db.Jobs.OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToArrayAsync();
+                var jobs = await db.Jobs.ToArrayAsync();
                 Assert.Equal(2, jobs.Length);
                 Assert.NotEqual(jobs[0].IdempotencyKey, jobs[1].IdempotencyKey);
-                Assert.Single(jobs, item => item.State == DurableJobState.Pending);
-                Assert.True(jobs[1].Priority < 0);
+                Assert.True(Assert.Single(jobs, item => item.State == DurableJobState.Pending).Priority < 0);
             }
             timers.Advance(TimeSpan.FromMinutes(10));
             Assert.Equal(TimeSpan.FromMinutes(10), await timers.NextTimerAsync());

@@ -234,7 +234,9 @@ public sealed partial class TrackIdentityServiceTests
     [Fact]
     public async Task MergedGeneratedId_ResolvesMetadataAndPlaysWithoutRevivingTheLoser()
     {
-        var first = await _service.CreateRecordingAsync(Actor(_userA), "first", null, null, "ext-deezer-first");
+        // A merge keeps the older recording.
+        var earlier = new TrackIdentityService(_factory, _storageState, new FakeClock(_clock.UtcNow.AddMinutes(-1)));
+        var first = await earlier.CreateRecordingAsync(Actor(_userA), "first", null, null, "ext-deezer-first");
         var loser = await _service.CreateRecordingAsync(Actor(_userA), "second");
         await Link(loser.Recording.Id, Context(Actor(_userA), "qobuz"), "available");
         await _service.MergeRecordingsAsync(Actor(_userA), first.Recording.Id, loser.Recording.Id, "merge");

@@ -718,11 +718,11 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         await using var db = await _factory.CreateDbContextAsync();
         var events = await db.ExtensionLogs.AsNoTracking()
             .Where(item => item.ExtensionPackageId == package.Id && item.EventCode!.StartsWith("session."))
-            .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
             .Select(item => new { item.EventCode, item.Message })
             .ToListAsync();
-        Assert.Equal(["session.started", "session.granted", "session.failed", "session.reset", "session.cleared"],
-            events.Select(item => item.EventCode));
+        // The clock stands still here, so the entries have no order of their own.
+        Assert.Equal(["session.cleared", "session.failed", "session.granted", "session.reset", "session.started"],
+            events.Select(item => item.EventCode).Order(StringComparer.Ordinal));
         var reset = Assert.Single(events, item => item.EventCode == "session.reset");
         Assert.Contains("call=user_clear", reset.Message, StringComparison.Ordinal);
         Assert.Contains("reason=user_requested", reset.Message, StringComparison.Ordinal);

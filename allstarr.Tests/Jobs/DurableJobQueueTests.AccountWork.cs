@@ -81,9 +81,11 @@ public sealed partial class DurableJobQueueTests
         Assert.Equal((first.JobId, false), (reused.JobId, reused.Created));
 
         await using var db = await _factory.CreateDbContextAsync();
-        var jobs = await db.Jobs.OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToArrayAsync();
-        Assert.Equal([DurableJobState.Succeeded, DurableJobState.Pending], jobs.Select(item => item.State));
-        Assert.Equal(3, JsonSerializer.Deserialize<AccountWorkPayload>(jobs[1].PayloadJson)!.Offset);
+        Assert.Equal(2, await db.Jobs.CountAsync());
+        Assert.Equal(DurableJobState.Succeeded, (await db.Jobs.SingleAsync(item => item.Id == first.JobId)).State);
+        var waiting = await db.Jobs.SingleAsync(item => item.Id == next.JobId);
+        Assert.Equal(DurableJobState.Pending, waiting.State);
+        Assert.Equal(3, JsonSerializer.Deserialize<AccountWorkPayload>(waiting.PayloadJson)!.Offset);
     }
 
     [Fact]
