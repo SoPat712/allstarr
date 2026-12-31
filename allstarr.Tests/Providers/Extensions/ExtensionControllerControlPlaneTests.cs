@@ -349,7 +349,7 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
         var remote = Controller(Session(administrator: true), "203.0.113.25");
         var denied = Assert.IsType<ObjectResult>(await remote.InstallExtension(new InstallRequest(), default));
         Assert.Equal(StatusCodes.Status403Forbidden, denied.StatusCode);
-        Assert.Contains("outside that boundary", System.Text.Json.JsonSerializer.Serialize(denied.Value),
+        Assert.Contains("from your home network", System.Text.Json.JsonSerializer.Serialize(denied.Value),
             StringComparison.Ordinal);
     }
 
