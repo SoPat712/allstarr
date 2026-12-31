@@ -84,6 +84,24 @@ public sealed class LyricsQualityTests
         }, song)!;
     }
 
+    [Fact]
+    public void BackingVocalsCountBeforeListenerPicksAndLinesButAfterASecondSinger()
+    {
+        var backed = Score(("v1", false), ("v1", true));
+        var longer = LyricsQuality.WithPickBonus(Score(("v1", false), ("v1", false), ("v1", false)), LyricsPickShares.MaximumBonus);
+        Assert.True(LyricsQuality.Better(backed, longer));
+        Assert.False(LyricsQuality.Better(longer, backed));
+        Assert.True(LyricsQuality.Better(Score(("v1", false), ("v2", false)), backed));
+
+        static LyricsScore Score(params (string Voice, bool Backing)[] lines) => LyricsQuality.Evaluate(new LyricsInfo
+        {
+            SyncedLyrics = "[01:40]Two words",
+            TimedLines = lines.Select((line, index) => new ProviderLyricsTimedLine("Two words", TimeSpan.FromSeconds(100 + index), TimeSpan.FromSeconds(1),
+                [new("Two ", TimeSpan.FromSeconds(100 + index)), new("words", TimeSpan.FromSeconds(100.5 + index))],
+                isBackground: line.Backing, voice: line.Voice)).ToArray()
+        }, new Song { Duration = 120 })!;
+    }
+
     [Theory]
     [InlineData(null, "Words", "plain_text", 0.3)]
     [InlineData("[01:50]Words", null, "synced_lines", 0.7)]

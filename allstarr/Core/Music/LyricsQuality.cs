@@ -7,6 +7,7 @@ internal sealed record LyricsScore(double Score, IReadOnlyList<string> Reasons, 
 {
     // The lines say who sings them, for more than one singer. Apps put a duet's voices on two sides.
     internal bool HasSecondVoice { get; init; }
+    internal bool HasBackingVocals { get; init; }
     // The small lift a source gets when listeners often pick it (see LyricsPickShares). It only orders versions
     // against each other and is never stored with a payload's score.
     internal double PickBonus { get; init; }
@@ -18,6 +19,7 @@ internal sealed record LyricsScore(double Score, IReadOnlyList<string> Reasons, 
         if (other == null) return 1;
         var order = Score.CompareTo(other.Score);
         if (order == 0) order = HasSecondVoice.CompareTo(other.HasSecondVoice);
+        if (order == 0) order = HasBackingVocals.CompareTo(other.HasBackingVocals);
         if (order == 0) order = PickBonus.CompareTo(other.PickBonus);
         return order == 0 ? LineCount.CompareTo(other.LineCount) : order;
     }
@@ -72,7 +74,10 @@ internal static class LyricsQuality
         }
         reasons.Add("non_empty_lines");
         return new(Math.Clamp(score, 0, 1), reasons, lines.Length)
-        { HasSecondVoice = lines.Select(line => line.Voice).OfType<string>().Distinct().Skip(1).Any() };
+        {
+            HasSecondVoice = lines.Select(line => line.Voice).OfType<string>().Distinct().Skip(1).Any(),
+            HasBackingVocals = lines.Any(line => line.Part == "background")
+        };
     }
 
     internal static bool Better(LyricsScore? candidate, LyricsScore? current) => candidate != null && candidate.CompareTo(current) > 0;
