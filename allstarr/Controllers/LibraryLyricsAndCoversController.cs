@@ -89,7 +89,7 @@ public sealed class LibraryLyricsAndCoversController(LibraryMissingLyrics lyrics
         {
             return StatusCode(503, new
             {
-                error = "Allstarr doesn't have access to your media server yet. Give it access under Settings → Access → Media-server access.",
+                error = "Allstarr doesn't have access to your media server yet. Give it access under Settings → People and sign-in → Media-server access.",
                 code = BackendAccessMissingException.Code
             });
         }

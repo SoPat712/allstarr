@@ -579,7 +579,7 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
         _settings.ApiKey = "";
         var refused = Assert.IsType<ObjectResult>(await Controller(_administrator).Albums(default));
         Assert.Equal((503, "backend_access_missing"), (refused.StatusCode, Body(refused.Value).GetProperty("code").GetString()));
-        Assert.Contains("Settings → Access", Body(refused.Value).GetProperty("error").GetString());
+        Assert.Contains("Settings → People and sign-in", Body(refused.Value).GetProperty("error").GetString());
         Assert.Empty(_server.Requests);
     }
 
@@ -590,7 +590,7 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
         _settings.ApiKey = "";
         var refused = Assert.IsType<ObjectResult>(await Controller(_administrator).SuggestLyrics(song, default));
         Assert.Equal((503, "backend_access_missing"), (refused.StatusCode, Body(refused.Value).GetProperty("code").GetString()));
-        Assert.Contains("Settings → Access", Body(refused.Value).GetProperty("error").GetString());
+        Assert.Contains("Settings → People and sign-in", Body(refused.Value).GetProperty("error").GetString());
         Assert.Empty(_server.Requests);
     }
 

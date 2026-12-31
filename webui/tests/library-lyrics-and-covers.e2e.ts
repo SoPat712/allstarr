@@ -436,9 +436,9 @@ test("Says where to give access when Allstarr has none", async ({ page }) => {
   await page.goto("/#/library/lyrics-and-covers");
   await expect(songRow(page, "Blue morning")).toBeVisible();
   state.fail =
-    "Allstarr doesn't have access to your media server yet. Give it access under Settings → Access → Media-server access.";
+    "Allstarr doesn't have access to your media server yet. Give it access under Settings → People and sign-in → Media-server access.";
   await open(page, "Blue morning");
-  await expect(panel(page)).toContainText("Give it access under Settings → Access → Media-server access.");
+  await expect(panel(page)).toContainText("Give it access under Settings → People and sign-in → Media-server access.");
 });
 
 test("Explains a song that can't be saved, has nothing, or has lyrics by now", async ({ page }) => {

@@ -270,7 +270,7 @@ public class ExtensionManager : IDisposable
         if (!RemoteInstallEnabled && !trustedAdminRequest)
         {
             throw new UnauthorizedAccessException(
-                "Package installation is limited to this server and trusted admin networks unless Extensions:AllowRemoteInstall=true.");
+                "Extensions can only be installed from your home network unless Install extensions from outside your home network is on in Settings → Advanced.");
         }
         if (_controlPlane == null) throw new InvalidOperationException("The extension control plane is unavailable.");
         return await DownloadPackageAsync(downloadUrl, expectedSha256,

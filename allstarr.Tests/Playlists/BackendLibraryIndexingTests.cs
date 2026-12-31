@@ -24,7 +24,7 @@ public sealed class BackendLibraryIndexingTests
             new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "" }, new RecordingIndex(), new Clock());
         var error = await Assert.ThrowsAsync<allstarr.Core.Configuration.BackendAccessMissingException>(() =>
             scanner.ScanAsync(Context(ProtocolKind.Jellyfin), new(null), default));
-        Assert.Contains("Settings → Access → Media-server access", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Settings → People and sign-in → Media-server access", error.Message, StringComparison.Ordinal);
         Assert.Empty(handler.Requests);
     }
 

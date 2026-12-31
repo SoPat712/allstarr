@@ -29,7 +29,7 @@ public sealed class ManagedStorageController(ManagedStorageRecovery recovery, IA
         Response.Headers.CacheControl = "no-store";
         if (Actor is not { IsAdministrator: true } actor) return StatusCode(403, new { error = "Administrator access required." });
         if (!await antiforgery.IsRequestValidAsync(HttpContext))
-            return BadRequest(new { error = "Reload Storage before requesting verification.", code = "storage_csrf_required" });
+            return BadRequest(new { error = "Reload the page and try again.", code = "storage_csrf_required" });
         try
         {
             var jobId = await recovery.RequestVerificationAsync(actor, token);

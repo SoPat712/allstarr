@@ -86,7 +86,7 @@ public sealed class StorageController(DurableStorageState storageState, DurableB
         catch (BackupDirectoryException)
         { return BadRequest(new { error = "backup_directory_unavailable", message = "Choose an existing local backup directory and check its mount and permissions." }); }
         catch (ArgumentException)
-        { return BadRequest(new { error = "backup_configuration_invalid", message = "Use valid UTC time, local directory and retention values." }); }
+        { return BadRequest(new { error = "backup_configuration_invalid", message = "Check the backup time, the folder and how many backups to keep." }); }
         catch (UnauthorizedAccessException)
         { return StatusCode(403, new { error = "administrator_required" }); }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or SqliteException)

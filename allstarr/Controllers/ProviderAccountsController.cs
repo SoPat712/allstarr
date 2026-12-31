@@ -449,7 +449,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
         {
             var settings = System.Text.Json.Nodes.JsonNode.Parse(account.SettingsJson)?.AsObject();
             if (settings?["__extensionSessionRemoved"]?.GetValue<bool>() == true)
-                return BadRequest(new { error = "This connection was removed. Add a new connection before signing in." });
+                return BadRequest(new { error = "This connection was removed. Add a new one in Sources → Accounts." });
             if (!account.SecretReferenceId.HasValue && !UsesSignedSession(account.ProviderId))
                 return BadRequest(new { error = "Configure the credential before enabling this account." });
             var revoked = account.SecretReferenceId.HasValue && await context.SecretReferences.AsNoTracking().AnyAsync(

@@ -363,7 +363,7 @@ public sealed class ExtensionController(
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
                 success = false,
-                message = "Extension installation is available on this server and trusted admin networks. This request came from outside that boundary; an operator can explicitly set Extensions:AllowRemoteInstall=true to allow it."
+                message = "Extensions can only be installed from your home network, and this request came from outside it. To allow it, turn on Install extensions from outside your home network in Settings → Advanced."
             });
         }
 
