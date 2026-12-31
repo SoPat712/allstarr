@@ -340,11 +340,13 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
         };
         var qualityEarned = quality?.Earned ?? 0;
         var coverageEarned = songsCount ? (double)songs!.Found / songs.Tried : 0;
-        var total = (int)Math.Round(reliabilityShare * reliability + speedShare * speed + qualityShare * qualityEarned + coverageShare * coverageEarned);
         var speedPoints = (int)Math.Round(speedShare * speed);
         var qualityPoints = (int)Math.Round(qualityShare * qualityEarned);
         var coveragePoints = (int)Math.Round(coverageShare * coverageEarned);
-        return new(total, Math.Max(0, total - speedPoints - qualityPoints - coveragePoints), reliabilityShare, speedPoints, speedShare, qualityPoints, qualityShare,
+        var reliabilityPoints = (int)Math.Round(reliabilityShare * reliability);
+        // The dashboard shows each part beside the total, so the total is their sum.
+        var total = reliabilityPoints + speedPoints + qualityPoints + coveragePoints;
+        return new(total, reliabilityPoints, reliabilityShare, speedPoints, speedShare, qualityPoints, qualityShare,
             quality is { } value && total > value.Ceiling ? value.Ceiling : null, typicalTime, coveragePoints, coverageShare, songs?.Found, songs?.Tried,
             realPlays?.Count ?? 0, realPlays?.Failures ?? 0, speedCounts && plays?.TypicalStart != null);
     }

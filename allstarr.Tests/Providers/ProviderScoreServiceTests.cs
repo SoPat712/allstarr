@@ -233,6 +233,16 @@ public sealed class ProviderScoreServiceTests
     }
 
     [Fact]
+    public void NoPartOfAScoreShowsMoreThanItsShare()
+    {
+        var songs = Songs("l", "lyrics", 60, 9).Select(song => song.Found ? song with { Quality = 0.885 } : song);
+        var parts = Assert.Single(Assert.Single(Scores(Enumerable.Range(0, 25).Select(day => Row("l", day, true, 65, "lyrics")), songs: songs)).Capabilities).Parts!;
+
+        Assert.Equal((30, 30), (parts.Reliability, parts.ReliabilityOutOf));
+        Assert.Equal(parts.Earned, parts.Reliability + parts.Speed + parts.Quality + parts.Coverage);
+    }
+
+    [Fact]
     public void WhatALyricsSourceSendsCountsMostOnceEnoughSongsWereCompared()
     {
         int? Score(int compared, double quality) => Assert.Single(Assert.Single(Scores(

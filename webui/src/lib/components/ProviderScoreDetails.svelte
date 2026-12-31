@@ -130,7 +130,8 @@
       at 0.5 s, none at 8 s. {ceiling}
     {:else if capability === "download"}Only download checks count here, {window} How long a download takes doesn't count.
       {ceiling}
-    {:else}Only {featureName} checks count here, {window} Speed earns full points at 0.5 s and none at 8 s.{/if}
+    {:else}Only {featureName} checks count here, {window} Speed earns full points at 0.5 s and none at 8 s.{#if capability === "lyrics"}{" "}How
+        good the lyrics are counts most.{/if}{/if}
   </p>
   {#if shares.length}
     <div class="score-parts">
@@ -224,6 +225,7 @@
   }
   .score-part {
     display: grid;
+    align-content: start;
     gap: var(--space-1);
     font-size: var(--text-sm);
   }
