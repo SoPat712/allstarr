@@ -812,30 +812,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 // Observe a metadata failure even when the audio source fails first.
                 _ = metadataTask.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                using var contentHash = retain ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
-                var buffer = new byte[81920];
-                while (true)
-                {
-                    var read = await input.ReadAsync(buffer, cancel.Token);
-                    lock (gate) total ??= StreamDurationGuidance.DeclaredLength(content);
-                    if (read == 0) break;
-                    if (!playbackOwned && read > maximumBytes - available)
-                        throw new IOException("The prepared media exceeds the cache budget.");
-                    if (total is { } expected && read > expected - available)
-                        throw new IOException("The media source exceeded its declared length.");
-                    await owner.GrowAudioAsync(allocation, checked(available + read), cancel.Token);
-                    contentHash?.AppendData(buffer, 0, read);
-                    await WriteLocalAsync(() => output.WriteAsync(buffer.AsMemory(0, read), cancel.Token).AsTask());
-                    await WriteLocalAsync(() => output.FlushAsync(cancel.Token));
-                    lock (gate) available = checked(available + read);
-                    Advance();
-                }
-                if (available == 0 || total is { } length && available != length)
-                    throw new IOException("The media source ended before its declared length.");
-                allocation.ContentHash = contentHash == null ? null : Convert.ToHexStringLower(contentHash.GetHashAndReset());
-                await WriteLocalAsync(() => output.DisposeAsync().AsTask());
-                lock (gate) { downloaded = true; total ??= available; }
-                Advance();
+                await CopyAudioAsync(input, content);
                 owner.AudioPathChanged(allocation, path);
                 lock (owner.audioAllocationGate) allocation.Reserved = available;
                 DisposeSource();
@@ -847,22 +824,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 var expectedSeconds = FileFacts.ExpectedDurationSeconds ?? FileFacts.Measured?.DurationSeconds ?? song?.PreciseDuration?.TotalSeconds ?? song?.Duration;
                 var measured = await owner.mediaVerifier.VerifyFileAsync(path, Media, expectedSeconds, cancel.Token, FileFacts.DurationIsDerived);
                 lock (gate) sound = true;
-                // Service copies rarely carry ReplayGain tags, and apps level songs by it, so a complete copy is measured once.
-                // The same pass finds where the song fades in and out, which no tag carries.
-                if ((measured.ReplayGain == null || measured.Transitions == null) && owner.loudness != null && !originalDownload)
-                {
-                    try
-                    {
-                        var level = (await owner.loudness.AnalyzeAsync([path], cancel.Token)).Tracks[0];
-                        measured = measured with
-                        {
-                            ReplayGain = measured.ReplayGain ?? new() { TrackGain = level.GainDb, TrackPeak = level.Peak },
-                            Transitions = level.Transitions
-                        };
-                    }
-                    catch (Exception error) when (error is not OperationCanceledException || !cancel.IsCancellationRequested)
-                    { owner.logger.LogDebug("Could not measure the cached copy's loudness ({ErrorType})", error.GetType().Name); }
-                }
+                measured = await WithLoudnessAsync(measured);
                 if (upgradeFrom != null && PlaybackStartPolicy.CompareQuality(measured.Media, upgradeFrom) <= 0)
                     throw new IOException("The completed media does not improve the cached recording.");
                 verified = true;
@@ -914,6 +876,56 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 idleTimer.Dispose();
                 lifetimeTimer?.Dispose();
                 cancel.Dispose();
+            }
+        }
+
+        // Players read the file along as it grows.
+        private async Task CopyAudioAsync(Stream input, HttpContent content)
+        {
+            using var contentHash = retain ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+            var buffer = new byte[81920];
+            while (true)
+            {
+                var read = await input.ReadAsync(buffer, cancel.Token);
+                lock (gate) total ??= StreamDurationGuidance.DeclaredLength(content);
+                if (read == 0) break;
+                if (!playbackOwned && read > maximumBytes - available)
+                    throw new IOException("The prepared media exceeds the cache budget.");
+                if (total is { } expected && read > expected - available)
+                    throw new IOException("The media source exceeded its declared length.");
+                await owner.GrowAudioAsync(allocation, checked(available + read), cancel.Token);
+                contentHash?.AppendData(buffer, 0, read);
+                await WriteLocalAsync(() => output.WriteAsync(buffer.AsMemory(0, read), cancel.Token).AsTask());
+                await WriteLocalAsync(() => output.FlushAsync(cancel.Token));
+                lock (gate) available = checked(available + read);
+                Advance();
+            }
+            if (available == 0 || total is { } length && available != length)
+                throw new IOException("The media source ended before its declared length.");
+            allocation.ContentHash = contentHash == null ? null : Convert.ToHexStringLower(contentHash.GetHashAndReset());
+            await WriteLocalAsync(() => output.DisposeAsync().AsTask());
+            lock (gate) { downloaded = true; total ??= available; }
+            Advance();
+        }
+
+        // Service copies rarely carry ReplayGain tags, and apps level songs by it, so a complete copy is measured once.
+        // The same pass finds where the song fades in and out, which no tag carries.
+        private async Task<TrackMediaFacts> WithLoudnessAsync(TrackMediaFacts measured)
+        {
+            if (measured.ReplayGain != null && measured.Transitions != null || owner.loudness == null || originalDownload) return measured;
+            try
+            {
+                var level = (await owner.loudness.AnalyzeAsync([path], cancel.Token)).Tracks[0];
+                return measured with
+                {
+                    ReplayGain = measured.ReplayGain ?? new() { TrackGain = level.GainDb, TrackPeak = level.Peak },
+                    Transitions = level.Transitions
+                };
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !cancel.IsCancellationRequested)
+            {
+                owner.logger.LogDebug("Could not measure the cached copy's loudness ({ErrorType})", error.GetType().Name);
+                return measured;
             }
         }
 
