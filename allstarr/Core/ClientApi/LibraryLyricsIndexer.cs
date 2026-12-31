@@ -447,9 +447,8 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         {
             var observedSong = MusicLyrics.ForLookup(song);
             observedSong.CanonicalRecordingId = recording;
-            var info = storedInfo.Where(info => info.Source != null && policy.IsAutomatic(LyricsVersions.ProviderId(info.Source)))
-                .Select(info => (Info: info, Quality: LyricsQuality.Evaluate(info, song, recordingDuration)))
-                .OrderByDescending(item => item.Quality).FirstOrDefault().Info;
+            var info = ProtocolLyricsResolver.Assess(storedInfo.Where(info => info.Source != null && policy.IsAutomatic(LyricsVersions.ProviderId(info.Source)))
+                .Select(info => new ProtocolLyricsCandidate(info.Source!, info)), song, recordingDuration).MaxBy(item => item.Assessment)?.Lyrics;
             if (info != null)
             {
                 var account = selectedAccounts.FirstOrDefault(account => account.ProviderId == LyricsVersions.ProviderId(info.Source!));

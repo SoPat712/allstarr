@@ -87,6 +87,7 @@
 - In the client API, an app can get a song's links at the services that have it, to pass it on to somebody without your server, and ask for more music like a song or for less of it. A service's copy of a song you own also counts the plays of your own file now, instead of saying nobody played it.
 - Lyrics that were timed for another edit of a song show without their times now, instead of running ahead of the music.
 - Duets keep both singers in their lyrics, and songs keep their backing vocals on lines of their own. A version with the same timing but without them could take their place.
+- Lyrics that run more than a second ahead of the music, or behind it, lose to ones that don't. Some were made for another edit of the song with the same length, so Allstarr compares when each line is sung across your sources and goes with most of them.
 - Allstarr reads much less from your disk when nobody is using it. Every ten minutes it went through every match it had ever made, about 1 GB for 50,000 songs, looking for ones from an older version. After an update it still does; once everything is up to date it looks every six hours.
 - Instrumentals leave **No lyrics** under **Library → Lyrics and covers**. Allstarr goes by the title, or by a lyrics source that says a song has no words. A search there still finds them, in case the source is wrong.
 - Scrobbles name the right MusicBrainz recording for songs in your library. If Jellyfin knew both of a song's MusicBrainz ids, Allstarr sent the one for its place on an album.

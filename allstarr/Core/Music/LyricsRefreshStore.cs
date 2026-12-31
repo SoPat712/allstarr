@@ -65,7 +65,7 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
             {
                 var shares = await SharesAsync(context.CancellationToken);
                 var candidate = shares.Apply(LyricsQuality.Evaluate(lyrics, prior.Song, prior.DurationMs), lyrics?.Source);
-                if (LyricsQuality.Better(candidate, shares.Apply(LyricsQuality.Evaluate(prior.Lyrics, prior.Song, prior.DurationMs), prior.Lyrics?.Source)) &&
+                if (LyricsQuality.Better(candidate, shares.Apply(Kept(prior, lyrics), prior.Lyrics?.Source)) &&
                     (candidate!.Reasons.Contains("duration_fits") || candidate.Reasons.Contains("plain_text")) &&
                     await CompleteAsync(existing, lyrics, "Source answered with better lyrics", context.CancellationToken))
                 {
@@ -211,7 +211,7 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
         var score = LyricsQuality.Evaluate(candidate, snapshot.Song, snapshot.DurationMs);
         // Listener picks can tip a tie towards another source; the stored score stays the payload's own.
         var improved = score != null && LyricsQuality.Better(shares.Apply(score, candidate?.Source),
-                shares.Apply(LyricsQuality.Evaluate(snapshot.Lyrics, snapshot.Song, snapshot.DurationMs), snapshot.Lyrics?.Source)) &&
+                shares.Apply(Kept(snapshot, candidate), snapshot.Lyrics?.Source)) &&
             (score.Reasons.Contains("duration_fits") || score.Reasons.Contains("plain_text"));
         if (improved)
         {
@@ -230,6 +230,14 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         return improved;
+    }
+
+    // Kept lyrics are scored alone. When the new ones have the other sources behind them, that shows whether the kept
+    // ones run at the wrong time.
+    private static LyricsScore? Kept(LyricsRefreshSnapshot kept, LyricsInfo? candidate)
+    {
+        var score = LyricsQuality.Evaluate(kept.Lyrics, kept.Song, kept.DurationMs);
+        return LyricsTimingAgreement.Contradicts(kept.Lyrics, candidate) ? score?.OutOfTime() : score;
     }
 
     private async Task<LyricsPickShares> SharesAsync(CancellationToken token) =>

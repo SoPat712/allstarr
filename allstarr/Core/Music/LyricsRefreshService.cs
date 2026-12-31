@@ -73,7 +73,7 @@ public sealed class LyricsRefreshService(LyricsRefreshStore store, IDbContextFac
                     new AllstarrPrincipal(user.Id, user.BackendType, user.BackendInstanceId, user.BackendPrincipalId, user.DisplayName, user.IsAdmin),
                     correlationId, time.GetUtcNow().AddMinutes(10), token)
                 { Policy = policy, IsReadOnly = true, RefreshLyrics = true };
-                ProtocolLyricsCandidate? best = null;
+                var found = new List<ProtocolLyricsCandidate>();
                 foreach (var source in order)
                 {
                     if (await db.RecordingLyricsChoices.AnyAsync(pin => pin.CanonicalRecordingId == state.CanonicalRecordingId && pin.RevokedAt == null &&
@@ -83,23 +83,17 @@ public sealed class LyricsRefreshService(LyricsRefreshStore store, IDbContextFac
                     nextRead = time.GetUtcNow() + options.Pace;
                     try
                     {
-                        var candidates = await lyrics.FindAllAsync(context, song, state.CanonicalRecordingId.ToString("N"),
-                            new ProtocolLyricsSources { OnlySourceId = source, ReadOnly = true });
-                        var ranked = ProtocolLyricsResolver.Assess(candidates, song, snapshot.DurationMs)
-                            .Where(candidate => candidate.Assessment != null).MaxBy(candidate => candidate.Assessment);
-                        if (LyricsQuality.Better(ranked?.Assessment, best?.Assessment)) best = ranked;
+                        found.AddRange(await lyrics.FindAllAsync(context, song, state.CanonicalRecordingId.ToString("N"),
+                            new ProtocolLyricsSources { OnlySourceId = source, ReadOnly = true }));
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     { logger.LogDebug("Better lyrics lookup deferred for {Source} ({ErrorType})", source, error.GetType().Name); }
                 }
                 if (request.SourceId != null)
-                {
-                    var cached = await lyrics.FindAllAsync(context, song, state.CanonicalRecordingId.ToString("N"),
-                        new ProtocolLyricsSources { CacheOnly = true, ReadOnly = true });
-                    var ranked = ProtocolLyricsResolver.Assess(cached, song, snapshot.DurationMs)
-                        .Where(candidate => candidate.Assessment != null).MaxBy(candidate => candidate.Assessment);
-                    if (LyricsQuality.Better(ranked?.Assessment, best?.Assessment)) best = ranked;
-                }
+                    found.AddRange(await lyrics.FindAllAsync(context, song, state.CanonicalRecordingId.ToString("N"),
+                        new ProtocolLyricsSources { CacheOnly = true, ReadOnly = true }));
+                var best = ProtocolLyricsResolver.Assess(found, song, snapshot.DurationMs)
+                    .Where(candidate => candidate.Assessment != null).MaxBy(candidate => candidate.Assessment);
                 checkedSongs++;
                 if (best?.Lyrics != null) best.Lyrics.Source = best.SourceId;
                 if (!await store.CompleteAsync(state, best?.Lyrics, request.SourceId == null ? "Scheduled search" : "Source available: " + request.SourceId, token)) continue;

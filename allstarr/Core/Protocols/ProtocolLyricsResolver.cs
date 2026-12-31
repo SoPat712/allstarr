@@ -123,14 +123,15 @@ public sealed partial class ProtocolLyricsResolver(
         return assessed;
     }
 
-    // Scores each version, with the lift its source gets from listener picks when the household's shares are given.
+    // Scores each version by itself, with the lift its source gets from listener picks when the household's shares are
+    // given, and then against the others.
     internal static IReadOnlyList<ProtocolLyricsCandidate> Assess(IEnumerable<ProtocolLyricsCandidate> candidates, Song song,
-        long? recordingDurationMs = null, LyricsPickShares? picks = null) => candidates.Select(candidate => candidate with
+        long? recordingDurationMs = null, LyricsPickShares? picks = null) => LyricsTimingAgreement.Compare(candidates.Select(candidate => candidate with
         {
             Assessment = candidate.AutomaticEligible
                 ? (picks ?? LyricsPickShares.None).Apply(candidate.Assessment ?? LyricsQuality.Evaluate(candidate.Lyrics, song, recordingDurationMs), candidate.SourceId)
                 : null
-        }).ToArray();
+        }).ToArray());
 
     public Task<LyricsInfo?> FindAsync(ProtocolExecutionContext protocol, Song song, string resourceKey,
         ProtocolLyricsSources sources) => FindCoreAsync(protocol, song, resourceKey,

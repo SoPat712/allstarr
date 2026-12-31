@@ -13,6 +13,10 @@ internal sealed record LyricsScore(double Score, IReadOnlyList<string> Reasons, 
     internal double PickBonus { get; init; }
     internal double Ranked => Score + PickBonus;
 
+    // Below lyrics timed by line: those at least follow the music.
+    internal LyricsScore OutOfTime() => Reasons.Contains(LyricsTimingAgreement.Reason) ? this
+        : this with { Score = Math.Max(0, Score - 0.35), PickBonus = 0, Reasons = [.. Reasons, LyricsTimingAgreement.Reason] };
+
     // Orders versions of the same song's lyrics, the better one last.
     public int CompareTo(LyricsScore? other)
     {
@@ -88,7 +92,7 @@ internal static class LyricsQuality
     internal static LyricsScore? WithPickBonus(LyricsScore? score, double bonus) =>
         score == null || bonus <= 0 || score.PickBonus > 0 ||
         !score.Reasons.Any(reason => reason is "synced_words" or "synced_lines" or "plain_text") ||
-        score.Reasons.Any(reason => reason is "duration_mismatch" or "words_run_together" or "censored_words")
+        score.Reasons.Any(reason => reason is "duration_mismatch" or LyricsTimingAgreement.Reason or "words_run_together" or "censored_words")
             ? score
             : score with { PickBonus = Math.Min(bonus, LyricsPickShares.MaximumBonus), Reasons = [.. score.Reasons, LyricsPickShares.Reason] };
 

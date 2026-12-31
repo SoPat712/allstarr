@@ -5,6 +5,8 @@ namespace allstarr.Models.Lyrics;
 public class LyricsInfo
 {
     internal string? CacheProvenance { get; set; }
+    // Set while a song's versions are compared: most of the other sources sing the lines at the same time.
+    internal bool TimingConfirmed { get; set; }
     [System.Text.Json.Serialization.JsonInclude]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     internal long? TimingCoverageMilliseconds { get; set; }

@@ -151,6 +151,19 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task KeptLyricsThatRunLateGiveWayOnceTheOtherSourcesConfirmANewVersion()
+    {
+        await store.ObserveAsync(Context, Song, LyricsTimingAgreementTests.Sung("lrcmux", 3000, words: true), 120_000);
+        var onTime = LyricsTimingAgreementTests.Sung("neteaselyrics", 0, words: true);
+        await store.ObserveAsync(Context, Song, onTime, 120_000);
+        Assert.Equal("lrcmux", (await store.CurrentAsync(owner, recording, default))!.Lyrics!.Source);
+
+        onTime.TimingConfirmed = true;
+        await store.ObserveAsync(Context, Song, onTime, 120_000);
+        Assert.Equal("neteaselyrics", (await store.CurrentAsync(owner, recording, default))!.Lyrics!.Source);
+    }
+
+    [Fact]
     public async Task PersonalPinsDoNotBlockAnotherListenersAutomaticUpgrade()
     {
         var other = Guid.NewGuid();

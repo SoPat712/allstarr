@@ -985,11 +985,12 @@ public sealed partial class LibraryPromotionService
     internal static string? SelectPromotionLyrics(IReadOnlyList<ProtocolLyricsCandidate> candidates, allstarr.Models.Domain.Song song, long measuredDurationMilliseconds)
     {
         // Scored again against the measured length, keeping the lift a version's source has from listener picks.
-        var ranked = candidates.Select(item => (Candidate: item, Score: LyricsQuality.WithPickBonus(
-                LyricsQuality.Evaluate(item.Lyrics, song, measuredDurationMilliseconds), item.Assessment?.PickBonus ?? 0)))
-            .Where(item => item.Candidate.AutomaticEligible && item.Score != null).OrderByDescending(item => item.Score).FirstOrDefault();
-        if (ranked.Score?.Reasons.Contains("duration_fits") != true) return null;
-        return ranked.Candidate.Lyrics is { } selected ? LyricsTiming.SidecarContent(selected, measuredDurationMilliseconds) : null;
+        var best = LyricsTimingAgreement.Compare(candidates.Where(item => item.AutomaticEligible).Select(item => item with
+        {
+            Assessment = LyricsQuality.WithPickBonus(LyricsQuality.Evaluate(item.Lyrics, song, measuredDurationMilliseconds), item.Assessment?.PickBonus ?? 0)
+        }).ToArray()).Where(item => item.Assessment != null).MaxBy(item => item.Assessment);
+        if (best?.Assessment?.Reasons.Contains("duration_fits") != true) return null;
+        return best.Lyrics is { } selected ? LyricsTiming.SidecarContent(selected, measuredDurationMilliseconds) : null;
     }
 
     private async Task ConvertCeilingAsync(PromotionRunRecord run, PromotionTrack track, PromotionProfile profile, CancellationToken token)
