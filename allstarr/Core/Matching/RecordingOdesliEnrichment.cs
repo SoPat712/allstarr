@@ -22,7 +22,7 @@ public sealed class RecordingCrossLinkBackfillService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var offset = 0;
+        Queue<(Guid Source, Guid Owner)>? remaining = null;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -30,22 +30,13 @@ public sealed class RecordingCrossLinkBackfillService(
                 if (storageState.GetSnapshot().Readiness == DurableStorageReadiness.Ready)
                 {
                     await using var db = await factory.CreateDbContextAsync(stoppingToken);
+                    // Read once: a song matched from now on queues its own lookup.
+                    remaining ??= await ReadUnaskedAsync(db, stoppingToken);
+                    if (remaining.Count == 0) return;
                     var waiting = await db.Jobs.AsNoTracking().CountAsync(job => job.Type == RecordingOdesliEnrichmentQueue.JobType &&
                         (job.State == DurableJobState.Pending || job.State == DurableJobState.RetryScheduled), stoppingToken);
-                    if (waiting >= Batch)
-                    {
-                        await Task.Delay(TimeSpan.FromMinutes(2), timeProvider ?? TimeProvider.System, stoppingToken);
-                        continue;
-                    }
-                    var sources = await db.ExternalMetadataSnapshots.AsNoTracking()
-                        .Where(item => item.ResourceKind == "track" && item.ProviderTrackIdentityId != null &&
-                            db.TrackMatches.Any(match => match.ExternalSnapshotId == item.Id && match.State == TrackMatchState.Accepted))
-                        .Select(item => new { Source = item.ProviderTrackIdentityId!.Value, item.OwnerUserId })
-                        .Distinct().OrderBy(item => item.Source).Skip(offset).Take(Batch).ToArrayAsync(stoppingToken);
-                    if (sources.Length == 0) return;
-                    foreach (var source in sources)
-                        await queue.EnqueueAsync(source.OwnerUserId, source.Source, "cross-link-backfill", stoppingToken, once: true);
-                    offset += sources.Length;
+                    for (var added = 0; waiting < Batch && added < Batch && remaining.TryDequeue(out var next); added++)
+                        await queue.EnqueueAsync(next.Owner, next.Source, "cross-link-backfill", stoppingToken, once: true);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
@@ -56,6 +47,20 @@ public sealed class RecordingCrossLinkBackfillService(
             await Task.Delay(TimeSpan.FromMinutes(2), timeProvider ?? TimeProvider.System, stoppingToken);
         }
     }
+
+    private static async Task<Queue<(Guid Source, Guid Owner)>> ReadUnaskedAsync(AllstarrDbContext db, CancellationToken token)
+    {
+        var sources = await db.ExternalMetadataSnapshots.AsNoTracking()
+            .Where(item => item.ResourceKind == "track" && item.ProviderTrackIdentityId != null &&
+                db.TrackMatches.Any(match => match.ExternalSnapshotId == item.Id && match.State == TrackMatchState.Accepted))
+            .Select(item => new { Source = item.ProviderTrackIdentityId!.Value, item.OwnerUserId }).Distinct().ToArrayAsync(token);
+        var asked = await db.Jobs.AsNoTracking().Where(job => job.Type == RecordingOdesliEnrichmentQueue.JobType &&
+            job.IdempotencyKey.StartsWith(RecordingOdesliEnrichmentQueue.OnceKeyPrefix))
+            .Select(job => new { job.OwnerUserId, job.IdempotencyKey }).ToArrayAsync(token);
+        var done = asked.Select(job => (job.OwnerUserId, job.IdempotencyKey)).ToHashSet();
+        return new(sources.Where(item => !done.Contains((item.OwnerUserId, RecordingOdesliEnrichmentQueue.OnceKey(item.Source))))
+            .Select(item => (item.Source, item.OwnerUserId)));
+    }
 }
 
 public sealed class RecordingOdesliEnrichmentQueue(
@@ -65,6 +70,7 @@ public sealed class RecordingOdesliEnrichmentQueue(
     public const string JobType = "recording.odesli.enrich";
     // A song from before these lookups existed is looked up once, and the finished job is how that is remembered.
     internal const string OnceKeyPrefix = "backfill1:";
+    internal static string OnceKey(Guid sourceIdentityId) => $"{OnceKeyPrefix}{sourceIdentityId:N}";
 
     // Queue optional evidence after the saved decision; the resolver applies the current source policy.
     public async Task EnqueueAsync(Guid userId, Guid sourceIdentityId, string correlationId, CancellationToken cancellationToken, bool once = false)
@@ -74,7 +80,7 @@ public sealed class RecordingOdesliEnrichmentQueue(
             var week = clock.UtcNow.ToUnixTimeSeconds() / (7 * 24 * 60 * 60);
             // v2: the lookups first ran without an outside link service, so this week's earlier no-op runs do not count.
             await jobs.EnqueueAsync(new DurableJobEnqueueRequest<RecordingOdesliPayload>(JobType,
-                once ? $"{OnceKeyPrefix}{sourceIdentityId:N}" : $"v2:{sourceIdentityId:N}:{week}", new(sourceIdentityId), userId,
+                once ? OnceKey(sourceIdentityId) : $"v2:{sourceIdentityId:N}:{week}", new(sourceIdentityId), userId,
                 Priority: -100, MaxAttempts: 3, CorrelationId: correlationId), cancellationToken);
         }
         catch (Exception error)

@@ -238,14 +238,16 @@ public sealed class SharedTagDiscoveryService(SharedTagQueue queue, DurableStora
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            var queued = 0;
             try
             {
                 if (storage.GetSnapshot().Readiness == DurableStorageReadiness.Ready)
-                    await queue.EnqueuePendingAsync(stoppingToken);
+                    queued = await queue.EnqueuePendingAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception error) { logger.LogWarning("Shared tag discovery failed ({ErrorType})", error.GetType().Name); }
-            await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+            // Each pass reads every recording, and songs that are played or imported ask for their tags themselves.
+            await Task.Delay(TimeSpan.FromMinutes(queued > 0 ? 5 : 30), stoppingToken);
         }
     }
 }
