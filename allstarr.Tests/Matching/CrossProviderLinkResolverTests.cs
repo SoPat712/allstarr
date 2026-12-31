@@ -113,7 +113,7 @@ public sealed class CrossProviderLinkResolverTests
     {
         var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
         metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
-            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer", [new(new("deezer", ProviderResourceKind.Track, "99"), "Song", [new ProviderArtistCredit("Artist")]),
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer", [new(new("deezer", ProviderResourceKind.Track, "99"), "Song", [new ProviderArtistCredit("Artist")], isExplicit: true),
                 new(new("deezer", ProviderResourceKind.Track, "100"), "Song", [new ProviderArtistCredit("Artist")])])));
         var results = await Create(metadata, ["deezer"]).ResolveAsync(Source(null), [], Actor(), "fixture", default);
         Assert.Equal(2, results.Count);

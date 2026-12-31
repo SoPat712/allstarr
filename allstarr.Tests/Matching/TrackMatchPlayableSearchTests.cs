@@ -38,6 +38,38 @@ public sealed class TrackMatchPlayableSearchTests
     }
 
     [Theory]
+    [InlineData("Track", "Artist", null, "Track", "Artist", null, true)]
+    [InlineData("Track", "Artist", true, "Track", "Artist", true, true)]
+    // One is explicit and the other may be its clean version.
+    [InlineData("Track", "Artist", true, "Track", "Artist", null, false)]
+    [InlineData("Track (Live)", "Artist", null, "Track (Live)", "Artist", null, false)]
+    [InlineData("Track (Sped Up)", "Artist", null, "Track (Sped Up)", "Artist", null, false)]
+    [InlineData("Track (Karaoke Version)", "Artist", null, "Track (Karaoke Version)", "Artist", null, false)]
+    [InlineData("Track", "Somebody Else", null, "Track", "Somebody Else", null, false)]
+    public async Task SeveralListingsThatSayNothingDifferentAreOneSong(
+        string firstTitle, string firstArtist, bool? firstExplicit, string secondTitle, string secondArtist, bool? secondExplicit, bool found)
+    {
+        var user = Guid.NewGuid();
+        Song Listing(string id, string title, string artist, bool? rated) => new()
+        {
+            ExternalProvider = "bare",
+            ExternalId = id,
+            Title = title,
+            Artist = artist,
+            ExplicitContentLyrics = rated == null ? null : rated.Value ? 1 : 0
+        };
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["bare"]);
+        gateway.Setup(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "bare", It.IsAny<string>(), 15))
+            .ReturnsAsync(ProviderOutcome<IReadOnlyList<Song>>.Success(
+                [Listing("first", firstTitle, firstArtist, firstExplicit), Listing("second", secondTitle, secondArtist, secondExplicit)]));
+
+        Assert.Equal(found, await new TrackMatchPlayableSearch(gateway.Object, new(), NullLogger<TrackMatchPlayableSearch>.Instance)
+            .SourceHasSongAsync(Context(user), "bare", new("source", "history", "source", "Track", "Artist", "Album", null, null, null, null, null),
+                new(user, "main", null, 2, 1, new HashSet<string>()), default));
+    }
+
+    [Theory]
     [InlineData("apple-download", "deezer", false, false)]
     [InlineData("deezer", "apple-download", false, true)]
     [InlineData(null, "apple-download", false, true)]

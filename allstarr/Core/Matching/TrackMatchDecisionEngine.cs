@@ -640,6 +640,7 @@ public sealed class TrackMatchDecisionEngine
                 !SameLibraryRecording(selected, rival) &&
                 !SameSongInLibrary(selected, rival) &&
                 !OtherEditionOfSelected(source, selected, rival) &&
+                !SameBareListing(source, selected, rival) &&
                 !SameRecordingIdentity(selected, rival, source.Artist) &&
                 (selected.IsLocal || !CanResolveProviderDuplicate(source, selected, rival, corroboration,
                     bestQualifies && qualifiedIds.Contains(score.LibraryTrackId)));
@@ -863,6 +864,21 @@ public sealed class TrackMatchDecisionEngine
         FuzzyMatcher.NormalizeTitleForMatching(other.Title, other.Artist, selected.Artist) &&
         FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SplitCredits(selected.Artist).FirstOrDefault() ?? "") is { Length: > 0 } lead &&
         lead == FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SplitCredits(other.Artist).FirstOrDefault() ?? "");
+
+    // Amazon's search answers, for one, carry no album, length or code, and list a song once for every release it is on.
+    // Listings that agree in all they do say leave nothing to choose between, so the first may stand for the rest. A source
+    // that gives only a title and artist itself doesn't say which recording it means, and stays a question for a person.
+    private static bool SameBareListing(ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate left, LocalTrackMatchCandidate right) =>
+        (!string.IsNullOrWhiteSpace(source.Album) || source.DurationMilliseconds is > 0) &&
+        IsBareListing(left) && IsBareListing(right) && left.IsExplicit == right.IsExplicit &&
+        FuzzyMatcher.NormalizeForMatching(left.Title) == FuzzyMatcher.NormalizeForMatching(right.Title) &&
+        FuzzyMatcher.SplitCredits(left.Artist).Select(FuzzyMatcher.NormalizeForMatching).ToHashSet(StringComparer.Ordinal)
+            .SetEquals(FuzzyMatcher.SplitCredits(right.Artist).Select(FuzzyMatcher.NormalizeForMatching));
+
+    private static bool IsBareListing(LocalTrackMatchCandidate candidate) =>
+        !candidate.IsLocal && string.IsNullOrWhiteSpace(candidate.Album) && candidate.DurationMilliseconds is not > 0 &&
+        string.IsNullOrWhiteSpace(candidate.Isrc) && candidate.CanonicalRecordingId == null &&
+        string.IsNullOrWhiteSpace(TrackMatchSignals.RecordingIdentity(candidate));
 
     internal static bool SameRecordingIdentity(
         LocalTrackMatchCandidate left,
