@@ -568,26 +568,7 @@ public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> 
                 execution,
                 new(payload.BackendLibraryId, payload.CredentialReferenceId, payload.PageSize, payload.OnlyIfChanged),
                 cancellationToken);
-            if (goneTracks != null)
-            {
-                // The listing is complete; a song it did not show is asked about. A server that cannot say leaves it.
-                try { await goneTracks.SweepAsync(execution, started, cancellationToken); }
-                catch (HttpRequestException) { }
-            }
-            if (fileCodes != null && libraryAccess != null)
-            {
-                // Before moved songs are looked for, since a code can tie the song under its new id to the recording it had.
-                try { await fileCodes.RunAsync(execution, (await libraryAccess.ResolveAsync(execution, cancellationToken)).LibraryIds, cancellationToken); }
-                catch (Exception error) when (error is IOException or DbUpdateException or System.Data.Common.DbException or InvalidOperationException) { }
-            }
-            if (movedTracks != null)
-            {
-                // Hearts and plays on a song the server now lists under a new id follow it there.
-                try { await movedTracks.RunAsync(protocol, identity.BackendInstanceId, cancellationToken); }
-                catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or DbUpdateException ||
-                    error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
-                { }
-            }
+            await FollowSongsAsync(execution, protocol, started, cancellationToken);
             await using var summaryDb = await factory.CreateDbContextAsync(cancellationToken);
             summaryDb.AuditEvents.Add(new AuditEventRecord
             {
@@ -651,6 +632,32 @@ public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> 
         {
             await _diagnostics.ReportAsync(context.Claim.OwnerUserId, payload, code, retryable, context.Claim.CorrelationId, cancellationToken);
             return retryable ? DurableJobCompletion.Retry(code, message) : DurableJobCompletion.Failure(code, message);
+        }
+    }
+
+    // Songs that left the library since the last scan, and those that came back under another id.
+    private async Task FollowSongsAsync(ProtocolExecutionContext execution, ProtocolKind protocol, DateTimeOffset started,
+        CancellationToken cancellationToken)
+    {
+        if (goneTracks != null)
+        {
+            // The listing is complete; a song it did not show is asked about. A server that cannot say leaves it.
+            try { await goneTracks.SweepAsync(execution, started, cancellationToken); }
+            catch (HttpRequestException) { }
+        }
+        if (fileCodes != null && libraryAccess != null)
+        {
+            // Before moved songs are looked for, since a code can tie the song under its new id to the recording it had.
+            try { await fileCodes.RunAsync(execution, (await libraryAccess.ResolveAsync(execution, cancellationToken)).LibraryIds, cancellationToken); }
+            catch (Exception error) when (error is IOException or DbUpdateException or System.Data.Common.DbException or InvalidOperationException) { }
+        }
+        if (movedTracks != null)
+        {
+            // Hearts and plays on a song the server now lists under a new id follow it there.
+            try { await movedTracks.RunAsync(protocol, execution.BackendInstanceId, cancellationToken); }
+            catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or DbUpdateException ||
+                error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            { }
         }
     }
 }
