@@ -1,5 +1,4 @@
 using allstarr.Core.Playback;
-using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -156,27 +155,14 @@ internal sealed partial class ExtensionProgressiveTransfer(TimeProvider clock, b
 
     private static bool HasMp4Metadata(ReadOnlySpan<byte> bytes)
     {
-        var offset = 0;
-        while (bytes.Length - offset >= 8)
+        while (Mp4BoxHeader.TryRead(bytes, out var size, out _) && size > 0 && size <= bytes.Length)
         {
-            var box = bytes[offset..];
-            ulong size = BinaryPrimitives.ReadUInt32BigEndian(box);
-            var minimum = 8;
-            if (size == 1)
-            {
-                if (box.Length < 16) return false;
-                size = BinaryPrimitives.ReadUInt64BigEndian(box[8..]);
-                minimum = 16;
-            }
+            var box = bytes[..(int)size];
             if (box.Slice(4, 4).SequenceEqual("mdat"u8)) return false;
-            if (size < (ulong)minimum || size > (ulong)box.Length) return false;
             if (box.Slice(4, 4).SequenceEqual("moov"u8))
-            {
-                var metadata = box[..(int)size];
-                return metadata.IndexOf("sinf"u8) < 0 && metadata.IndexOf("enca"u8) < 0 &&
-                    metadata.IndexOf("encv"u8) < 0 && metadata.IndexOf("pssh"u8) < 0 && metadata.IndexOf("tenc"u8) < 0;
-            }
-            offset += (int)size;
+                return box.IndexOf("sinf"u8) < 0 && box.IndexOf("enca"u8) < 0 &&
+                    box.IndexOf("encv"u8) < 0 && box.IndexOf("pssh"u8) < 0 && box.IndexOf("tenc"u8) < 0;
+            bytes = bytes[(int)size..];
         }
         return false;
     }

@@ -1,5 +1,6 @@
 // Adapted from V1ck3s/octo-fiesta (octo-fiesta/Services/Common/TidalDashManifestParser.cs and
 // Mp4DurationPatcher.cs), revision 7d7bd1a01a62538f752f1bb28cc64bf62f96b586, licensed under GPL-3.0.
+using allstarr.Core.Playback;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Xml;
@@ -155,16 +156,9 @@ public static class TidalMp4Duration
         box = default;
         for (var offset = start; offset + 8 <= end;)
         {
-            long size = BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(offset, 4));
-            var header = 8;
-            if (size == 1)
-            {
-                if (offset + 16 > end) return false;
-                size = (long)BinaryPrimitives.ReadUInt64BigEndian(buffer.AsSpan(offset + 8, 8));
-                header = 16;
-            }
-            else if (size == 0) size = end - offset;
-            if (size < header || offset + size > end) return false;
+            if (!Mp4BoxHeader.TryRead(buffer.AsSpan(offset, end - offset), out var size, out var header)) return false;
+            if (size == 0) size = end - offset;
+            if (size > end - offset) return false;
             if (buffer.AsSpan(offset + 4, 4).SequenceEqual(type))
             {
                 box = new(offset, header, (int)size);

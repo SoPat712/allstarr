@@ -35,8 +35,8 @@ internal static class MonochromeAudioFormat
             var cursor = 0;
             while (cursor + 8 <= length)
             {
-                var size = Size(bytes.AsSpan(cursor, length - cursor), out var header);
-                if (size < header || size > 2L * 1024 * 1024 * 1024) return null;
+                if (!Mp4BoxHeader.TryRead(bytes.AsSpan(cursor, length - cursor), out var size, out var header) ||
+                    size is 0 or > 2L * 1024 * 1024 * 1024) return null;
                 var type = bytes.AsSpan(cursor + 4, 4);
                 if (type.SequenceEqual("ftyp"u8)) fileType = true;
                 if (fileType && type.SequenceEqual("moov"u8))
@@ -65,32 +65,20 @@ internal static class MonochromeAudioFormat
         return null;
     }
 
-    private static long Size(ReadOnlySpan<byte> box, out int header)
-    {
-        header = 8;
-        var size = BinaryPrimitives.ReadUInt32BigEndian(box);
-        if (size != 1) return size;
-        header = 16;
-        if (box.Length < header) return 0;
-        var extended = BinaryPrimitives.ReadUInt64BigEndian(box[8..]);
-        return extended > long.MaxValue ? 0 : (long)extended;
-    }
-
     private static string? Codec(ReadOnlySpan<byte> boxes, int depth)
     {
         if (depth > 6) return null;
         while (boxes.Length >= 8)
         {
-            var size = Size(boxes, out var header);
-            if (size < header || size > boxes.Length) return null;
+            if (!Mp4BoxHeader.TryRead(boxes, out var size, out var header) || size == 0 || size > boxes.Length) return null;
             var type = boxes.Slice(4, 4);
             var body = boxes.Slice(header, (int)size - header);
             if (type.SequenceEqual("stsd"u8))
             {
                 if (body.Length < 16 || BinaryPrimitives.ReadUInt32BigEndian(body[4..]) != 1) return null;
                 var entry = body[8..];
-                var entrySize = Size(entry, out var entryHeader);
-                if (entrySize < entryHeader + 28 || entrySize > entry.Length) return null;
+                if (!Mp4BoxHeader.TryRead(entry, out var entrySize, out var entryHeader) ||
+                    entrySize < entryHeader + 28 || entrySize > entry.Length) return null;
                 return entry.Slice(4, 4).SequenceEqual("alac"u8) ? "alac" :
                     entry.Slice(4, 4).SequenceEqual("mp4a"u8) ? "aac" : null;
             }

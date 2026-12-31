@@ -1,3 +1,4 @@
+using allstarr.Core.Playback;
 using System.Buffers.Binary;
 using System.Text;
 
@@ -192,17 +193,10 @@ internal sealed record FragmentedAudioLayout(int InitializationLength, double Du
         var result = new List<Box>();
         while (start < end)
         {
-            if (end - start < 8 || result.Count >= 65536) throw Unsupported();
-            ulong size = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(start, 4));
-            var header = 8;
-            if (size == 1)
-            {
-                if (end - start < 16) throw Unsupported();
-                size = BinaryPrimitives.ReadUInt64BigEndian(bytes.AsSpan(start + 8, 8));
-                header = 16;
-            }
-            else if (size == 0) size = (ulong)(end - start);
-            if (size < (ulong)header || size > (ulong)(end - start)) throw Unsupported();
+            if (result.Count >= 65536 || !Mp4BoxHeader.TryRead(bytes.AsSpan(start, end - start), out var size, out var header))
+                throw Unsupported();
+            if (size == 0) size = end - start;
+            if (size > end - start) throw Unsupported();
             result.Add(new(start, (int)size, header, Encoding.ASCII.GetString(bytes, start + 4, 4)));
             start += (int)size;
         }

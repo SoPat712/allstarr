@@ -151,22 +151,14 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
     {
         if (bytes.Length < 12 || !bytes.Slice(4, 4).SequenceEqual("ftyp"u8)) return bytes.Length;
         var offset = 0;
-        while (offset <= bytes.Length - 8)
+        while (Mp4BoxHeader.TryRead(bytes[offset..], out var length, out _) && length > 0)
         {
-            ulong length = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes[offset..]);
-            var header = 8;
-            if (length == 1)
-            {
-                if (offset > bytes.Length - 16) return bytes.Length;
-                length = System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(bytes[(offset + 8)..]);
-                header = 16;
-            }
-            if (length < (ulong)header || length > long.MaxValue || total is { } size && (size < offset || length > (ulong)(size - offset))) return bytes.Length;
+            if (total is { } size && (size < offset || length > size - offset)) return bytes.Length;
             if (bytes.Slice(offset + 4, 4).SequenceEqual("moov"u8))
                 return (int)Math.Min(total ?? MaximumPrefixBytes,
                     Math.Min(MaximumPrefixBytes, Math.Max(PrefixBytes,
-                        (long)Math.Min(length, (ulong)MaximumPrefixBytes) + offset + PrefixBytes / 2)));
-            if (length > (ulong)(bytes.Length - offset)) return bytes.Length;
+                        Math.Min(length, MaximumPrefixBytes) + offset + PrefixBytes / 2)));
+            if (length > bytes.Length - offset) return bytes.Length;
             offset += (int)length;
         }
         return bytes.Length;
@@ -175,17 +167,8 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
     private static bool HasMovieBox(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> kind, bool insideMovie = false)
     {
         var offset = 0;
-        while (offset <= bytes.Length - 8)
+        while (Mp4BoxHeader.TryRead(bytes[offset..], out var length, out var header) && length > 0 && length <= bytes.Length - offset)
         {
-            ulong length = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes[offset..]);
-            var header = 8;
-            if (length == 1)
-            {
-                if (offset > bytes.Length - 16) return false;
-                length = System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(bytes[(offset + 8)..]);
-                header = 16;
-            }
-            if (length < (ulong)header || length > (ulong)(bytes.Length - offset)) return false;
             if (bytes.Slice(offset + 4, 4).SequenceEqual(kind)) return true;
             if (!insideMovie && bytes.Slice(offset + 4, 4).SequenceEqual("moov"u8) &&
                 HasMovieBox(bytes.Slice(offset + header, (int)length - header), kind, insideMovie: true)) return true;
