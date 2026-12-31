@@ -577,7 +577,7 @@ An optional **Webhook URL** gets an alert when the same step fails twice in a ro
 
 **Support bundle** gathers the version, settings, health, recent errors and the last log lines for a bug report, with secrets, addresses and ids removed. Don't just take my word for that: open any part to read exactly what it holds, then **Download zip** to attach it.
 
-Under **Tests**, **Test media pipeline** and **Test playlist readiness** run one-off checks.
+Under **Tests**, **Test media pipeline** loads a song's details, its cover and a bit of audio once.
 
 ### Problem reports
 

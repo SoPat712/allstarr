@@ -1,4 +1,3 @@
-using allstarr.Providers.Spotify;
 using System.Text.Json;
 using allstarr.Core.Configuration;
 using allstarr.Core.Playback;
@@ -19,19 +18,16 @@ namespace allstarr.Controllers;
 public class DiagnosticsController : ControllerBase
 {
     private readonly ILogger<DiagnosticsController> _logger;
-    private readonly SpotifyImportSettings _spotifyImportSettings;
     private readonly JellyfinSettings _jellyfinSettings;
     private readonly BackendSelectionAuthority _backendSelection;
 
     public DiagnosticsController(
         ILogger<DiagnosticsController> logger,
         IConfiguration configuration,
-        IOptions<SpotifyImportSettings> spotifyImportSettings,
         IOptions<JellyfinSettings> jellyfinSettings,
         BackendSelectionAuthority? backendSelection = null)
     {
         _logger = logger;
-        _spotifyImportSettings = spotifyImportSettings.Value;
         _jellyfinSettings = jellyfinSettings.Value;
         _backendSelection = backendSelection ?? new BackendSelectionAuthority(
             Enum.TryParse<BackendType>(
@@ -255,34 +251,4 @@ public class DiagnosticsController : ControllerBase
 
     private sealed record PlayerProbe(bool ArtworkAvailable, string? ArtworkContentType, int ArtworkBytes,
         bool StreamAvailable, int StreamStatus, string? StreamContentType, int StreamBytes);
-
-    // Only reports whether playlists are configured; it never reads one.
-    [HttpGet("playlist-readiness")]
-    public IActionResult ProbePlaylistReadiness()
-    {
-        var configured = _spotifyImportSettings.Playlists.Count(playlist => !string.IsNullOrWhiteSpace(playlist.Name));
-        var none = configured == 0;
-        return Ok(new
-        {
-            success = none,
-            code = none ? "no_playlists_configured" : "playlist_source_unavailable",
-            message = none
-                ? "No provider playlists are configured yet."
-                : "Reconnect Spotify, then refresh and match the configured playlists.",
-            configuredPlaylists = configured,
-            sourcePlaylists = 0,
-            renderedPlaylists = 0,
-            sourceTracks = 0,
-            playableItems = 0,
-            unavailableItems = 0,
-            affectedPlaylists = Array.Empty<string>(),
-            source = new
-            {
-                provider = "spotify",
-                ready = false,
-                health = "unknown",
-                reasonCode = none ? null : "provider_account_required"
-            }
-        });
-    }
 }

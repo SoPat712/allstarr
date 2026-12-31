@@ -100,8 +100,7 @@ internal static class AdminUiConfigSections
         Section("paths", "Library paths",
         [
             DeploymentField("LIBRARY_DOWNLOAD_PATH", "Download path", "text", "library.downloadPath"),
-            DeploymentField("LIBRARY_KEPT_PATH", "Kept downloads path", "text", "library.keptPath"),
-            Field("PLAYLISTS_DIRECTORY", "Playlists directory", "text", "playlistsDirectory")
+            DeploymentField("LIBRARY_KEPT_PATH", "Kept downloads path", "text", "library.keptPath")
         ]),
         Section("audio-limits", "Audio limits",
         [

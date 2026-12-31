@@ -305,7 +305,6 @@ public sealed class HostCompositionTests
         Assert.Contains("api/admin/config", routes);
         Assert.Contains("api/admin/config/migration/preview", routes);
         Assert.Contains("api/admin/media-probe", routes);
-        Assert.Contains("api/admin/playlist-readiness", routes);
         Assert.Contains("api/admin/ui/now-playing", routes);
         Assert.Contains("api/admin/history/imports", routes);
         Assert.Contains("api/admin/downloads/artwork/{itemId}", routes);

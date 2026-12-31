@@ -20,8 +20,7 @@ public sealed class ListenerAccessTests
     [
         "access", "album-links", "apple-download", "applemusic", "artist-links", "artistgrid", "auth", "cache", "challenge-solver", "config", "diagnostics",
         "downloads", "extensions", "health", "library", "media-probe", "migrations", "new-version", "onboarding",
-        "playlist-readiness", "problem-reports", "provider-diagnostics", "providers",
-        "similar-sources", "storage", "support-bundle"
+        "problem-reports", "provider-diagnostics", "providers", "similar-sources", "storage", "support-bundle"
     ];
 
     private static readonly HashSet<string> AdministratorAddresses =

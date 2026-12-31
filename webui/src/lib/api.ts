@@ -2182,7 +2182,6 @@ export const settings = {
       method: "DELETE",
     }),
   mediaProbe: () => json<{ success: boolean; code: string; message: string }>("/api/admin/media-probe"),
-  playlistProbe: () => json<{ success: boolean; code: string; message: string }>("/api/admin/playlist-readiness"),
   migrationStatus: () =>
     json<{
       available: boolean;

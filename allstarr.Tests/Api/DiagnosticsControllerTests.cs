@@ -1,4 +1,3 @@
-using allstarr.Providers.Spotify;
 using allstarr.Core.Artwork;
 using System.Net;
 using System.Text;
@@ -156,7 +155,6 @@ public sealed class DiagnosticsControllerTests
             {
                 ["Backend:Type"] = "Jellyfin"
             }).Build(),
-            Options.Create(new SpotifyImportSettings()),
             Options.Create(jellyfinSettings ?? new JellyfinSettings()))
         {
             ControllerContext = new ControllerContext

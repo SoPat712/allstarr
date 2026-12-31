@@ -860,19 +860,6 @@
                 Test media pipeline
               </Button>
             </div>
-            <div class="settings-row">
-              <div>
-                <strong>Playlist readiness</strong>
-                <small>Checks source access and which songs listeners can play.</small>
-              </div>
-              <Button
-                variant="outline"
-                disabled={Boolean(action)}
-                onclick={() => run("playlists", settings.playlistProbe, "Playlist pipeline checked.")}
-              >
-                Test playlist readiness
-              </Button>
-            </div>
           </section>
           {#if versionFields.length}{#await import("./VersionCard.svelte")}<RowsSkeleton
                 count={2}
@@ -902,12 +889,6 @@
             {#if onboardingState}<Guide
                 state={onboardingState}
                 onChanged={onSetupChanged}
-        {:else if active === "credits"}
-          {#await import("./CreditsPage.svelte")}<RowsSkeleton />{:then { default: Credits }}<Credits
-            />{:catch}<ErrorState
-              title="This settings page could not be opened"
-              onretry={() => window.location.reload()}
-            />{/await}
                 embedded={onboardingState.completed}
               />{:else}<Button variant="outline" onclick={() => onOpenSetup()}>Open setup guide</Button>{/if}
           {:catch}<ErrorState
@@ -921,6 +902,12 @@
             >
               {#await import("./EnvMigrationCard.svelte") then { default: EnvMigration }}<EnvMigration />{/await}
             </AdvancedFold>{/if}
+        {:else if active === "credits"}
+          {#await import("./CreditsPage.svelte")}<RowsSkeleton />{:then { default: Credits }}<Credits
+            />{:catch}<ErrorState
+              title="This settings page could not be opened"
+              onretry={() => window.location.reload()}
+            />{/await}
         {:else if active === "advanced"}
           {#await import("./SourceHelpers.svelte") then { default: SourceHelpers }}<SourceHelpers
               {schema}
