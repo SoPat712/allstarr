@@ -342,7 +342,7 @@ An unchanged version 2 Compose file has no Apple services. Adding Apple is a sep
 
 ## Backup, restore and rollback
 
-Use **Settings → Backups** for verified database-and-key-ring archives. The archive excludes media, extension packages, cache, deployment configuration, and optional provider sessions. Stop Allstarr before you copy the complete data folder, and include external mounts and optional provider volumes separately. [Storage operations](storage.md) has the restore steps and how copied folders are checked.
+Use **Settings → Backups** for verified archives of the database, key ring and installed extensions. The archive excludes media, cache, deployment configuration, and optional provider sessions. Stop Allstarr before you copy the complete data folder, and include external mounts and optional provider volumes separately. [Storage operations](storage.md) has the restore steps and how copied folders are checked.
 
 To roll back, stop the new container, restore the complete pre-upgrade folders to their original mounts, and select the previous image. For a new-layout installation, set `ALLSTARR_IMAGE` to its saved tag or digest in `.env`, then run `docker compose up -d --no-deps --pull never allstarr`. Keep the failed upgrade's folders separately for inspection. Never run an older image against a database a newer version has migrated. To go back from version 3 to version 2, see [go back to version 2](#go-back-to-version-2).
 

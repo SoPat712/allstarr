@@ -105,13 +105,17 @@ public sealed partial class DurableBackupService
             var protectionPath = Path.Combine(temporary, DataProtectionFile);
             await WriteDataProtectionKeysAsync(protectionPath, token);
             Capture(protectionPath, owned);
+            var extensionsPath = Path.Combine(temporary, ExtensionsFile);
+            await WriteExtensionPackagesAsync(extensionsPath, snapshotPath, token);
+            Capture(extensionsPath, owned);
             var schema = await VerifySnapshotAsync(snapshotPath, keyPath, token);
             var manifest = new BackupManifest(CurrentFormatVersion, row.Id, AppVersion.Version, schema, row.CreatedAt,
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     [DatabaseFile] = await HashAsync(snapshotPath, token),
                     [KeyRingFile] = await HashAsync(keyPath, token),
-                    [DataProtectionFile] = await HashAsync(protectionPath, token)
+                    [DataProtectionFile] = await HashAsync(protectionPath, token),
+                    [ExtensionsFile] = await HashAsync(extensionsPath, token)
                 });
             RequireRoot(row, root.Identity);
             output = CreatePrivateFile(partial, FileShare.Read | FileShare.Delete);

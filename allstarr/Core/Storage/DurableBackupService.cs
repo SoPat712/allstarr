@@ -32,18 +32,22 @@ public sealed partial class DurableBackupService(
     allstarr.Core.Jobs.DurableJobQueue? jobs = null,
     allstarr.Core.Operations.IPlatformClock? clock = null,
     allstarr.Core.ManagedFiles.IManagedFileOperations? fileOperations = null,
-    IConfiguration? configuration = null) : IDisposable
+    IConfiguration? configuration = null,
+    ILogger<DurableBackupService>? logger = null) : IDisposable
 {
     internal const string DatabaseFile = "allstarr.db";
     internal const string KeyRingFile = "keyring.json";
     internal const string ManifestFile = "manifest.json";
     internal const string DataProtectionFile = "data-protection.json";
+    internal const string ExtensionsFile = "extensions.zip";
     // Format 1 archives hold the database and key ring. Format 2 adds the data-protection keys that protect extension
-    // sign-in sessions, so a restored server can still read them; both formats restore.
-    internal const int CurrentFormatVersion = 2;
+    // sign-in sessions, so a restored server can still read them. Format 3 adds the installed extensions' files. All restore.
+    internal const int CurrentFormatVersion = 3;
     private static readonly string[] FormatOneFiles = [DatabaseFile, KeyRingFile, ManifestFile];
     private static readonly string[] FormatTwoFiles = [DatabaseFile, KeyRingFile, DataProtectionFile, ManifestFile];
-    private static string[] ArchiveFilesFor(int formatVersion) => formatVersion == 1 ? FormatOneFiles : FormatTwoFiles;
+    private static readonly string[] FormatThreeFiles = [DatabaseFile, KeyRingFile, DataProtectionFile, ExtensionsFile, ManifestFile];
+    private static string[] ArchiveFilesFor(int formatVersion) => formatVersion switch { 1 => FormatOneFiles, 2 => FormatTwoFiles, _ => FormatThreeFiles };
+    private static int FormatOf(ICollection<string> names) => names.Contains(ExtensionsFile) ? 3 : names.Contains(DataProtectionFile) ? 2 : 1;
     private static string[] HashedFilesFor(int formatVersion) => ArchiveFilesFor(formatVersion).Where(name => name != ManifestFile).ToArray();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -107,11 +111,11 @@ public sealed partial class DurableBackupService(
     internal static async Task<BackupManifest> ReadManifestAsync(ZipArchive archive, CancellationToken cancellationToken)
     {
         var names = archive.Entries.Select(item => item.FullName).ToArray();
-        var expected = names.Contains(DataProtectionFile, StringComparer.Ordinal) ? FormatTwoFiles : FormatOneFiles;
+        var expected = ArchiveFilesFor(FormatOf(names));
         if (names.Length != expected.Length || names.Distinct(StringComparer.Ordinal).Count() != expected.Length ||
             names.Any(name => !expected.Contains(name, StringComparer.Ordinal)) ||
             archive.Entries.Any(item => ((item.ExternalAttributes >> 16) & 0xF000) == 0xA000))
-            throw new BackupVerificationException("The backup must contain only the database, key ring, protection keys, and manifest.");
+            throw new BackupVerificationException("The backup must contain only the database, key ring, protection keys, extensions and manifest.");
         var entry = archive.GetEntry(ManifestFile)!;
         if (archive.Entries.Any(item => item.Length < 0 || item.Length > EntryLimit(item.FullName)))
             throw new BackupVerificationException("Backup metadata exceeds its size limit.");
@@ -145,9 +149,7 @@ public sealed partial class DurableBackupService(
 
     internal async Task<string> VerifySnapshotAsync(string databasePath, string keyPath, CancellationToken cancellationToken, bool allowPendingMigrations = false)
     {
-        var connection = new SqliteConnectionStringBuilder { DataSource = databasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
-        await using var snapshot = new AllstarrDbContext(new DbContextOptionsBuilder<AllstarrDbContext>()
-            .UseSqlite(connection.ConnectionString).Options);
+        await using var snapshot = OpenDatabaseFile(databasePath, SqliteOpenMode.ReadOnly);
         await snapshot.Database.OpenConnectionAsync(cancellationToken);
         await using var check = snapshot.Database.GetDbConnection().CreateCommand();
         check.CommandText = "PRAGMA integrity_check;";
@@ -175,7 +177,7 @@ public sealed partial class DurableBackupService(
 
     // The manifest names exactly the files its format holds, each with a checksum.
     private static bool HasValidShape(BackupManifest manifest) =>
-        manifest.FormatVersion is 1 or CurrentFormatVersion && manifest.Sha256 is not null &&
+        manifest.FormatVersion is >= 1 and <= CurrentFormatVersion && manifest.Sha256 is not null &&
         manifest.Sha256.Count == HashedFilesFor(manifest.FormatVersion).Length &&
         HashedFilesFor(manifest.FormatVersion).All(manifest.Sha256.ContainsKey);
 

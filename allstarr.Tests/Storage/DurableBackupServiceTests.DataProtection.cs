@@ -20,7 +20,7 @@ public sealed partial class DurableBackupServiceTests
         var service = Service();
         var backup = await service.CreateAsync();
         using (var archive = ZipFile.OpenRead(Path.Combine(_options.BackupDirectory, backup.FileName)))
-            Assert.Equal(new[] { "allstarr.db", "data-protection.json", "keyring.json", "manifest.json" },
+            Assert.Equal(new[] { "allstarr.db", "data-protection.json", "extensions.zip", "keyring.json", "manifest.json" },
                 archive.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal));
 
         // The restore target lost its keys and made a new one, as a new server does.
@@ -43,8 +43,10 @@ public sealed partial class DurableBackupServiceTests
         Assert.Empty(Directory.GetFiles(_options.DataProtectionKeysDirectory, ".*"));
     }
 
-    [Fact]
-    public async Task Restore_AcceptsABackupFromBeforeProtectionKeysWereIncluded()
+    [Theory]
+    [InlineData(1, "data-protection.json", "extensions.zip")]
+    [InlineData(2, "extensions.zip")]
+    public async Task Restore_AcceptsABackupInAnOlderFormat(int format, params string[] missing)
     {
         _ = Protector().Protect("fixture-session");
         var service = Service();
@@ -52,13 +54,13 @@ public sealed partial class DurableBackupServiceTests
         var path = Path.Combine(_options.BackupDirectory, backup.FileName);
         using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
         {
-            archive.GetEntry("data-protection.json")!.Delete();
+            foreach (var name in missing) archive.GetEntry(name)!.Delete();
             var entry = archive.GetEntry("manifest.json")!;
             JsonNode manifest;
             using (var reader = new StreamReader(entry.Open())) manifest = JsonNode.Parse(await reader.ReadToEndAsync())!;
             entry.Delete();
-            manifest["formatVersion"] = 1;
-            manifest["sha256"]!.AsObject().Remove("data-protection.json");
+            manifest["formatVersion"] = format;
+            foreach (var name in missing) manifest["sha256"]!.AsObject().Remove(name);
             await using var output = archive.CreateEntry("manifest.json").Open();
             await output.WriteAsync(Encoding.UTF8.GetBytes(manifest.ToJsonString()));
         }

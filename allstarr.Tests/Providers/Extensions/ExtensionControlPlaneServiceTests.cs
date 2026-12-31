@@ -1024,9 +1024,10 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
             [new("network", "https://api.example.test/", true), new("secret", "accountToken", true)]);
     }
 
-    private ExtensionRuntimeCoordinator Coordinator(SignedSessionHandler handler, IDataProtectionProvider? protection = null)
+    private ExtensionRuntimeCoordinator Coordinator(SignedSessionHandler handler, IDataProtectionProvider? protection = null,
+        ProviderRegistry? registry = null)
     {
-        var registry = new ProviderRegistry([]);
+        registry ??= new ProviderRegistry([]);
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, false));
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };

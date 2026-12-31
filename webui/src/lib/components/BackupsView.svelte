@@ -721,6 +721,7 @@
             <li>Playlists, matches and your choices</li>
             <li>Listening history and mixes</li>
             <li>Settings</li>
+            <li>Installed extensions</li>
           </ul>
         </div>
         <div>
@@ -728,7 +729,6 @@
           <ul>
             <li>Audio files and kept songs</li>
             <li>The track cache</li>
-            <li>Installed extensions</li>
           </ul>
         </div>
       </div>

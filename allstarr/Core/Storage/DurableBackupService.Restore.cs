@@ -52,6 +52,7 @@ public sealed partial class DurableBackupService
             if (schema != manifest.LastMigrationId)
                 throw new BackupVerificationException("The backup manifest does not match the database schema.");
             if (manifest.FormatVersion != 1) await ReadDataProtectionKeysAsync(Path.Combine(directory, DataProtectionFile), cancellationToken);
+            if (manifest.FormatVersion >= 3) OpenExtensionArchive(Path.Combine(directory, ExtensionsFile)).Dispose();
             File.Delete(archivePath);
             await using (var output = CreatePrivateFile(Path.Combine(directory, RestoreIdFile)))
             {
@@ -76,7 +77,7 @@ public sealed partial class DurableBackupService
         RejectLinkedPath(PendingDirectory);
         var pendingFiles = Directory.GetFileSystemEntries(PendingDirectory);
         var pendingNames = pendingFiles.Select(path => Path.GetFileName(path)).ToHashSet(StringComparer.Ordinal);
-        var expectedNames = ArchiveFilesFor(pendingNames.Contains(DataProtectionFile) ? CurrentFormatVersion : 1).Append(RestoreIdFile).ToArray();
+        var expectedNames = ArchiveFilesFor(FormatOf(pendingNames)).Append(RestoreIdFile).ToArray();
         if (pendingFiles.Length != expectedNames.Length || !pendingNames.SetEquals(expectedNames))
             throw new BackupVerificationException("The pending restore is incomplete.");
         foreach (var path in pendingFiles) RejectLinkedPath(path);
@@ -113,6 +114,8 @@ public sealed partial class DurableBackupService
         await ReplaceFromPendingAsync(KeyRingFile, targets[KeyRingFile], cancellationToken);
         foreach (var suffix in new[] { "-wal", "-shm", "-journal" }) File.Delete(options.DatabasePath + suffix);
         await ReplaceFromPendingAsync(DatabaseFile, targets[DatabaseFile], cancellationToken);
+        if (manifest.FormatVersion >= 3)
+            await RestoreExtensionPackagesAsync(Path.Combine(PendingDirectory, ExtensionsFile), cancellationToken);
         var applied = Path.Combine(previous, "applied");
         Directory.Move(PendingDirectory, applied);
         // Publishing completion precedes cleanup; a failed cleanup must not repeat the restore.
@@ -216,7 +219,14 @@ public sealed partial class DurableBackupService
         stream.Flush(flushToDisk: true);
     }
     private static long EntryLimit(string name) =>
-        name == DatabaseFile ? MaximumDatabaseBytes : name is KeyRingFile or DataProtectionFile ? 1024 * 1024 : 64 * 1024;
+        name switch
+        {
+            DatabaseFile => MaximumDatabaseBytes,
+            // Packing never doubles the files, even ones that don't shrink.
+            ExtensionsFile => 2 * MaximumExtensionBytes,
+            KeyRingFile or DataProtectionFile => 1024 * 1024,
+            _ => 64 * 1024
+        };
     private static async Task CopyBoundedAsync(Stream source, Stream target, long maximumBytes, CancellationToken cancellationToken)
     {
         var buffer = new byte[64 * 1024];

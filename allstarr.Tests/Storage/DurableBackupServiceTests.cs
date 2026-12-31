@@ -100,6 +100,7 @@ public sealed partial class DurableBackupServiceTests : IAsyncLifetime
     [InlineData("allstarr.db")]
     [InlineData("keyring.json")]
     [InlineData("data-protection.json")]
+    [InlineData("extensions.zip")]
     public async Task Download_RejectsTamperedPayload(string entry)
     {
         var service = Service();
@@ -132,7 +133,7 @@ public sealed partial class DurableBackupServiceTests : IAsyncLifetime
             case "hash": document["sha256"]!["allstarr.db"] = "invalid"; break;
             case "version": document["formatVersion"] = 99; break;
         }
-        json = kind == "duplicate" ? json.Replace("\"formatVersion\":2", "\"formatVersion\":2,\"formatVersion\":2", StringComparison.Ordinal) : document.ToJsonString();
+        json = kind == "duplicate" ? json.Replace("\"formatVersion\":3", "\"formatVersion\":3,\"formatVersion\":3", StringComparison.Ordinal) : document.ToJsonString();
         await RewriteEntryAsync(artifact, "manifest.json", Encoding.UTF8.GetBytes(json));
         await Assert.ThrowsAsync<BackupVerificationException>(() => service.VerifyArchiveAsync(path, default));
     }
