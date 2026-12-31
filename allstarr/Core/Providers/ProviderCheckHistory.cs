@@ -198,7 +198,7 @@ public sealed class ProviderCheckHistory(IDbContextFactory<AllstarrDbContext> fa
                 DetailsJson = JsonSerializer.Serialize(new
                 {
                     providerId = result.Key.Provider,
-                    message = $"{result.Key.Capability} check failed. Open the source to review its connection."
+                    message = $"The {result.Key.Capability} check failed. Open the source under Sources to see why."
                 }),
                 CreatedAt = now
             });

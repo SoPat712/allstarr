@@ -320,7 +320,7 @@ public sealed partial class ExtensionRuntimeCoordinator
         try
         {
             if (!ExtensionSessionVerificationClient.Supports(prepared.Challenge.VerificationUrl))
-                return DurableJobCompletion.Failure("session_verification_unsupported", "Use Reconnect to verify this service manually.");
+                return DurableJobCompletion.Failure("session_verification_unsupported", "Allstarr can't do this check by itself. Choose Verify by hand in the extension's panel under Sources.");
             var callback = await _sessionVerification.VerifyAsync(prepared.Challenge, cancellationToken);
             return await WithRuntimeGateAsync(async () =>
             {
@@ -328,7 +328,7 @@ public sealed partial class ExtensionRuntimeCoordinator
                 var view = await prepared.Client.CompleteAutomaticVerificationAsync(prepared.Challenge, callback, CurrentAsync, cancellationToken);
                 if (!view.Restored || view.State != ExtensionSessionStates.SignedIn) return view.ReasonCode == "context_changed"
                     ? DurableJobCompletion.Cancelled()
-                    : DurableJobCompletion.Retry("session_verification_incomplete", "Sign-in verification did not complete. Reconnect remains available.", TimeSpan.FromMinutes(5));
+                    : DurableJobCompletion.Retry("session_verification_incomplete", "Sign-in verification did not complete. You can still choose Verify by hand.", TimeSpan.FromMinutes(5));
                 view = await prepared.Client.ConfirmAutomaticSessionAsync(CurrentAsync, cancellationToken);
                 if (!view.Restored) return view.ReasonCode == "context_changed"
                     ? DurableJobCompletion.Cancelled()

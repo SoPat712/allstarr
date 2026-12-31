@@ -138,7 +138,7 @@ public class ExtensionManager : IDisposable
             registryUri!.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(registryUri.Fragment))
         {
             throw new InvalidDataException(
-                $"Registry URL must be a public HTTPS JSON document without credentials or a fragment: {reason}.");
+                "Enter the public HTTPS address of a JSON file, without a sign-in or a # in it" + (string.IsNullOrEmpty(reason) ? "." : $": {reason}."));
         }
 
         if (registryUri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) &&
@@ -295,17 +295,17 @@ public class ExtensionManager : IDisposable
         if (Directory.Exists(EnsureContainedPath(package.PackagePath)))
             return await _controlPlane.RetryAsync(packageId, expectedRevision, cancellationToken: cancellationToken);
         if (!package.RegistryId.HasValue)
-            throw new InvalidOperationException("This local package's files are unavailable. Install the extension again from its registry.");
+            throw new InvalidOperationException("This extension's files are gone, and it didn't come from a catalog. Install it again from its file or link.");
         if (!RemoteInstallEnabled && !trustedAdminRequest)
             throw new UnauthorizedAccessException("Restoring package files is limited to this server and trusted admin networks.");
         var registry = (await _controlPlane.ListRegistriesAsync(cancellationToken))
             .SingleOrDefault(item => item.Id == package.RegistryId && item.Enabled)
-            ?? throw new InvalidOperationException("Enable this package's registry before retrying.");
+            ?? throw new InvalidOperationException("Enable its catalog under Manage catalogs before retrying.");
         var items = await ReadCatalogAsync(registry, cancellationToken);
         var item = items.SingleOrDefault(item => item.Id == package.ExtensionId && item.Version == package.Version)
-            ?? throw new InvalidOperationException("The registry no longer offers this package version. Install an available version and review its permissions.");
+            ?? throw new InvalidOperationException("The catalog no longer offers this version. Install the one it has and review its permissions.");
         if (!string.IsNullOrEmpty(item.Sha256) && !item.Sha256.Equals(package.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new ExtensionSdkValidationException("The registry checksum changed for this version. Retry cannot replace the verified package.");
+            throw new ExtensionSdkValidationException("The catalog's checksum for this version changed, so a retry can't replace the verified package.");
         return await DownloadPackageAsync(item.DownloadUrl, package.Sha256,
             verified => _controlPlane.RetryAsync(packageId, expectedRevision, verified, cancellationToken), cancellationToken);
     }
@@ -355,7 +355,7 @@ public class ExtensionManager : IDisposable
     {
         if (!OutboundRequestGuard.TryCreateSafeHttpUri(downloadUrl, out var packageUri, out _) ||
             packageUri!.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(packageUri.Fragment))
-            throw new ArgumentException("An HTTPS package URL without credentials or a fragment is required.", nameof(downloadUrl));
+            throw new ArgumentException("Enter a public HTTPS address without a sign-in or a # in it.");
 
         string? stagingDirectory = null;
         try

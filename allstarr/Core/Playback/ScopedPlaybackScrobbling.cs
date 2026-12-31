@@ -230,7 +230,7 @@ public sealed class ScopedPlaybackScrobbleDelivery(IDbContextFactory<AllstarrDbC
         catch (UnauthorizedAccessException)
         {
             await RecordFailureAsync(delivery, target, "playback_scrobble_unauthorized", ScopedPlaybackScrobbleResult.Permanent("unauthorized",
-                "Reconnect the selected scrobble account and replace its expired or revoked credentials.", true), cancellationToken);
+                "This account's sign-in has ended. Sign in again under Sources → Accounts.", true), cancellationToken);
         }
         catch (InvalidOperationException)
         {

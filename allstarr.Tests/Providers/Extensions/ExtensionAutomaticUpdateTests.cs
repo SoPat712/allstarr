@@ -211,9 +211,9 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("checksum", "didn't pass its checks.")]
+    [InlineData("checksum", "didn't pass its checks: ")]
     [InlineData("damaged archive", "didn't pass its checks.")]
-    [InlineData("other version inside", "didn't pass its checks.")]
+    [InlineData("other version inside", "didn't pass its checks: ")]
     [InlineData("unknown feature", "didn't start.")]
     [InlineData("broken script", "didn't start.")]
     [InlineData("missing hook", "didn't start.")]
@@ -228,8 +228,10 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
         Assert.Equal((first.Id, "2.0.0", true, true), (running.Id, running.HeldVersion, running.HeldVersionFailed, running.UpdatesItself));
         Assert.True(_registry.Inner.TryGet(Id, out _));
         Assert.Single(await _service.ListPackagesAsync(), item => item.State != ExtensionPackageState.Uninstalled);
-        Assert.Equal((ExtensionControlPlaneService.UpdateFailed, $"Version 2.0.0 of Fixture source {reason} It stays on version 1.0.0, " +
-            "and Allstarr won't try version 2.0.0 again."), Assert.Single(await ActivityAsync()));
+        var (action, message) = Assert.Single(await ActivityAsync());
+        Assert.Equal(ExtensionControlPlaneService.UpdateFailed, action);
+        Assert.StartsWith($"Version 2.0.0 of Fixture source {reason}", message, StringComparison.Ordinal);
+        Assert.EndsWith(". It stays on version 1.0.0, and Allstarr won't try version 2.0.0 again.", message, StringComparison.Ordinal);
         Assert.Single(Directory.GetFiles(Path.Combine(_root, "extensions"), "index.js", SearchOption.AllDirectories));
 
         // Never a second try of the same version, not even a download.

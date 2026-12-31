@@ -103,7 +103,8 @@ public sealed class ExtensionUpdateJobHandler(ExtensionControlPlaneService contr
         }
         catch (Exception error) when (error is ExtensionSdkValidationException or InvalidDataException or ArgumentException or JsonException)
         {
-            await controlPlane.FailUpdateAsync(running.ExtensionId, offer.Version, "didn't pass its checks.", operationId);
+            var failed = error is ExtensionSdkValidationException ? SafeOperationalText.Sanitize(error.Message, 200) : null;
+            await controlPlane.FailUpdateAsync(running.ExtensionId, offer.Version, failed == null ? "didn't pass its checks." : $"didn't pass its checks: {failed.TrimEnd('.')}.", operationId);
             return DurableJobCompletion.Success();
         }
         return await InstallAsync(running, staged, operationId, cancellationToken);

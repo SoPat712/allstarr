@@ -30,8 +30,8 @@ public sealed class ExtensionRegistryInUseException(
             .Select(item => item.DisplayName)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(item => item, StringComparer.OrdinalIgnoreCase);
-        return $"{registryName} still supplies installed extension packages: {string.Join(", ", names)}. " +
-               "Disable and uninstall every listed package before removing this registry.";
+        return $"{registryName} still supplies these installed extensions: {string.Join(", ", names)}. " +
+               "Uninstall them before removing this catalog.";
     }
 }
 
@@ -65,7 +65,7 @@ public sealed partial class ExtensionControlPlaneService
         if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 200 ||
             !Uri.TryCreate(input.RegistryUrl, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment))
-            throw new ArgumentException("An HTTPS registry URL without credentials or a fragment is required.", nameof(input));
+            throw new ArgumentException("Enter a public HTTPS address without a sign-in or a # in it.");
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         var canonical = uri.AbsoluteUri;
         var existing = await db.ExtensionRegistries.SingleOrDefaultAsync(item => item.RegistryUrl == canonical, cancellationToken);

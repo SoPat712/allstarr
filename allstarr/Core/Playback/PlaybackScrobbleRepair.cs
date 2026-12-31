@@ -397,7 +397,7 @@ public sealed class PlaybackScrobbleRepair(IDbContextFactory<AllstarrDbContext> 
                 ?? throw new InvalidOperationException("Choose the intended destination account for this older listen.");
             var account = await db.ProviderAccounts.SingleOrDefaultAsync(x => x.Id == selectedId &&
                 x.ProviderId == row.TargetId && x.Enabled && (x.OwnerUserId == userId || x.OwnerUserId == null), token)
-                ?? throw new InvalidOperationException("Reconnect the saved destination account first.");
+                ?? throw new InvalidOperationException("The saved account's sign-in has ended. Sign in again under Sources → Accounts first.");
             if (account.Revision != accountRevision) throw new InvalidOperationException("Confirm the current destination account revision.");
             var original = row.DestinationJson == null ? null : JsonSerializer.Deserialize<ProviderAccountContext>(row.DestinationJson);
             if (original != null && original.OwnerUserId != account.OwnerUserId)

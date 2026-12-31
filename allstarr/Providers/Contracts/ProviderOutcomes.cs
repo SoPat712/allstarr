@@ -124,7 +124,7 @@ public sealed record ProviderError
     public static ProviderError BlockedByChallenge() => new(
         ProviderErrorKind.CapabilityUnavailable,
         "blocked-by-challenge",
-        "This source is behind a Cloudflare check. Add a FlareSolverr or Byparr URL in Settings to use it.");
+        "This source is behind a Cloudflare check. Add a FlareSolverr or Byparr address under Settings → Advanced → Challenge solver URL to use it.");
 
     public static ProviderError LyricsUpstreamBusyOrTimedOut() => new(
         ProviderErrorKind.TransientFailure,
@@ -177,12 +177,12 @@ public sealed record ProviderError
 
     public const string BrowserCheckRequiredCode = "browser-check-required";
 
-    // A source that needs no account but now asks for a check a person passes in a web browser. Allstarr runs on a
-    // server and cannot pass it, so this is no transient failure and no sign-in to repair.
+    // A source that needs no account but asks for a check in a web browser. Only the sign-in helper can pass it, so asking
+    // the source again changes nothing and there is no sign-in to repair.
     public static ProviderError BrowserCheckRequired() => new(
         ProviderErrorKind.CapabilityUnavailable,
         BrowserCheckRequiredCode,
-        "This source now asks for a check in a web browser before it plays songs, which Allstarr can't complete.");
+        "This source asks for a check in a web browser before it plays songs. Allstarr's sign-in helper does that when it's running, so try again in a few minutes.");
 
     /// <summary>The same failure, saying when to ask again.</summary>
     internal ProviderError RetryingAfter(TimeSpan wait) => new(Kind, Code, SafeMessage, wait < TimeSpan.Zero ? TimeSpan.Zero : wait);
@@ -225,9 +225,9 @@ public sealed record ProviderError
         ProviderErrorKind.NotSupported => "The provider does not support this operation.",
         ProviderErrorKind.CapabilityUnavailable => "The provider capability is currently unavailable.",
         ProviderErrorKind.AccountNeedsConfiguration => "The selected provider account needs configuration.",
-        ProviderErrorKind.AccountNeedsReauthentication => "Reconnect the selected provider account and replace its expired or revoked credentials.",
+        ProviderErrorKind.AccountNeedsReauthentication => "This account's sign-in has ended. Sign in again under Sources → Accounts.",
         ProviderErrorKind.Unauthorized => "The provider rejected the selected account credentials.",
-        ProviderErrorKind.Forbidden => "Provider policy does not allow this operation.",
+        ProviderErrorKind.Forbidden => "The service refused this request.",
         ProviderErrorKind.RateLimited => "The provider rate limit was reached.",
         ProviderErrorKind.IncompatibleMedia => "The provider media is incompatible with the request policy.",
         ProviderErrorKind.TransientFailure => "The provider operation failed temporarily.",

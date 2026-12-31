@@ -166,7 +166,7 @@ public sealed class BoundPlaybackScrobbleDelivery(IDbContextFactory<AllstarrDbCo
         catch (Exception ex) when (ex is UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException)
         {
             var unavailable = ScopedPlaybackScrobbleResult.Retrying("destination-changed",
-                "Reconnect the saved destination account. This listen will retry automatically with that account.", RetryDelay(row.Revision - row.SendCount + 1))
+                "The saved account's sign-in has ended. Sign in again under Sources → Accounts, and this listen is sent by itself.", RetryDelay(row.Revision - row.SendCount + 1))
                 with
             { RequiresReauthentication = true };
             unavailable = EfPlaybackDeliveryCheckpointStore.ExpireNotice(kind, unavailable);
@@ -192,7 +192,7 @@ public sealed class BoundPlaybackScrobbleDelivery(IDbContextFactory<AllstarrDbCo
         catch (UnauthorizedAccessException)
         {
             result = ScopedPlaybackScrobbleResult.Retrying("destination-changed",
-                "Reconnect the saved destination account. This listen will retry automatically with that account.", RetryDelay(row.Revision - row.SendCount + 1))
+                "The saved account's sign-in has ended. Sign in again under Sources → Accounts, and this listen is sent by itself.", RetryDelay(row.Revision - row.SendCount + 1))
                 with
             { RequiresReauthentication = true };
         }

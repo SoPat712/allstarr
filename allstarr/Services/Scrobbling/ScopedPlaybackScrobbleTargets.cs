@@ -160,7 +160,7 @@ public sealed partial class LastFmScopedPlaybackScrobbleTarget(HttpClient http, 
                 "Last.fm could not accept the listen yet.", retryAfter ?? (code == 29 ? TimeSpan.FromSeconds(30) : null), details);
         if (code is 4 or 9)
             return ScopedPlaybackScrobbleResult.Permanent(code.ToString(CultureInfo.InvariantCulture),
-                "Reconnect the selected Last.fm account and replace its expired or revoked credentials.", true, details);
+                "The Last.fm sign-in has ended. Sign in again under Sources → Accounts.", true, details);
         if (code is 10 or 13 or 26)
             return ScopedPlaybackScrobbleResult.Permanent(code.ToString(CultureInfo.InvariantCulture),
                 "The selected Last.fm account needs configuration.", detailsJson: details);
@@ -172,7 +172,7 @@ public sealed partial class LastFmScopedPlaybackScrobbleTarget(HttpClient http, 
     {
         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ScopedPlaybackScrobbleResult.Permanent(
             ((int)status).ToString(CultureInfo.InvariantCulture),
-            "Reconnect the selected Last.fm account and replace its expired or revoked credentials.", true,
+            "The Last.fm sign-in has ended. Sign in again under Sources → Accounts.", true,
             Details(status)),
         HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError =>
             Retry("http-" + (int)status, status,
@@ -331,7 +331,7 @@ public class ListenBrainzScopedPlaybackScrobbleTarget(HttpClient http, IScopedRe
                 ScopedPlaybackScrobbleResult.Delivered(JsonSerializer.Serialize(new { httpStatus = (int)response.StatusCode })),
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ScopedPlaybackScrobbleResult.Permanent(
                 ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture),
-                "Reconnect the saved listening service account and replace its expired or revoked credentials.", true,
+                "This account's sign-in has ended. Sign in again under Sources → Accounts.", true,
                 JsonSerializer.Serialize(new { httpStatus = (int)response.StatusCode })),
             HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError =>
                 ScopedPlaybackScrobbleResult.Retrying(

@@ -94,7 +94,7 @@ const checkGuides: Record<string, CheckGuide> = {
   },
   "blocked-by-challenge": {
     label: "Blocked by a Cloudflare check",
-    step: "This source is behind a Cloudflare check. Add a FlareSolverr or Byparr URL in Settings to use it.",
+    step: "This source is behind a Cloudflare check. Add a FlareSolverr or Byparr address under Settings → Advanced → Challenge solver URL to use it.",
   },
   "provider-contract-changed": {
     label: "Source changed its API",
@@ -102,7 +102,7 @@ const checkGuides: Record<string, CheckGuide> = {
   },
   "browser-check-required": {
     label: "Needs a browser check",
-    step: "The service asks for a check in a web browser before it plays songs. The session helper that comes with Allstarr passes it and renews it by itself; if the helper is off or still working on it, songs come from your other sources until it's done.",
+    step: "The service asks for a check in a web browser before it plays songs. Allstarr's sign-in helper passes it and renews it by itself; if the helper is off or still working on it, songs come from your other sources until it's done.",
   },
   service_unavailable: {
     label: "Source service unavailable",

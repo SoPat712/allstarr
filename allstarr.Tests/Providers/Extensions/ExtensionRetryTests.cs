@@ -118,7 +118,7 @@ public sealed class ExtensionRetryTests : IAsyncLifetime
     {
         var package = await FailedPackageAsync(local: true);
         var result = Assert.IsType<BadRequestObjectResult>(await Controller(true).Retry(package.Id, new() { ExpectedRevision = package.Revision }, default));
-        Assert.Contains("Install the extension again", JsonSerializer.Serialize(result.Value), StringComparison.Ordinal);
+        Assert.Contains("Install it again", JsonSerializer.Serialize(result.Value), StringComparison.Ordinal);
         Assert.Equal(0, _handler.Requests);
     }
 

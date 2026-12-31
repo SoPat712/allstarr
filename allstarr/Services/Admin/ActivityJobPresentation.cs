@@ -265,7 +265,7 @@ internal static class ActivityJobPresentation
             DurableJobState.Succeeded => job.LastAttemptOutcome is null
                 ? "Completed; detailed result not retained."
                 : $"Completed ({Safe(job.LastAttemptOutcome) ?? "success"}).",
-            DurableJobState.Cancelled => "Cancelled by operator.",
+            DurableJobState.Cancelled => "Cancelled.",
             DurableJobState.RetryScheduled when Core.Jobs.BusySourceWait.IsWaiting(job)
                 => Safe(job.LastErrorMessage) ?? "Waiting for a busy service; Allstarr will try again later.",
             DurableJobState.RetryScheduled when string.Equals(job.LastAttemptOutcome, "deferred", StringComparison.OrdinalIgnoreCase)
