@@ -427,7 +427,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 
 **Alerts**
 
-**Open problems** lists what needs attention right now. **Household alerts** sends problems and chosen good news to ntfy, Discord, Telegram, Gotify or a webhook; listeners add their own channels for their own accounts and their own news. A channel's **Events** button picks which problems and good news it sends, and it can also send an example of any good-news event. **Recent deliveries** lists what was sent and how many pieces of news each message gathered. **Low disk space** sets the warning and critical limits. Use **Send test** in a channel's menu to check it, and **Send again** on a failed delivery once you've fixed its channel. [Alerts and notifications](operations/notifications.md) has the details.
+**Open problems** lists what needs attention right now. **Household alerts** sends problems and chosen good news to ntfy, Discord, Telegram, Gotify, Apprise or a webhook; listeners add their own channels for their own accounts and their own news. A channel's **Events** button picks which problems and good news it sends, and it can also send an example of any good-news event. **Recent deliveries** lists what was sent and how many pieces of news each message gathered. **Low disk space** sets the warning and critical limits. Use **Send test** in a channel's menu to check it, and **Send again** on a failed delivery once you've fixed its channel. [Alerts and notifications](operations/notifications.md) has the details.
 
 **Storage and speed**
 

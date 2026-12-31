@@ -140,7 +140,7 @@ These are the usual first-run problems. [Troubleshooting](docs/operations/troubl
 - **Automatic extension sign-in renewal.** A small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. It also passes Monochrome's browser check so Monochrome can play. Two lines in `.env` [turn it off](docs/operations/deployment-profiles.md#extension-sign-in-helper). See [session verifier](sidecars/session-verifier/README.md).
 - **Adding songs to your Jellyfin library.** Mount your music folder into the container at the same path Jellyfin uses, then choose it in **Settings → Library → Where added songs go**. See [storage operations](docs/operations/storage.md).
 - **Mixes from sound.** Connect AudioMuse in **Settings → Mixes and discovery**. See [AudioMuse](docs/operations/audiomuse.md).
-- **Alerts.** **Settings → Alerts** can send problems and chosen good news to ntfy, Discord, Telegram, Gotify or a webhook. See [alerts and notifications](docs/operations/notifications.md).
+- **Alerts.** **Settings → Alerts** can send problems and chosen good news to ntfy, Discord, Telegram, Gotify, Apprise or a webhook. See [alerts and notifications](docs/operations/notifications.md).
 - **HTTPS, remote apps and single sign-on.** See [HTTPS, private dashboard access and SSO](docs/operations/webui-access.md).
 
 ## Update and back up

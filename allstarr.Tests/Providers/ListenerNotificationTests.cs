@@ -277,6 +277,24 @@ public sealed class ListenerNotificationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AppriseGetsTheMessageForEveryServiceSavedUnderItsKey()
+    {
+        await _alerts.SaveChannelAsync(Session(_admin), null, new("Everything", "apprise", true, true,
+            "http://apprise-fixture.test/notify/allstarr", Events: new() { ["release-added"] = true }), default);
+        await _service.RaiseAsync(new(ListenerNotificationKind.ReleaseAdded, null, "Third", "Portishead"));
+        _now = _now.AddMinutes(5);
+        var transport = new Transport();
+
+        await RunNextAsync(Handler(transport));
+
+        Assert.Equal("/notify/allstarr", Assert.Single(transport.Requests).RequestUri!.AbsolutePath);
+        var body = JsonDocument.Parse(Assert.Single(transport.Bodies)).RootElement;
+        Assert.Equal("New release on its way", body.GetProperty("title").GetString());
+        Assert.Equal("Third by Portishead is on its way to the library.", body.GetProperty("body").GetString());
+        Assert.Equal("all", body.GetProperty("tag").GetString());
+    }
+
+    [Fact]
     public async Task FailedDeliveryCanBeResentOnceTheChannelIsFixed()
     {
         var channel = await Channel(_owner);

@@ -112,8 +112,15 @@ export const channelKinds: { value: AlertChannelKind; label: string }[] = [
   { value: "discord", label: "Discord" },
   { value: "telegram", label: "Telegram" },
   { value: "gotify", label: "Gotify" },
+  { value: "apprise", label: "Apprise" },
   { value: "webhook", label: "Webhook" },
 ];
+const addressLabels: Partial<Record<AlertChannelKind, string>> = {
+  ntfy: "Topic URL",
+  discord: "Discord webhook URL",
+  apprise: "Apprise address",
+};
+export const addressLabel = (kind: AlertChannelKind) => addressLabels[kind] ?? "Destination URL";
 export const channelKindLabel = (kind: string) => channelKinds.find(item => item.value === kind)?.label ?? "Webhook";
 /** Telegram and Gotify keep a token beside the address, so their destination never carries over to another kind. */
 export const hasCredentials = (kind: string) => kind === "telegram" || kind === "gotify";

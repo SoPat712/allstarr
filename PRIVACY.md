@@ -90,8 +90,8 @@ apps send through Allstarr, and Allstarr reads your library from it.
   sign in to it with.
 - **Lyrics translation**, used only by apps built for Allstarr's own client API, sends the lyric lines to Google
   Translate or MyMemory, or to a LibreTranslate server you set.
-- **Alerts** go only to the destinations an administrator saves (ntfy, Discord, Telegram, Gotify or a webhook), and
-  contain the alert's text.
+- **Alerts** go only to the destinations an administrator saves (ntfy, Discord, Telegram, Gotify, Apprise or a
+  webhook), and contain the alert's text.
 - **AudioMuse** and **single sign-on** connect only to the servers an administrator sets.
 
 If you'd like Allstarr to use fewer services, set a source to **Off** on its page in **Sources** so it isn't used for

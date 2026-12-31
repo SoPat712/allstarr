@@ -30,6 +30,7 @@
   import {
     alertDate,
     alertDeliveryLabel,
+    addressLabel,
     channelKindLabel,
     channelKinds,
     destinationHost,
@@ -783,10 +784,12 @@
       </Field>
     {:else}
       <Field
-        label={kind === "ntfy" ? "Topic URL" : kind === "discord" ? "Discord webhook URL" : "Destination URL"}
+        label={addressLabel(kind)}
         help={keepsSaved
           ? "Saved. Leave blank to keep this destination."
-          : "Kept private. The destination is never shown after saving."}
+          : kind === "apprise"
+            ? "The notify address with your configuration's key, like http://apprise:8000/notify/allstarr. It's never shown after saving."
+            : "Kept private. The destination is never shown after saving."}
       >
         {#snippet children({ id, describedby, invalid })}<Input
             {id}

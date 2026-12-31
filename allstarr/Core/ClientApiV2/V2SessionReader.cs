@@ -106,7 +106,7 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["startingArtists"] = true,
                 // A keep or an addition whose download waits its turn on a paced account says when it starts (waitingUntil).
                 ["downloadTurns"] = true,
-                // A listener's own ntfy, Discord, Telegram, Gotify or webhook channels at /me/preferences/notifications.
+                // A listener's own ntfy, Discord, Telegram, Gotify, Apprise or webhook channels at /me/preferences/notifications.
                 ["notificationChannels"] = true,
                 // A play in history carries playId, which PATCH and DELETE /me/plays/{playId} correct or remove.
                 ["playEdits"] = true,

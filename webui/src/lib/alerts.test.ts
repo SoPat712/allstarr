@@ -34,7 +34,7 @@ describe("channel destinations", () => {
   const blank = { destination: "", token: "", chatId: "" };
   it("knows which kinds keep a token beside the address", () => {
     expect(["telegram", "gotify"].every(hasCredentials)).toBe(true);
-    expect(["ntfy", "discord", "webhook"].some(hasCredentials)).toBe(false);
+    expect(["ntfy", "discord", "webhook", "apprise"].some(hasCredentials)).toBe(false);
   });
   it("keeps a saved destination only when the kind can carry it over", () => {
     expect(destinationInput("ntfy", blank, { kind: "ntfy", hasDestination: true })).toEqual({ input: {}, problem: "" });

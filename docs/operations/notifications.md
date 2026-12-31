@@ -13,6 +13,7 @@ a synced playlist changed, the weekly mixes are ready.
 | Discord | Webhook URL | Heading and text as `content`, with mentions turned off |
 | Telegram | Bot token and chat id; optionally your own Bot API server address | Heading and text as plain text to `sendMessage` |
 | Gotify | Server address and application token | `title`, `message` and priority 5 to `/message` |
+| Apprise | The notify address of your own [Apprise API](https://github.com/caronc/apprise-api) with a configuration's key, such as `http://apprise:8000/notify/allstarr` | `title` and `body`, to every service in that configuration |
 | Webhook | URL | The JSON described below |
 
 The **household** channels belong to administrators. Every listener can add **personal** channels, in the
@@ -66,7 +67,7 @@ were removed. **Send example** in a channel's **Events** panel sends any good-ne
 values.
 
 The dashboard link uses the **Public Allstarr address** in the **Single sign-on** card under **Settings → People and
-sign-in** (see [OIDC login](webui-access.md#oidc-login)). Without it, messages just go out without a link. Discord, Telegram and Gotify messages add the link on its own line when the
+sign-in** (see [OIDC login](webui-access.md#oidc-login)). Without it, messages just go out without a link. Discord, Telegram, Gotify and Apprise messages add the link on its own line when the
 wording does not already include it.
 
 ## Webhook JSON

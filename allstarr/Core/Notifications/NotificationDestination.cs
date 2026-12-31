@@ -17,7 +17,7 @@ public sealed record NotificationText(string Heading, string Body, string? Link,
 /// <summary>How each kind of channel's destination is checked and stored, and how a message becomes one HTTP request.</summary>
 public static partial class NotificationDestination
 {
-    public static readonly string[] Kinds = ["ntfy", "discord", "webhook", "telegram", "gotify"];
+    public static readonly string[] Kinds = ["ntfy", "discord", "webhook", "telegram", "gotify", "apprise"];
     public const string TelegramApi = "https://api.telegram.org";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -86,6 +86,11 @@ public static partial class NotificationDestination
                 Content = JsonContent.Create(new { content = Cap(text.Heading + "\n" + withLink, 2000), allowed_mentions = new { parse = Array.Empty<string>() } })
             },
             "ntfy" => new HttpRequestMessage(HttpMethod.Post, endpoint.Uri) { Content = new StringContent(text.Body) },
+            "apprise" => new HttpRequestMessage(HttpMethod.Post, endpoint.Uri)
+            {
+                // Without a tag, Apprise leaves out every service that has one.
+                Content = JsonContent.Create(new { title = text.Heading, body = Cap(withLink, 4000), format = "text", tag = "all" })
+            },
             _ => new HttpRequestMessage(HttpMethod.Post, endpoint.Uri) { Content = JsonContent.Create(text.WebhookBody, options: Json) }
         };
         if (endpoint.Kind == "gotify") request.Headers.TryAddWithoutValidation("X-Gotify-Key", endpoint.Token);

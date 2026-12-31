@@ -4699,7 +4699,7 @@
         "tags": [
           "NotificationChannels"
         ],
-        "description": "Reads this listener\u0027s own notification channels (ntfy, Discord, Telegram, Gotify or webhook) with the events each sends and its latest delivery, plus the channel kinds and events there are (session feature notificationChannels). Destinations and tokens are never returned. Can be batched.",
+        "description": "Reads this listener\u0027s own notification channels (ntfy, Discord, Telegram, Gotify, Apprise or webhook) with the events each sends and its latest delivery, plus the channel kinds and events there are (session feature notificationChannels). Destinations and tokens are never returned. Can be batched.",
         "operationId": "getNotificationPreferencesV2",
         "parameters": [
           {

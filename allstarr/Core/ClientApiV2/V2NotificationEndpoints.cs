@@ -15,7 +15,7 @@ public sealed record V2NotificationEvent(string Kind, string Group, string Headi
 public sealed record V2NotificationPreferences(IReadOnlyList<V2NotificationChannel> Channels, IReadOnlyList<string> Kinds,
     IReadOnlyList<V2NotificationEvent> Events);
 /// <summary>
-/// A channel to add or change. <c>destination</c> is the ntfy topic or webhook URL (Gotify's server, or an optional
+/// A channel to add or change. <c>destination</c> is the ntfy topic, Apprise address or webhook URL (Gotify's server, or an optional
 /// Telegram Bot API server); <c>token</c> is Telegram's bot token or Gotify's application token; <c>chatId</c> is the
 /// Telegram chat. Leave all three out when changing a channel to keep its destination.
 /// </summary>

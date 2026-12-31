@@ -3301,7 +3301,7 @@ export type FileVerification = {
   verifiedAt?: string;
   files: number;
 };
-export type AlertChannelKind = "ntfy" | "discord" | "webhook" | "telegram" | "gotify";
+export type AlertChannelKind = "ntfy" | "discord" | "webhook" | "telegram" | "gotify" | "apprise";
 export type AlertChannel = {
   id: string;
   displayName: string;

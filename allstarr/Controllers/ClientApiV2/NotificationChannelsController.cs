@@ -9,7 +9,7 @@ public sealed class NotificationChannelsController(V2NotificationEndpoints notif
 {
     [HttpGet]
     [EndpointName("getNotificationPreferencesV2")]
-    [EndpointDescription("Reads this listener's own notification channels (ntfy, Discord, Telegram, Gotify or webhook) with the events each sends and its latest delivery, plus the channel kinds and events there are (session feature notificationChannels). Destinations and tokens are never returned. Can be batched.")]
+    [EndpointDescription("Reads this listener's own notification channels (ntfy, Discord, Telegram, Gotify, Apprise or webhook) with the events each sends and its latest delivery, plus the channel kinds and events there are (session feature notificationChannels). Destinations and tokens are never returned. Can be batched.")]
     [ProducesResponseType<V2NotificationPreferences>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Read() => Respond(await notifications.ReadAsync(Execution));
