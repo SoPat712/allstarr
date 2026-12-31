@@ -85,6 +85,30 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(LibraryMix, ReadRadioIds(await client.GetStringAsync("/Items/seed/InstantMix?limit=6"), "Jellyfin", "json", ""));
     }
 
+    // Feishin's radio asks for similar songs, and for the instant mix only when there are none.
+    [Theory]
+    [InlineData("Items")]
+    [InlineData("Songs")]
+    public async Task LibrarySongRadio_MixesNewMusicIntoJellyfinsSimilarSongs(string route)
+    {
+        var gateway = LibraryRadioGateway(AutoplaySeedSong("fresh", "Fresh Song", "Fresh Artist", "USFRE1200001"));
+        using var factory = AutoplaySeedLibraryFactory([], services => services.AddSingleton(gateway.Object), similar: ["mixA", "b", "c", "d"]);
+        using var client = await LibraryRadioClientAsync(factory);
+
+        Assert.Equal(["mixA", "ext-deezer-song-fresh", "b", "c"],
+            ReadRadioIds(await client.GetStringAsync($"/{route}/seed/Similar?limit=4"), "Jellyfin", "json", ""));
+    }
+
+    [Fact]
+    public async Task LibrarySongRadio_LeavesSimilarSongsEmptyWhenJellyfinHasNone()
+    {
+        var gateway = LibraryRadioGateway(AutoplaySeedSong("fresh", "Fresh Song", "Fresh Artist", "USFRE1200001"));
+        using var factory = AutoplaySeedLibraryFactory([], services => services.AddSingleton(gateway.Object));
+        using var client = await LibraryRadioClientAsync(factory);
+
+        Assert.Empty(ReadRadioIds(await client.GetStringAsync("/Items/seed/Similar?limit=4"), "Jellyfin", "json", ""));
+    }
+
     [Theory]
     [InlineData("getSimilarSongs", "similarSongs", "json")]
     [InlineData("getSimilarSongs2", "similarSongs2", "xml")]

@@ -606,9 +606,8 @@ public partial class JellyfinController : ControllerBase
             endpoint = $"{endpoint}{Request.QueryString.Value}";
         }
 
-        var (result, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
-
-        return HandleProxyResponse(result, statusCode);
+        // Without similar songs of its own the answer stays empty: Feishin then asks for the instant mix.
+        return await WithNewSongsAsync(endpoint, itemId, limit, keepEmpty: true);
     }
 
     private IActionResult SimilarItems(List<Dictionary<string, object?>> items) =>
@@ -691,7 +690,7 @@ public partial class JellyfinController : ControllerBase
             }
         }
 
-        return await GetLibraryInstantMixAsync(itemId, limit);
+        return await WithNewSongsAsync($"{Request.Path.Value!.TrimStart('/')}{Request.QueryString.Value}", itemId, limit);
     }
 
     [HttpGet("MusicGenres/InstantMix")]

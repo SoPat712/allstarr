@@ -333,8 +333,10 @@ public sealed partial class ProtocolRouteFixtureTests
         _ => id.ToUpperInvariant()
     };
 
-    // Library songs named after their ids ("a" is "A song" by "A artist"); each id's InstantMix is given, Similar is empty.
-    private static ProtocolFactory AutoplaySeedLibraryFactory(Dictionary<string, string[]> mixes, Action<IServiceCollection>? configure = null, Action? onMix = null)
+    // Library songs named after their ids ("a" is "A song" by "A artist"); each id's InstantMix is given, Similar is empty
+    // unless given.
+    private static ProtocolFactory AutoplaySeedLibraryFactory(Dictionary<string, string[]> mixes, Action<IServiceCollection>? configure = null, Action? onMix = null,
+        string[]? similar = null)
     {
         object Item(string id) => new
         {
@@ -359,6 +361,8 @@ public sealed partial class ProtocolRouteFixtureTests
             if (segments is ["Items", _, "InstantMix"]) onMix?.Invoke();
             if (segments is ["Items", var seed, "InstantMix"])
                 return Json(200, JsonSerializer.Serialize(new { Items = (mixes.GetValueOrDefault(seed) ?? []).Select(Item).ToArray() }));
+            if (segments is ["Items", _, "Similar"] && similar != null)
+                return Json(200, JsonSerializer.Serialize(new { Items = similar.Select(Item).ToArray() }));
             if (segments is ["Items", _, "Similar"] || query.ContainsKey("artistIds") || query.ContainsKey("parentId"))
                 return Json(200, """{"Items":[]}""");
             return Json(404, "{}");

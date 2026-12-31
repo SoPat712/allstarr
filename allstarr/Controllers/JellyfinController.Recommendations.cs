@@ -53,19 +53,20 @@ public partial class JellyfinController
             resourceType, externalId, itemId, limit, native, HttpContext.RequestAborted);
     }
 
-    // Jellyfin's own mix, asked with the app's route and query, with new songs from the services when it starts from a song.
-    // Every other mix is passed on as it is.
-    private async Task<IActionResult> GetLibraryInstantMixAsync(string itemId, int limit)
+    // Jellyfin's own mix or similar songs, with new songs from the services when they start from a song. Every other answer is
+    // passed on as it is. An app's radio may ask for either: Feishin's asks for similar songs first.
+    private async Task<IActionResult> WithNewSongsAsync(string endpoint, string itemId, int limit, bool keepEmpty = false)
     {
         var context = HttpContext.RequireProtocolExecutionContext();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
-        var reading = _proxyService.GetJsonAsync($"{Request.Path.Value!.TrimStart('/')}{Request.QueryString.Value}", null, Request.Headers);
+        var reading = _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
         var adding = _libraryRadio.NewSongsAsync(context, itemId, limit, MixNativeSearch(), stop.Token);
         try
         {
             var (result, status) = await reading;
             if (status != StatusCodes.Status200OK || result == null || !result.RootElement.TryGetProperty("Items", out var items) ||
-                items.ValueKind != JsonValueKind.Array || await adding is not { } added) return HandleProxyResponse(result, status);
+                items.ValueKind != JsonValueKind.Array || keepEmpty && items.GetArrayLength() == 0 ||
+                await adding is not { } added) return HandleProxyResponse(result, status);
             _radioKeepable = added.Complete && added.Count > 0;
             if (added.Count == 0) return HandleProxyResponse(result, status);
             using (result)
