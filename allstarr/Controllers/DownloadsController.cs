@@ -186,8 +186,7 @@ public partial class DownloadsController : ControllerBase
             if (ownership.ReferenceCount.GetValueOrDefault() > 0)
                 return Conflict(new { error = "This file is still referenced by durable library state" });
 
-            System.IO.File.Delete(fullPath);
-            DeleteSidecar(fullPath);
+            if (!TryDeleteAudio(fullPath)) return Conflict(new { error = DeleteDenied });
             CleanEmptyDirectories(Path.GetDirectoryName(fullPath), root.Path);
             if (_contextFactory != null)
             {
@@ -227,6 +226,7 @@ public partial class DownloadsController : ControllerBase
             var released = 0;
             var skipped = 0;
             var skippedReferenced = 0;
+            var denied = 0;
             var removedMappings = new List<(Guid Id, long Revision)>();
             foreach (var (root, file) in paths)
             {
@@ -248,8 +248,7 @@ public partial class DownloadsController : ControllerBase
                     skippedReferenced++;
                     continue;
                 }
-                System.IO.File.Delete(file);
-                DeleteSidecar(file);
+                if (!TryDeleteAudio(file)) { denied++; continue; }
                 deleted++;
                 removedMappings.Add((owned.Mapping.Id, owned.Mapping.Revision));
                 CleanEmptyDirectories(Path.GetDirectoryName(file), root.Path);
@@ -262,6 +261,7 @@ public partial class DownloadsController : ControllerBase
                         .Where(item => item.Id == id && item.Revision == revision)
                         .ExecuteDeleteAsync(cancellationToken);
             }
+            if (denied > 0) return Conflict(new { error = DeleteDenied });
             return Ok(new
             {
                 success = true,
@@ -816,6 +816,24 @@ public partial class DownloadsController : ControllerBase
             HttpContext.AdminSession() is not { IsAdministrator: true } session)
             throw new UnauthorizedAccessException();
         return await _protocolContexts.CreateAsync(session, HttpContext.TraceIdentifier, cancellationToken);
+    }
+
+    private const string DeleteDenied =
+        "Allstarr isn't allowed to delete files in this folder. Check the folder's owner and permissions on the server.";
+
+    // The song and its lyrics file. False when the folder doesn't let Allstarr delete.
+    private bool TryDeleteAudio(string audioPath)
+    {
+        try
+        {
+            System.IO.File.Delete(audioPath);
+            DeleteSidecar(audioPath);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private void DeleteSidecar(string audioPath)

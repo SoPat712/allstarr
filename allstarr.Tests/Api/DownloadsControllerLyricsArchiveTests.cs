@@ -168,6 +168,59 @@ public class DownloadsControllerLyricsArchiveTests
 
     [Fact]
     [Trait("Category", "Sqlite")]
+    public async Task DeleteDownload_InAFolderAllstarrMayNotChange_BlamesTheFolder()
+    {
+        // The superuser may delete anywhere.
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return;
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var testRoot = CreateTestRoot();
+        var downloadsRoot = Path.Combine(testRoot, "downloads");
+        var artistDir = Path.Combine(downloadsRoot, "kept", "Artist");
+        var audioPath = Path.Combine(artistDir, "track.mp3");
+        Directory.CreateDirectory(artistDir);
+        File.WriteAllText(audioPath, "audio-data");
+        await SaveMappingAsync(database, audioPath);
+        var writable = File.GetUnixFileMode(artistDir);
+        File.SetUnixFileMode(artistDir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var controller = CreateController(downloadsRoot, new FakeKeptLyricsSidecarService(createSidecar: false),
+                new TestDbContextFactory(database.Options));
+
+            var refused = Assert.IsType<ConflictObjectResult>(await controller.DeleteDownload("Artist/track.mp3"));
+
+            Assert.Contains("allowed to delete files in this folder", System.Text.Json.JsonSerializer.Serialize(refused.Value));
+            Assert.True(File.Exists(audioPath));
+            await using var verification = new AllstarrDbContext(database.Options);
+            Assert.Single(await verification.DownloadedSongMappings.ToListAsync());
+        }
+        finally
+        {
+            File.SetUnixFileMode(artistDir, writable);
+            DeleteTestRoot(testRoot);
+        }
+    }
+
+    private static async Task SaveMappingAsync(SqliteTestDatabase database, string audioPath)
+    {
+        await using var db = new AllstarrDbContext(database.Options);
+        db.DownloadedSongMappings.Add(new DownloadedSongMappingEntity
+        {
+            Id = Guid.CreateVersion7(),
+            ProviderId = "fixture",
+            ExternalId = "track",
+            LocalPath = audioPath,
+            Title = "Track",
+            Artist = "Artist",
+            Album = "Album",
+            DownloadedAt = DateTimeOffset.UtcNow,
+            Revision = 1
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    [Trait("Category", "Sqlite")]
     public async Task DeleteDownload_RemovesAdjacentLyricsSidecar()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
@@ -183,22 +236,7 @@ public class DownloadsControllerLyricsArchiveTests
 
         try
         {
-            await using (var db = new AllstarrDbContext(database.Options))
-            {
-                db.DownloadedSongMappings.Add(new DownloadedSongMappingEntity
-                {
-                    Id = Guid.CreateVersion7(),
-                    ProviderId = "fixture",
-                    ExternalId = "track",
-                    LocalPath = audioPath,
-                    Title = "Track",
-                    Artist = "Artist",
-                    Album = "Album",
-                    DownloadedAt = DateTimeOffset.UtcNow,
-                    Revision = 1
-                });
-                await db.SaveChangesAsync();
-            }
+            await SaveMappingAsync(database, audioPath);
             var controller = CreateController(
                 downloadsRoot,
                 new FakeKeptLyricsSidecarService(createSidecar: false),
