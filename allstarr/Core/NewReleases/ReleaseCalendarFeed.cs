@@ -18,9 +18,19 @@ internal static class ReleaseCalendarFeed
         var feed = new StringBuilder();
         void Line(string value)
         {
-            // Lines longer than 75 characters continue on the next line after one space.
-            for (var start = 0; start < value.Length; start += start == 0 ? 75 : 74)
-                feed.Append(start == 0 ? "" : " ").Append(value.AsSpan(start, Math.Min(start == 0 ? 75 : 74, value.Length - start))).Append("\r\n");
+            // A line holds 75 bytes and goes on in the next one after a space. A character is never cut in two.
+            var bytes = 0;
+            foreach (var character in value.EnumerateRunes())
+            {
+                if (bytes + character.Utf8SequenceLength > 75)
+                {
+                    feed.Append("\r\n ");
+                    bytes = 1;
+                }
+                feed.Append(character);
+                bytes += character.Utf8SequenceLength;
+            }
+            feed.Append("\r\n");
         }
         Line("BEGIN:VCALENDAR");
         Line("VERSION:2.0");

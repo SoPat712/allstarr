@@ -105,6 +105,20 @@ public sealed partial class NewReleasesTests
     }
 
     [Fact]
+    public async Task A_long_title_in_the_calendar_continues_on_the_next_line_without_cutting_a_character()
+    {
+        await Follow(_first);
+        var title = string.Concat(Enumerable.Repeat("夜に駆ける🎧", 12));
+        _albums = [Titled("long", title, "single", "2026-11-05")];
+        await Poll(_first);
+
+        var feed = await _service.CalendarAsync(await _service.CalendarTokenAsync(_first, false));
+
+        Assert.All(feed!.Split("\r\n"), line => Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(line), 0, 75));
+        Assert.Contains("SUMMARY:Artist – " + title + "\r\n", feed.Replace("\r\n ", "", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task The_calendar_feed_lists_releases_with_a_known_day_at_a_private_address_that_can_be_reset()
     {
         await Follow(_first);
