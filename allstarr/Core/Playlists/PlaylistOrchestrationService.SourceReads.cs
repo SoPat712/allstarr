@@ -91,6 +91,58 @@ public sealed partial class PlaylistOrchestrationService
         var version = (await db.PlaylistSourceSnapshots.Where(item =>
                 item.OwnerUserId == link.OwnerUserId && item.PlaylistLinkId == link.Id)
             .MaxAsync(item => (int?)item.SnapshotVersion, cancellationToken) ?? 0) + 1;
+        var (songs, addedRecordings) = await AddSongsAsync(db, execution, link, jobId, collected, payloads, now, cancellationToken);
+        var snapshot = new PlaylistSourceSnapshotRecord
+        {
+            Id = Guid.CreateVersion7(),
+            OwnerUserId = link.OwnerUserId,
+            PlaylistLinkId = link.Id,
+            ProviderAccountId = link.ProviderAccountId,
+            SourceJobId = jobId,
+            SnapshotVersion = version,
+            ProviderRevision = collected.SourceRevision,
+            ETag = collected.SourceETag,
+            Name = collected.Name,
+            Description = collected.Description,
+            ArtworkReferenceKey = collected.ArtworkReferenceKey,
+            PayloadSha256 = fingerprint,
+            SourceOwnerId = collected.SourceOwnerId,
+            SourceKind = collected.SourceKind ?? (await PlaylistSourceKinds.LatestAsync(db, [link.Id], cancellationToken)).GetValueOrDefault(link.Id),
+            CorrelationId = execution.CorrelationId,
+            RetrievedAt = now
+        };
+        db.PlaylistSourceSnapshots.Add(snapshot);
+        db.PlaylistSourceEntries.AddRange(collected.Entries.OrderBy(item => item.SourcePosition).Select(entry =>
+            new PlaylistSourceEntryRecord
+            {
+                Id = Guid.CreateVersion7(),
+                PlaylistSourceSnapshotId = snapshot.Id,
+                ExternalMetadataSnapshotId = songs[entry.SourceEntryIdHash].Id,
+                SourcePosition = entry.SourcePosition,
+                SourceEntryIdHash = entry.SourceEntryIdHash,
+                SourceAddedAt = entry.SourceAddedAt
+            }));
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        if (_trackIdentities != null)
+        {
+            foreach (var recordingId in addedRecordings)
+                await _trackIdentities.LinkLibraryRecordingsAsync(execution.RequireActor(), execution.CorrelationId,
+                    recordingId, cancellationToken: cancellationToken);
+        }
+        LogSnapshot(link, collected, fingerprint, snapshot.SnapshotVersion, "created");
+        WarmArtwork(execution, collected);
+        return snapshot;
+    }
+
+    /// <summary>
+    /// The stored song behind each entry of the playlist, by entry. One whose facts changed at the service is stored again;
+    /// the recordings of those are returned too.
+    /// </summary>
+    private static async Task<(Dictionary<string, ExternalMetadataSnapshotRecord> Songs, Guid[] AddedRecordings)> AddSongsAsync(
+        AllstarrDbContext db, ProtocolExecutionContext execution, PlaylistLinkRecord link, Guid? jobId, CollectedPlaylistSourceSnapshot collected,
+        Dictionary<string, (string Payload, string PayloadHash)> payloads, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var externalBySourceEntry = new Dictionary<string, ExternalMetadataSnapshotRecord>(StringComparer.Ordinal);
         var trackHashes = collected.Entries
             .Select(item => item.ProviderTrackIdHash)
@@ -146,50 +198,9 @@ public sealed partial class PlaylistOrchestrationService
             }
             externalBySourceEntry[entry.SourceEntryIdHash] = external;
         }
-        var snapshot = new PlaylistSourceSnapshotRecord
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = link.OwnerUserId,
-            PlaylistLinkId = link.Id,
-            ProviderAccountId = link.ProviderAccountId,
-            SourceJobId = jobId,
-            SnapshotVersion = version,
-            ProviderRevision = collected.SourceRevision,
-            ETag = collected.SourceETag,
-            Name = collected.Name,
-            Description = collected.Description,
-            ArtworkReferenceKey = collected.ArtworkReferenceKey,
-            PayloadSha256 = fingerprint,
-            SourceOwnerId = collected.SourceOwnerId,
-            SourceKind = collected.SourceKind ?? (await PlaylistSourceKinds.LatestAsync(db, [link.Id], cancellationToken)).GetValueOrDefault(link.Id),
-            CorrelationId = execution.CorrelationId,
-            RetrievedAt = now
-        };
-        db.PlaylistSourceSnapshots.Add(snapshot);
-        db.PlaylistSourceEntries.AddRange(collected.Entries.OrderBy(item => item.SourcePosition).Select(entry =>
-            new PlaylistSourceEntryRecord
-            {
-                Id = Guid.CreateVersion7(),
-                PlaylistSourceSnapshotId = snapshot.Id,
-                ExternalMetadataSnapshotId = externalBySourceEntry[entry.SourceEntryIdHash].Id,
-                SourcePosition = entry.SourcePosition,
-                SourceEntryIdHash = entry.SourceEntryIdHash,
-                SourceAddedAt = entry.SourceAddedAt
-            }));
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        if (_trackIdentities != null)
-        {
-            var recordingIds = newExternals.Values.Select(external =>
-                    providerIdentityByHash.GetValueOrDefault(external.ExternalIdHash)?.CanonicalRecordingId)
-                .OfType<Guid>().Distinct();
-            foreach (var recordingId in recordingIds)
-                await _trackIdentities.LinkLibraryRecordingsAsync(execution.RequireActor(), execution.CorrelationId,
-                    recordingId, cancellationToken: cancellationToken);
-        }
-        LogSnapshot(link, collected, fingerprint, snapshot.SnapshotVersion, "created");
-        WarmArtwork(execution, collected);
-        return snapshot;
+        return (externalBySourceEntry, newExternals.Values.Select(external =>
+                providerIdentityByHash.GetValueOrDefault(external.ExternalIdHash)?.CanonicalRecordingId)
+            .OfType<Guid>().Distinct().ToArray());
     }
 
     // Apps load song covers without signing in, so each synced song is read once while the listener is known.
