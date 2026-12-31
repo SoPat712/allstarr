@@ -573,9 +573,21 @@ public sealed partial class ProviderStatusManagerTests
         if (response == HttpStatusCode.NotFound) Assert.Equal("sample-unavailable", status.ReasonCode);
     }
 
+    [Fact]
+    public async Task GeniusIsNotWorkingWhenItFindsNoWellKnownSong()
+    {
+        var handler = new RepeatingResponseHandler(_ => Json(HttpStatusCode.NotFound, "{\"error\":\"No results found\"}"));
+        var manager = CreateManager(new Dictionary<string, string?>(), httpClientFactory: new HandlerHttpClientFactory(handler));
+
+        var status = await manager.TestAccountFreeProviderCapabilityAsync("genius", "lyrics");
+
+        Assert.Equal("service_unavailable", status.ReasonCode);
+        Assert.NotEqual(ProviderHealthState.Healthy, status.Health);
+        Assert.NotEqual(ProviderHealthState.Unknown, status.Health);
+    }
+
     [Theory]
     [InlineData("lrcred", "{\"hits\":[]}", "lrc.red")]
-    [InlineData("genius", "{\"lyrics\":\"\"}", "fetch-genius.samidy.workers.dev")]
     [InlineData("unison", "{\"success\":false,\"code\":\"NOT_FOUND\"}", "unison.boidu.dev")]
     public async Task PublicTimedLyricsProbeNeedsNoAccount(string provider, string body, string host)
     {

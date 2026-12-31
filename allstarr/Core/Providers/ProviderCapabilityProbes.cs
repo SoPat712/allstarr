@@ -210,6 +210,8 @@ internal sealed class ProviderCapabilityProbes(
             }, ct => DiscoverLyricsSamplesAsync(provider, ct), cancellationToken,
             timeoutReason: "timeout",
             attemptTimeout: provider == "genius" ? MetadataLyricsCapabilityAdapter.OverallLookupBudget : null);
+        // Genius has the lyrics of every well-known song, so finding none of them means the public service that reads it is broken.
+        if (provider == "genius" && result.SampleUnavailable) return new(false, "service_unavailable");
         // A lyrics service that asks the check to slow down was not tested; that is no failure of the service.
         return new(result.Success, result.ReasonCode, IsNeutral: result.SampleUnavailable || result.ReasonCode == "rate-limited");
     }
