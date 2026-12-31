@@ -48,6 +48,7 @@
     permissionWording,
     redundantOffers,
     requestedHosts,
+    updateDecisions,
     updateNeedsReview,
     valueChanges,
     extensionCapabilityLabel,
@@ -553,14 +554,7 @@
         try {
           let current = entry.item;
           if (current.permissionReviewRequired || current.state.toLowerCase() === "reviewrequired")
-            current = await extensions.review(
-              current,
-              entry.permissions.map(item => ({
-                kind: item.permissionKind,
-                value: item.permissionValue,
-                approved: true,
-              })),
-            );
+            current = await extensions.review(current, updateDecisions(entry.permissions, entry.previousPermissions));
           if (current.state.toLowerCase() === "staged") await extensions.activate(current);
           enabled++;
         } catch (cause) {

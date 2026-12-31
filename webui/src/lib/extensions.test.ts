@@ -16,6 +16,7 @@ import {
   installedPackage,
   redundantOffers,
   sessionSummary,
+  updateDecisions,
   updateNeedsReview,
   valueChanges,
   permissionHost,
@@ -180,6 +181,26 @@ describe("extension catalog", () => {
       { value: "network", change: "unchanged" },
       { value: "secret", change: "added" },
       { value: "cache", change: "removed" },
+    ]);
+  });
+});
+
+describe("updating several extensions at once", () => {
+  it("never grants what was denied before", () => {
+    const permission = (permissionValue: string, decision: string) => ({
+      id: permissionValue,
+      permissionKind: "network",
+      permissionValue,
+      required: false,
+      decision,
+    });
+    const before = [permission("api.example.com", "approved"), permission("ads.example.com", "denied")];
+    const asked = ["api", "ads", "new"].map(host => permission(`${host}.example.com`, "pending"));
+
+    expect(updateDecisions(asked, before).map(item => [item.value, item.approved])).toEqual([
+      ["api.example.com", true],
+      ["ads.example.com", false],
+      ["new.example.com", true],
     ]);
   });
 });

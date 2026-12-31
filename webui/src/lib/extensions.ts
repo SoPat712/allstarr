@@ -130,6 +130,16 @@ export function permissionWording(kind: string, value: string) {
 export const permissionKeys = (permissions: ExtensionPermission[]) =>
   permissions.map(item => `${item.permissionKind}:${item.permissionValue}`);
 
+/** Approves what an update asks for, except what was denied to the version before it: only its own review can change that. */
+export function updateDecisions(asked: ExtensionPermission[], before: ExtensionPermission[]) {
+  const denied = new Set(permissionKeys(before.filter(item => item.decision.toLowerCase() === "denied")));
+  return asked.map(item => ({
+    kind: item.permissionKind,
+    value: item.permissionValue,
+    approved: !denied.has(`${item.permissionKind}:${item.permissionValue}`),
+  }));
+}
+
 /** Each address an extension asks to reach, once; `approvedOnly` leaves out those it wasn't allowed. */
 export function requestedHosts(permissions: ExtensionPermission[], approvedOnly = false) {
   const network = permissions.filter(
