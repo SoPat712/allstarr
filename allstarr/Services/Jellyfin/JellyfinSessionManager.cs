@@ -393,6 +393,14 @@ public partial class JellyfinSessionManager : IDisposable
         return null;
     }
 
+    /// <summary>When the song this device plays now was started, as far as its reports tell.</summary>
+    public DateTimeOffset? PlayingSince(JellyfinSessionKey key, string itemId)
+    {
+        if (!_sessions.TryGetValue(key, out var session)) return null;
+        lock (session.SyncRoot)
+            return (session.HomeObservation?.ItemId ?? session.LastPlayingItemId) == itemId ? session.PlaybackStartedAt : null;
+    }
+
     public (string? ItemId, long? PositionTicks) GetLastPlayingState(JellyfinSessionKey key)
     {
         if (_sessions.TryGetValue(key, out var session))

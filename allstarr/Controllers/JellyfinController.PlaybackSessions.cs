@@ -488,6 +488,8 @@ public partial class JellyfinController
             _sessionManager.HasSentLocalPlayedSignal(session, itemId))
             return;
 
+        if (_sessionManager.PlayingSince(session, itemId) is { } since)
+            positionTicks = PlaybackSignalJobHandler.Heard(positionTicks, since, DateTimeOffset.UtcNow);
         var playedSeconds = (int)(positionTicks / TimeSpan.TicksPerSecond);
         if (playedSeconds < 25) return;
 

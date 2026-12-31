@@ -347,9 +347,13 @@ public sealed class PlaybackSignalJobHandler(
     {
         if (added || record.StartedAt is not { } startedAt || payload.PositionTicks is not { } reported ||
             payload.Transition is not (PlaybackTransition.Stop or PlaybackTransition.InferredStop or PlaybackTransition.Progress)) return payload;
-        var possible = Math.Max(0, (payload.ObservedAt - startedAt).Ticks) + LateStart.Ticks;
+        var possible = Heard(reported, startedAt, payload.ObservedAt);
         return reported > possible ? payload with { PositionTicks = possible } : payload;
     }
+
+    /// <summary>As much of the song as can have been heard by now, of the position the app gives.</summary>
+    internal static long Heard(long positionTicks, DateTimeOffset startedAt, DateTimeOffset now) =>
+        Math.Min(positionTicks, Math.Max(0, (now - startedAt).Ticks) + LateStart.Ticks);
 
     // Feishin reports the end of a song in milliseconds where seconds belong, a thousand times too far, which put the play's
     // start days back, in the history and at the scrobble services. No play is further than the end of its song. A position

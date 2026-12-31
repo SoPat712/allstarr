@@ -230,6 +230,8 @@ public partial class JellyfinSessionManagerTests
                     owner.BackendPrincipalId, owner.BackendPrincipalId, false)));
             manager.UpdatePlayingItem(owner, owner.BackendPrincipalId + "-track", 0);
         }
+        Assert.NotNull(manager.PlayingSince(a, "listener-a-track"));
+        Assert.Null(manager.PlayingSince(a, "listener-b-track"));
         var states = manager.GetActivePlaybackStates(TimeSpan.FromMinutes(1));
         Assert.Equal(2, states.Count);
         Assert.All(states, state => Assert.Equal("same-device", state.DeviceId));
