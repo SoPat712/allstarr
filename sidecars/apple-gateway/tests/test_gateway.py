@@ -951,7 +951,7 @@ def test_audio_file_is_complete_seekable_and_reused(client):
     assert partial.headers["content-range"] == "bytes 4-6/11"
     invalid = client[0].get("/api/audio/101", headers={"Range": "bytes=11-"})
     assert invalid.status_code == 416
-    assert invalid.headers["content-range"] == "*/11"
+    assert invalid.headers["content-range"] == "bytes */11"
     head = client[0].head("/api/audio/101")
     assert head.status_code == 200
     assert head.content == b""

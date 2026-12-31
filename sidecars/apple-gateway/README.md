@@ -10,7 +10,7 @@ For setup in Allstarr, see [Apple downloads](../../docs/operations/apple-downloa
 
 ## GAMDL qualification
 
-Checked on 2026-10-08: the exact `3.9.1` pin matches the latest stable
+The gateway pins GAMDL to exactly `3.9.1`. I checked it on 2026-10-08, when it was the latest stable
 [official GitHub release](https://github.com/glomatico/gamdl/releases/tag/3.9.1) and
 [PyPI release](https://pypi.org/project/gamdl/3.9.1/), published on 2026-09-22 from commit
 `bc3bcd25ed61dcdb78c28ffb0ef32053b618c7e3`.
@@ -22,12 +22,9 @@ Mocked factories against the installed GAMDL CLI check that only the selected ac
 operations and that an account mismatch fails before that point. The native media extension imports
 successfully. To be clear, that qualification used no live Apple account, wrapper activation, download or deployment.
 
-Python remains `>=3.10`; the existing Python 3.12 Bookworm image needs no version change for this pin.
-The release provides CPython 3.10 ABI-compatible Linux wheels for x86_64 and ARM64 requiring glibc 2.34+.
-uv 0.12.23 produced the lock, and the image's uv 0.11.29 passed both a lock check and a fresh
-frozen install. Existing dependency versions remain unchanged except GAMDL; its new PlayReady dependency
-adds the required transitive packages. No version-specific argument changes are required; account binding is
-described below.
+The gateway needs Python 3.11 or newer, and the image has 3.12. GAMDL ships Linux wheels for x86_64 and ARM64 that
+need glibc 2.34 or newer. The lock is made with the uv version the image installs. `cryptography` stays on 45.x,
+because the PlayReady library GAMDL uses doesn't allow anything newer. Account binding is described below.
 
 ## Runtime contract
 
