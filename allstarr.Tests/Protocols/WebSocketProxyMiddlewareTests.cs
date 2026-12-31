@@ -168,6 +168,8 @@ public class WebSocketProxyMiddlewareTests
         var asking = middleware.InvokeAsync(http);
         using (var jellyfin = await listener.AcceptTcpClientAsync())
         {
+            // A connection closed without an answer is tried again; nobody would answer that one.
+            listener.Stop();
             var stream = jellyfin.GetStream();
             _ = await stream.ReadAsync(new byte[4096]);
             if (jellyfinSays != null) await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {jellyfinSays}\r\nContent-Length: 0\r\n\r\n"));
