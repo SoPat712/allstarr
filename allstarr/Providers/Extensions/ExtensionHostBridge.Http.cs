@@ -212,38 +212,8 @@ public partial class ExtensionHostBridge
             if (response.RequestMessage?.RequestUri is { } finalUri &&
                 !IsNetworkAllowed(finalUri))
                 throw new UnauthorizedAccessException("Extension redirect left its approved origin.");
-            if (response.StatusCode != HttpStatusCode.TooManyRequests) ExtensionInvocationBudget.Current?.RecordAnswer();
-            if (response.IsSuccessStatusCode)
-            {
-                RecordHttpSuccess(routeKey);
-                RecordHttpAccepted(rateLimitKey);
-                ExtensionInvocationBudget.Current?.RecordFetch(request);
-            }
-            else
-            {
-                ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
-                if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                {
-                    var wait = RecordHttpRateLimit(rateLimitKey, normalizedMethod, safeUri, HttpRetryAfter(response));
-                    ExtensionInvocationBudget.Current?.RecordRefusal(wait);
-                }
-                else if (ShouldCoolDown(response.StatusCode))
-                    RecordHttpFailure(routeKey, normalizedMethod, safeUri, (int)response.StatusCode,
-                        response.StatusCode == HttpStatusCode.ServiceUnavailable ? HttpRetryAfter(response) : null);
-            }
-            if (response.Content.Headers.ContentLength > 4 * 1024 * 1024)
-                throw new InvalidOperationException("Extension response exceeds 4 MiB.");
-            using var responseStream = response.Content.ReadAsStream();
-            using var output = new MemoryStream((int)(response.Content.Headers.ContentLength ?? 0));
-            var buffer = new byte[64 * 1024];
-            int bytesRead;
-            while ((bytesRead = responseStream.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                if (output.Length + bytesRead > 4 * 1024 * 1024)
-                    throw new InvalidOperationException("Extension response exceeds 4 MiB.");
-                output.Write(buffer, 0, bytesRead);
-            }
-            var bytes = output.Length == output.Capacity ? output.GetBuffer() : output.ToArray();
+            RecordHttpOutcome(response, request, routeKey, rateLimitKey, normalizedMethod, safeUri);
+            var bytes = ReadBody(response);
             var charset = response.Content.Headers.ContentType?.CharSet;
             Encoding bodyEncoding;
             try { bodyEncoding = string.IsNullOrWhiteSpace(charset) ? Encoding.UTF8 : Encoding.GetEncoding(charset); }
@@ -281,6 +251,46 @@ public partial class ExtensionHostBridge
                 error = ex is UnauthorizedAccessException ? "permission_denied" : "extension_request_failed"
             };
         }
+    }
+
+    private void RecordHttpOutcome(HttpResponseMessage response, string request, string routeKey, string rateLimitKey, string method, Uri uri)
+    {
+        if (response.StatusCode != HttpStatusCode.TooManyRequests) ExtensionInvocationBudget.Current?.RecordAnswer();
+        if (response.IsSuccessStatusCode)
+        {
+            RecordHttpSuccess(routeKey);
+            RecordHttpAccepted(rateLimitKey);
+            ExtensionInvocationBudget.Current?.RecordFetch(request);
+        }
+        else
+        {
+            ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                var wait = RecordHttpRateLimit(rateLimitKey, method, uri, HttpRetryAfter(response));
+                ExtensionInvocationBudget.Current?.RecordRefusal(wait);
+            }
+            else if (ShouldCoolDown(response.StatusCode))
+                RecordHttpFailure(routeKey, method, uri, (int)response.StatusCode,
+                    response.StatusCode == HttpStatusCode.ServiceUnavailable ? HttpRetryAfter(response) : null);
+        }
+    }
+
+    private static byte[] ReadBody(HttpResponseMessage response)
+    {
+        if (response.Content.Headers.ContentLength > 4 * 1024 * 1024)
+            throw new InvalidOperationException("Extension response exceeds 4 MiB.");
+        using var responseStream = response.Content.ReadAsStream();
+        using var output = new MemoryStream((int)(response.Content.Headers.ContentLength ?? 0));
+        var buffer = new byte[64 * 1024];
+        int bytesRead;
+        while ((bytesRead = responseStream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (output.Length + bytesRead > 4 * 1024 * 1024)
+                throw new InvalidOperationException("Extension response exceeds 4 MiB.");
+            output.Write(buffer, 0, bytesRead);
+        }
+        return output.Length == output.Capacity ? output.GetBuffer() : output.ToArray();
     }
 
     private void LogHttpFailure(string method, string url, Exception exception)
