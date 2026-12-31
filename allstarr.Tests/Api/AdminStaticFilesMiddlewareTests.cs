@@ -137,9 +137,7 @@ public class AdminStaticFilesMiddlewareTests
             Assert.False(nextInvoked());
             Assert.Equal("application/javascript", context.Response.ContentType);
             Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
-            Assert.Equal("no-store", context.Response.Headers.CacheControl);
-            Assert.Equal("no-cache", context.Response.Headers.Pragma);
-            Assert.Equal("0", context.Response.Headers.Expires);
+            Assert.Equal("no-cache", context.Response.Headers.CacheControl);
         }
         finally
         {
@@ -230,25 +228,34 @@ public class AdminStaticFilesMiddlewareTests
     }
 
     [Fact]
-    public async Task InvokeAsync_GeneratedCss_RevalidatesAcrossDeployments()
+    public async Task InvokeAsync_GeneratedCss_IsSentAgainOnlyWhenItChanged()
     {
         var webRoot = CreateTempWebRoot();
         var assetDir = Path.Combine(webRoot, "_app", "immutable", "assets");
         Directory.CreateDirectory(assetDir);
-        await File.WriteAllTextAsync(Path.Combine(assetDir, "app.abc123.css"), ".status-pill{}");
+        var file = Path.Combine(assetDir, "app.abc123.css");
+        await File.WriteAllTextAsync(file, ".status-pill{}");
 
         try
         {
             var middleware = CreateMiddleware(webRoot, out var nextInvoked);
-            var context = CreateContext(
-                localPort: 5275,
-                path: "/_app/immutable/assets/app.abc123.css");
+            async Task<HttpResponse> AskAsync(string? known)
+            {
+                var context = CreateContext(localPort: 5275, path: "/_app/immutable/assets/app.abc123.css");
+                if (known != null) context.Request.Headers.IfNoneMatch = known;
+                await middleware.InvokeAsync(context);
+                return context.Response;
+            }
 
-            await middleware.InvokeAsync(context);
-
+            var first = await AskAsync(null);
             Assert.False(nextInvoked());
-            Assert.Equal("text/css", context.Response.ContentType);
-            Assert.Equal("no-store", context.Response.Headers.CacheControl);
+            Assert.Equal("text/css", first.ContentType);
+            Assert.Equal("no-cache", first.Headers.CacheControl);
+            Assert.Equal(StatusCodes.Status304NotModified, (await AskAsync(first.Headers.ETag)).StatusCode);
+
+            await File.WriteAllTextAsync(file, ".status-pill{color:red}");
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(1));
+            Assert.Equal(StatusCodes.Status200OK, (await AskAsync(first.Headers.ETag)).StatusCode);
         }
         finally
         {

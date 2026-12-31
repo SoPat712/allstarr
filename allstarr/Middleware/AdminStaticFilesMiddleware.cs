@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using allstarr.Core.Artwork;
 using allstarr.Services.Admin;
 
 namespace allstarr.Middleware;
@@ -15,6 +17,7 @@ public class AdminStaticFilesMiddleware
     private const int AdminPort = 5275;
     private readonly string _webRootPath;
     private readonly string _webRootPathWithSeparator;
+    private readonly ConcurrentDictionary<string, (DateTime Changed, string ETag)> _etags = new(StringComparer.Ordinal);
     private static readonly Regex BasePathMetaTag = new(
         @"<meta\b(?=[^>]*\bname\s*=\s*[""']allstarr-base-path[""'])[^>]*>",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -115,7 +118,15 @@ public class AdminStaticFilesMiddleware
                 }
                 else
                 {
-                    SetRevalidationHeaders(context.Response);
+                    // Asked about on every visit, so an update shows at once, but sent only when it changed.
+                    var etag = await ETagAsync(candidatePath, context.RequestAborted);
+                    context.Response.Headers.CacheControl = "no-cache";
+                    context.Response.Headers.ETag = etag;
+                    if (ImageConditionalRequestHelper.MatchesIfNoneMatch(context.Request.Headers, etag))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status304NotModified;
+                        return;
+                    }
                 }
                 var contentType = GetContentType(candidatePath);
                 context.Response.ContentType = contentType;
@@ -257,9 +268,18 @@ public class AdminStaticFilesMiddleware
     private static string Sha256Base64(string value) =>
         Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
+    private async ValueTask<string> ETagAsync(string path, CancellationToken token)
+    {
+        var changed = File.GetLastWriteTimeUtc(path);
+        if (_etags.TryGetValue(path, out var known) && known.Changed == changed) return known.ETag;
+        var etag = ImageConditionalRequestHelper.ComputeStrongETag(await File.ReadAllBytesAsync(path, token));
+        _etags[path] = (changed, etag);
+        return etag;
+    }
+
     private static void SetRevalidationHeaders(HttpResponse response)
     {
-        // Entry HTML and shared static media must revalidate across container updates.
+        // The page names the scripts of its own version, so it is never kept.
         response.Headers.CacheControl = "no-store";
         response.Headers.Pragma = "no-cache";
         response.Headers.Expires = "0";
