@@ -70,7 +70,8 @@ internal static class LyricsQuality
             score -= 0.6;
             reasons.Add("words_run_together");
         }
-        var censored = lines.Count(line => System.Text.RegularExpressions.Regex.IsMatch(line.Text, @"\p{L}\*+|\*+\p{L}"));
+        var censored = lines.Count(line => line.Text.Any(char.IsLetter) &&
+            System.Text.RegularExpressions.Regex.IsMatch(line.Text, @"\p{L}\*+|\*+\p{L}|\*{3,}"));
         if (censored > 0)
         {
             score -= 0.2 * censored / lines.Length;

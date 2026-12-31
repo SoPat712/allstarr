@@ -17,7 +17,8 @@ public sealed class LyricsQualityTests
         Assert.Equal(0.1, clean.Score - half.Score, 6);
         Assert.Equal(0.2, clean.Score - all.Score, 6);
         Assert.Contains("censored_words", half.Reasons);
-        Assert.DoesNotContain("censored_words", LyricsQuality.Evaluate(new LyricsInfo { PlainLyrics = "* Hello *" }, song)!.Reasons);
+        Assert.Contains("censored_words", LyricsQuality.Evaluate(new LyricsInfo { PlainLyrics = "what the ****" }, song)!.Reasons);
+        Assert.DoesNotContain("censored_words", LyricsQuality.Evaluate(new LyricsInfo { PlainLyrics = "* Hello *\n***" }, song)!.Reasons);
     }
 
     [Theory]
