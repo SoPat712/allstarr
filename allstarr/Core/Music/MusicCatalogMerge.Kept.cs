@@ -37,7 +37,11 @@ public sealed partial class MusicCatalogMerge
     internal sealed record KeptAdditions<T>(DateTimeOffset AskAgain, IReadOnlyList<T> Items, bool Sure = false);
 
     /// <summary>What the services gave, how long that answer stands, and whether some of them were still working on theirs.</summary>
-    private sealed record Additions<T>(IReadOnlyList<T> Items, TimeSpan Stands, bool SomeLate = false);
+    private sealed record Additions<T>(IReadOnlyList<T> Items, TimeSpan Stands, bool SomeLate = false)
+    {
+        /// <summary>The sources whose whole answer the items were chosen from.</summary>
+        public IReadOnlyList<string> Heard { get; init; } = [];
+    }
 
     private readonly ConcurrentDictionary<string, object> _gathering = new(StringComparer.Ordinal);
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -50,7 +54,7 @@ public sealed partial class MusicCatalogMerge
     /// the moment by which it should answer with what it has.
     /// </summary>
     private async Task<IReadOnlyList<T>> KeptAsync<T>(ProtocolExecutionContext context, string kind, string[] about, TimeSpan wait,
-        Func<ProtocolExecutionContext, Task, Task<Additions<T>>> find, Func<IReadOnlyList<T>, IReadOnlyList<T>, IReadOnlyList<T>> keep)
+        Func<ProtocolExecutionContext, Task, Task<Additions<T>>> find, Func<IReadOnlyList<T>, Additions<T>, IReadOnlyList<T>> keep)
     {
         if (cache is not { IsEnabled: true } store || context.Actor?.EffectiveUserId is not { } listener || listener == Guid.Empty)
             return await WithinWaitAsync(context, async () => (await find(context, Task.Delay(wait - PutTogetherIn))).Items, wait);
@@ -96,7 +100,7 @@ public sealed partial class MusicCatalogMerge
             try { found = await find(background, Task.Delay(patience, stop.Token)); }
             // A service that fails is as silent as one that isn't there; asking it on every visit doesn't help it.
             catch (Exception) { found = new([], AskAgainAfterNothing); }
-            var items = keep(before, found.Items);
+            var items = keep(before, found);
             await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items,
                 found.Stands >= AskAgainAfter || kept?.Sure == true), KeptFor);
             return (items, found.SomeLate);
@@ -121,13 +125,15 @@ public sealed partial class MusicCatalogMerge
         return null;
     }
 
-    // One service's album gives all of the songs, so they stay that service's while it is one of the listener's.
-    private static IReadOnlyList<Song> KeepAlbumSongs(IReadOnlyList<Song> before, IReadOnlyList<Song> now) =>
-        before.Count == 0 || now.Count > 0 && Source(now[0].ExternalProvider) == Source(before[0].ExternalProvider) ? now : before;
+    // One service's album gives all of the songs. They stay until that service has answered again: one that is paused for an
+    // hour doesn't turn its songs into another service's.
+    private static IReadOnlyList<Song> KeepAlbumSongs(IReadOnlyList<Song> before, Additions<Song> now) =>
+        before.Count == 0 || now.Heard.Any(source => Source(source) == Source(before[0].ExternalProvider)) ? now.Items : before;
 
     // A service that didn't answer this time keeps the albums it gave before. It has answered whichever of its sources did.
-    private static IReadOnlyList<Album> KeepArtistAlbums(IReadOnlyList<Album> before, IReadOnlyList<Album> now)
+    private static IReadOnlyList<Album> KeepArtistAlbums(IReadOnlyList<Album> before, Additions<Album> found)
     {
+        var now = found.Items;
         var answered = now.Select(album => Service(album.ExternalProvider ?? "")).ToHashSet(StringComparer.Ordinal);
         var silent = before.Where(album => !answered.Contains(Service(album.ExternalProvider ?? ""))).ToArray();
         return silent.Length == 0 ? now : MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(now.Concat(silent)));

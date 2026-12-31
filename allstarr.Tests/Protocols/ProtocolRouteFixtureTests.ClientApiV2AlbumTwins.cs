@@ -869,6 +869,22 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(cooling.ContainsKey("serviceAlbum") || cooling.ContainsKey("missingSongs") || cooling.ContainsKey("missingSongsFrom"), cooling.ToJsonString());
     }
 
+    [Fact]
+    public async Task ClientApiV2_MissingSongsAreTheOnesTheServicesAgreeOnAndNotTheFirstServices()
+    {
+        var deezer = TwinSongs("deezer").Append(TwinSong("deezer", "t5", "Older single", 190, 2, 3, 5)).ToArray();
+        var tidal = TwinSongs("tidal").Select((song, index) => { song.ExternalId = $"w{index + 1}"; return song; }).ToArray();
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", deezer), TwinAlbum("qobuz", "3", TwinSongs("qobuz")), TwinAlbum("tidal", "5", tidal)],
+            "deezer", "qobuz", "tidal");
+        using var twins = await TwinClientAsync(gateway, deezer);
+
+        var body = await ReadAlbumAsync(twins, "album1");
+
+        Assert.Equal("deezer", body["serviceAlbum"]!["provider"]!["id"]!.GetValue<string>());
+        Assert.Equal("qobuz", body["missingSongsFrom"]!["id"]!.GetValue<string>());
+        Assert.Equal([(1, 2), (2, 2)], body["missingSongs"]!.AsArray().Select(song => (song!["disc"]!.GetValue<int>(), song["track"]!.GetValue<int>())));
+    }
+
     [Theory]
     [InlineData("deezer", "house-deezer")]
     [InlineData("house-deezer", "deezer")]

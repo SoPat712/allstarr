@@ -69,10 +69,10 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     {
         // A person's answer about which album this is counts on the next visit, so the answers are part of the page.
         var answers = await AlbumAnswersAsync(context, libraryAlbumId);
-        var songs = await KeptAsync(context, "album-songs", [albumTitle, artistName,
+        var songs = await KeptAsync(context, "album-songs-agreed", [albumTitle, artistName,
             .. answers.Select(fix => $"{fix.ProviderId}:{fix.AlbumId}:{fix.Same}").Order(StringComparer.Ordinal),
             .. librarySongTitles.Order(StringComparer.Ordinal)], AlbumAdditionsWait,
-            (during, _) => FindMissingAlbumSongsAsync(during, albumTitle, artistName, librarySongTitles, answers), KeepAlbumSongs);
+            (during, soon) => FindMissingAlbumSongsAsync(during, albumTitle, artistName, librarySongTitles, answers, soon), KeepAlbumSongs);
         if (songs.Count == 0) return songs;
         // A song played since it was kept goes by its recording's id everywhere else, and hearts are looked up by that id.
         // Should that fail, the songs are still there to play.
@@ -233,45 +233,77 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         string albumTitle,
         string artistName,
         IReadOnlyCollection<string> librarySongTitles,
-        IReadOnlyList<LibraryAlbumFix> answers)
+        IReadOnlyList<LibraryAlbumFix> answers,
+        Task soon)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
         if (string.IsNullOrWhiteSpace(albumTitle) || artistKey.Length == 0) return new([], AskAgainAfter);
         // The library's "Back to You" is the service's "Back to You (feat. Bebe Rexha)".
-        static string TitleKey(string title) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.WithoutCreditNotes(title));
-        var owned = librarySongTitles.Select(TitleKey).ToHashSet(StringComparer.Ordinal);
+        var owned = librarySongTitles.Select(AlbumSongs.TitleKey).ToHashSet(StringComparer.Ordinal);
         var full = await AnsweredAlbumAsync(context, answers);
         var answered = full != null;
+        var someLate = false;
+        string[] heard = full == null ? [] : [full.ExternalProvider ?? ""];
         if (full == null)
         {
+            var cleanOnly = context.Policy?.Preferences.ExplicitFilter == "CleanOnly";
             var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
-            var matches = result.Albums.Where(album => IsAlbumCandidate(album, albumTitle, artistKey) &&
+            // Every service's closest edition first, then every service's next.
+            var rounds = result.Albums.Where(album => IsAlbumCandidate(album, albumTitle, artistKey) &&
                 !answers.Any(fix => !fix.Same && fix.Covers(album.ExternalProvider!, album.ExternalId!)))
-                .OrderBy(album => MusicAlbumReleases.EditionDistance(album.Title, album.IsExplicit, albumTitle, context.Policy?.Preferences.ExplicitFilter == "CleanOnly"))
-                .Take(SameNamedAlbums).ToArray();
-            if (matches.Length == 0)
+                .GroupBy(album => Service(album.ExternalProvider!), StringComparer.Ordinal)
+                .SelectMany(group => group.OrderBy(album => MusicAlbumReleases.EditionDistance(album.Title, album.IsExplicit, albumTitle, cleanOnly))
+                    .Select((album, index) => (Album: album, Index: index)))
+                .GroupBy(item => item.Index, item => item.Album).OrderBy(round => round.Key).Take(SameNamedAlbums).ToArray();
+            if (rounds.Length == 0)
                 return new([], result.Albums.Count == 0 ? AskAgainAfterNothing : result.Incomplete ? AskAgainAfterPart : AskAgainAfter, result.Incomplete);
-            foreach (var match in matches)
+            foreach (var round in rounds)
             {
-                var album = await providers.GetAlbumAsync(context, match.ExternalProvider!, match.ExternalId!);
-                if (album is not { Songs.Count: > 0 }) continue;
-                answered = true;
+                (var read, someLate) = await ReadRoundAsync(context, [.. round], soon);
+                answered |= read.Count > 0;
                 // An artist can have two albums of one name, self-titled ones above all. The one the library has shares a song
                 // with it; another one's songs don't belong on its page.
-                if (owned.Count > 0 && !album.Songs.Any(song => owned.Contains(TitleKey(song.Title)))) continue;
-                full = album;
+                int Lacking(Album album) => owned.Except(album.Songs.Select(song => AlbumSongs.TitleKey(song.Title)), StringComparer.Ordinal).Count();
+                full = AlbumSongs.MostAgreed([.. read.Select(item => item.Album).Where(album => owned.Count == 0 || Lacking(album) < owned.Count)],
+                    album => album, Lacking, albumTitle, cleanOnly);
+                if (full == null) continue;
+                heard = [.. read.Where(item => !ServiceAlbumReads.IsPartial(item.Album)).Select(item => item.Source)];
                 break;
             }
         }
         if (full == null) return new([], answered ? AskAgainAfter : AskAgainAfterNothing);
         // An album cut short by its service is read whole a little later.
         var stands = ServiceAlbumReads.IsPartial(full) ? AskAgainAfterPart : AlbumAgainAfter;
-        var missing = full.Songs.Where(song => owned.Add(TitleKey(song.Title))).ToList();
+        var missing = full.Songs.Where(song => owned.Add(AlbumSongs.TitleKey(song.Title))).ToList();
         // A library album only gains songs this listener can play, as search lists them; the rest would fail in the app.
-        if (missing.Count == 0) return new(missing, stands);
+        if (missing.Count == 0) return new(missing, stands, someLate) { Heard = heard };
         var playable = await providers.ListPlayableSongsAsync(context, missing);
         // None at all is a source that is paused, more likely than an album of songs that never play.
-        return new(playable, playable.Count == 0 ? AskAgainAfterPart : stands);
+        return playable.Count == 0 ? new(playable, AskAgainAfterPart, someLate) : new(playable, stands, someLate) { Heard = heard };
+    }
+
+    // These albums with their songs, as far as their services give them before the page is put together; if none does, the
+    // first that comes after it.
+    private async Task<(IReadOnlyList<(string Source, Album Album)> Read, bool SomeLate)> ReadRoundAsync(ProtocolExecutionContext context,
+        IReadOnlyList<Album> albums, Task soon)
+    {
+        var reads = albums.Select(async album =>
+        {
+            try
+            {
+                return await providers.GetAlbumAsync(context, album.ExternalProvider!, album.ExternalId!) is { Songs.Count: > 0 } full
+                    ? (album.ExternalProvider!, full) : ((string Source, Album Album)?)null;
+            }
+            catch (Exception) when (!context.CancellationToken.IsCancellationRequested) { return null; }
+        }).ToArray();
+        await Task.WhenAny(Task.WhenAll(reads), soon);
+        while (true)
+        {
+            var late = reads.Where(read => !read.IsCompleted).ToArray();
+            var arrived = (await Task.WhenAll(reads.Except(late))).OfType<(string Source, Album Album)>().ToArray();
+            if (arrived.Length > 0 || late.Length == 0) return (arrived, late.Length > 0);
+            await Task.WhenAny(late);
+        }
     }
 
     // The album a person said this library album is, from the first of the listener's sources that has it. Its songs

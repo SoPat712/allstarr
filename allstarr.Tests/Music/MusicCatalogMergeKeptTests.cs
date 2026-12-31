@@ -269,6 +269,42 @@ public sealed class MusicCatalogMergeKeptTests
     }
 
     [Fact]
+    public async Task AlbumSongs_AreTheOnesTheServicesAgreeOnAndNotTheFirstServices()
+    {
+        ReleasesOfVisions(("deezer", ["Oblivion", "Genesis", "Older single"]), ("qobuz", ["Oblivion", "Genesis"]), ("tidal", ["Oblivion", "Genesis"]));
+
+        Assert.Equal(["ext-qobuz-song-1"], await AlbumPageAsync());
+    }
+
+    [Fact]
+    public async Task AlbumSongs_AServiceThatTakesTooLongHasItsSayOnTheNextVisit()
+    {
+        var late = new TaskCompletionSource<Album?>();
+        ReleasesOfVisions(("deezer", ["Oblivion", "Genesis", "Older single"]), ("qobuz", ["Oblivion", "Genesis"]), ("tidal", ["Oblivion", "Genesis"]));
+        foreach (var service in new[] { "qobuz", "tidal" })
+            _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), service, "1"))
+                .Returns(async () => { await late.Task; return Visions(service, "Oblivion", "Genesis"); });
+
+        Assert.Equal(["ext-deezer-song-1", "ext-deezer-song-2"], await AlbumPageAsync());
+        late.SetResult(null);
+        await GatheredAsync(2, "Grimes Visions");
+        Assert.Equal(["ext-qobuz-song-1"], await AlbumPageAsync());
+    }
+
+    [Fact]
+    public async Task AlbumSongs_ASongTheServicesNoLongerAgreeOnGoesAway()
+    {
+        ReleasesOfVisions(("deezer", ["Oblivion", "Older single"]));
+        Assert.Equal(["ext-deezer-song-1"], await AlbumPageAsync());
+
+        ReleasesOfVisions(("deezer", ["Oblivion", "Older single"]), ("qobuz", ["Oblivion"]), ("tidal", ["Oblivion"]));
+        _clock.Now += MusicCatalogMerge.AlbumAgainAfter;
+        await AlbumPageAsync();
+        await GatheredAsync(2, "Grimes Visions");
+        Assert.Empty(await AlbumPageAsync());
+    }
+
+    [Fact]
     public async Task AlbumSongs_ACompleteAlbumIsntAskedForAgainTheSameDay()
     {
         _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
@@ -327,6 +363,21 @@ public sealed class MusicCatalogMergeKeptTests
         (await _merge.MissingArtistAlbumsAsync(_context, "Grimes", (owned.Length == 0 ? ["Visions"] : owned)
             .Select(title => new Album { Id = "native-" + title, Title = title, Artist = "Grimes", IsLocal = true }).ToArray()))
         .Select(album => album.Title).Order(StringComparer.Ordinal).ToArray();
+
+    private static Album Visions(string service, params string[] titles)
+    {
+        var album = Release(service, "1", "Visions");
+        album.Songs = [.. titles.Select((title, index) => Track(service, $"{index}", title))];
+        return album;
+    }
+
+    private void ReleasesOfVisions(params (string Service, string[] Titles)[] releases)
+    {
+        _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
+            .ReturnsAsync(new SearchResult { Albums = [.. releases.Select(release => Release(release.Service, "1", "Visions"))] });
+        foreach (var (service, titles) in releases)
+            _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), service, "1")).ReturnsAsync(Visions(service, titles));
+    }
 
     private async Task<string[]> AlbumPageAsync() =>
         (await _merge.MissingAlbumSongsAsync(_context, "Visions", "Grimes", ["Oblivion"])).Select(song => song.Id).ToArray();

@@ -108,6 +108,32 @@ internal static class AlbumSongs
                 first == second || !string.IsNullOrWhiteSpace(left.Song.Isrc) && !string.IsNullOrWhiteSpace(right.Song.Isrc));
     }
 
+    /// <summary>A song's title for telling whether two lists have it: guests aside, but a live take is another song.</summary>
+    internal static string TitleKey(string title) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.WithoutCreditNotes(title));
+
+    /// <summary>
+    /// The release that stands for the album when the services disagree about its songs: titled most like the library's, with
+    /// the most of the library's songs, and then the one the others agree with. A bonus track only one service has is
+    /// outvoted that way, and so is a service that lacks a song. Only equals go by the order they come in.
+    /// </summary>
+    /// <param name="lacking">How many of the library album's songs a release doesn't have.</param>
+    internal static T? MostAgreed<T>(IReadOnlyList<T> releases, Func<T, Album> albumOf, Func<T, int> lacking, string libraryTitle, bool cleanOnly) where T : class
+    {
+        // A list its service cut short says nothing about the songs it leaves out.
+        var whole = releases.Where(release => !ServiceAlbumReads.IsPartial(albumOf(release))).ToArray();
+        var closest = (whole.Length > 0 ? whole : releases).GroupBy(release => MusicAlbumReleases.EditionDistance(albumOf(release).Title, null, libraryTitle, cleanOnly))
+            .MinBy(group => group.Key)?.ToArray() ?? [];
+        var titles = closest.Select(release => albumOf(release).Songs.Select(song => TitleKey(song.Title)).ToHashSet(StringComparer.Ordinal)).ToArray();
+        var having = titles.SelectMany(songs => songs).CountBy(title => title, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
+        // Many services say "not explicit" of everything, so that only counts against a release beside one that is.
+        var rated = closest.Any(release => albumOf(release).IsExplicit == !cleanOnly);
+        // A song counts for a release when more than half have it, and against it when fewer do.
+        return closest.Zip(titles, (release, songs) => (Release: release, Agreed: songs.Sum(title => 2 * having[title] - closest.Length)))
+            .OrderBy(item => lacking(item.Release)).ThenByDescending(item => item.Agreed)
+            .ThenBy(item => rated && albumOf(item.Release).IsExplicit == cleanOnly)
+            .Select(item => item.Release).FirstOrDefault();
+    }
+
     /// <summary>
     /// Whether the two are one album: the service's has most of the library album's songs (<see cref="HoldsMost"/>), or half
     /// of the shorter one's with at least one the very same recording. A library often has only a song or two of an album.

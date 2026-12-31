@@ -12042,7 +12042,7 @@
             ],
             "anyOf": [
               {
-                "description": "The service missingSongs come from: always sent with missingSongs and never without it. The same as serviceAlbum\u0027s \u0060provider\u0060 unless its songs couldn\u0027t be read this time.",
+                "description": "The service missingSongs come from: always sent with missingSongs and never without it. Usually serviceAlbum\u0027s \u0060provider\u0060, but another when that one\u0027s list differs from what the other services agree on, or couldn\u0027t be read this time.",
                 "$ref": "#/components/schemas/V2Provider"
               },
               {

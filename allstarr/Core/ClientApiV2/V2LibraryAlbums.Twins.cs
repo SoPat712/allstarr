@@ -32,7 +32,7 @@ public sealed partial class V2LibraryAlbums
         public IReadOnlyList<V2AlbumTwinRef>? CouldBe { get; init; }
         /// <summary>Every release still unsettled, also beside a version of another service.</summary>
         public IReadOnlyList<V2AlbumTwinRef>? Open { get; init; }
-        /// <summary>What the library lacks, as the first available version whose songs were read this time has it.</summary>
+        /// <summary>What the library lacks, as the version has it that <see cref="AlbumSongs.MostAgreed"/> picks of those read this time.</summary>
         public IReadOnlyList<V2Track>? MissingSongs { get; init; }
         public V2Provider? MissingSongsFrom { get; init; }
         /// <summary>One release per service proven to be the album, in the listener's search order.</summary>
@@ -285,8 +285,9 @@ public sealed partial class V2LibraryAlbums
     private TwinAnswer Settle(TwinRead read, Holding[] holding)
     {
         var (execution, sources, own) = (read.Execution, read.Sources, read.Own.Count);
+        var cleanOnly = execution.Policy?.Preferences.ExplicitFilter == "CleanOnly";
         var proven = holding.GroupBy(item => ServiceOf(item.Known.AlbumId), StringComparer.Ordinal).ToDictionary(group => group.Key,
-            group => Closest(group, read.Album.Title, own, execution.Policy?.Preferences.ExplicitFilter == "CleanOnly"), StringComparer.Ordinal);
+            group => Closest(group, read.Album.Title, own, cleanOnly), StringComparer.Ordinal);
         // A service the listener no longer plays from automatically drops out, but its proof is kept for its return.
         var services = proven.Keys.Where(sources.Uses).OrderBy(sources.ServiceRank).ToList();
         var viewedService = read.Viewed is { } page ? ServiceOf(page.Id) : null;
@@ -314,9 +315,9 @@ public sealed partial class V2LibraryAlbums
             .OrderByDescending(item => item.Matched).Take(Offered).Select(item => Question(execution, item)).ToArray();
         if (services.FirstOrDefault(sources.Available) is not { } first)
             return new() { Versions = versions, CouldBe = versions.Length > 0 ? null : unsettled, Open = unsettled };
-        // Remembered but not read in time, it is still the album; its missing songs then come from the next service that
-        // was read, which is named with them.
-        var source = services.Where(sources.Available).Select(service => proven[service]).FirstOrDefault(item => item.Read != null);
+        // One remembered but not read in time is still the album; it just has no say in its songs this time.
+        var source = AlbumSongs.MostAgreed([.. services.Where(sources.Available).Select(service => proven[service]).Where(item => item.Read != null)],
+            item => item.Read!.Album, item => item.Read!.Unfound.Count, read.Album.Title, cleanOnly);
         return new()
         {
             Service = Release(proven[first]),

@@ -314,7 +314,7 @@ public sealed record V2AlbumResponse([property: JsonPropertyName("album")] V2Alb
     public IReadOnlyList<V2Track>? MissingSongs { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("missingSongsFrom"),
-     Description("The service missingSongs come from: always sent with missingSongs and never without it. The same as serviceAlbum's `provider` unless its songs couldn't be read this time.")]
+     Description("The service missingSongs come from: always sent with missingSongs and never without it. Usually serviceAlbum's `provider`, but another when that one's list differs from what the other services agree on, or couldn't be read this time.")]
     public V2Provider? MissingSongsFrom { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("versions"),

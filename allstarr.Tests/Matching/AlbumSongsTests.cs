@@ -108,4 +108,52 @@ public class AlbumSongsTests
         other.IsExplicit = false;
         Assert.Equal((1, 1), AlbumSongs.Shared(own, other));
     }
+
+    /// <summary>Releases of the library's "Album" ("Hit" and "Ballad"), in the listener's source order.</summary>
+    [Theory]
+    // A bonus track, an extra song or a missing song at the first service is outvoted by the others.
+    [InlineData("b", "a:Album:Hit,Ballad,Older single", "b:Album:Hit,Ballad", "c:Album:Hit,Ballad")]
+    [InlineData("b", "a:Album:Hit,Ballad", "b:Album:Hit,Ballad,Third", "c:Album:Hit,Ballad,Third")]
+    // One that has all of the library's songs goes before one that lacks some, however many agree on that.
+    [InlineData("c", "a:Album:Hit", "b:Album:Hit", "c:Album:Hit,Ballad,Third")]
+    // A deluxe edition isn't the album the library has, even when more services list that one.
+    [InlineData("c", "a:Album (Deluxe Edition):Hit,Ballad,Extra", "b:Album (Deluxe Edition):Hit,Ballad,Extra", "c:Album:Hit,Ballad")]
+    // Equals go by the listener's order, and guests in a title don't make it another song.
+    [InlineData("a", "a:Album:Hit (feat. Someone),Ballad,Third", "b:Album:Hit,Ballad,Third")]
+    [InlineData("a", "a:Album:Hit,Ballad,Third", "b:Album:Hit,Ballad")]
+    public void TheReleaseTheServicesAgreeOnStandsForTheAlbum(string expected, params string[] releases)
+    {
+        var albums = releases.Select(release => release.Split(':')).Select(parts => new Album
+        {
+            ExternalId = parts[0],
+            Title = parts[1],
+            Songs = [.. parts[2].Split(',').Select(title => new Song { Title = title })]
+        }).ToArray();
+
+        Assert.Equal(expected, Chosen(albums)?.ExternalId);
+    }
+
+    [Fact]
+    public void AListCutShortStandsForTheAlbumOnlyWhenThereIsNoOther()
+    {
+        var cut = new Album { ExternalId = "cut", Title = "Album", SongCount = 3, Songs = [new() { Title = "Hit" }, new() { Title = "Ballad" }] };
+        var other = new Album { ExternalId = "other", Title = "Album", Songs = [new() { Title = "Hit" }] };
+
+        Assert.Equal("other", Chosen(cut, other)?.ExternalId);
+        Assert.Equal("cut", Chosen(cut)?.ExternalId);
+        Assert.Null(Chosen());
+    }
+
+    [Fact]
+    public void AnExplicitReleaseGoesBeforeItsCleanTwinWhicheverServiceIsFirst()
+    {
+        static Album Rated(string id, bool? isExplicit) => new() { ExternalId = id, Title = "Album", IsExplicit = isExplicit, Songs = [new() { Title = "Hit" }] };
+
+        Assert.Equal("explicit", Chosen(Rated("clean", false), Rated("explicit", true))?.ExternalId);
+        // "Not explicit" beside a service that says nothing is no reason to pass over the first one.
+        Assert.Equal("clean", Chosen(Rated("clean", false), Rated("unsaid", null))?.ExternalId);
+    }
+
+    private static Album? Chosen(params Album[] releases) => AlbumSongs.MostAgreed(releases, album => album,
+        album => new[] { "hit", "ballad" }.Except(album.Songs.Select(song => AlbumSongs.TitleKey(song.Title))).Count(), "Album", cleanOnly: false);
 }
