@@ -122,7 +122,7 @@ public sealed class AuditEventRetentionServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PruneNowAsync_RemovesOnlyExpiredFinishedPlaybackJobs()
+    public async Task PruneNowAsync_RemovesOnlyExpiredFinishedJobs()
     {
         var now = DateTimeOffset.UtcNow;
         await using (var scope = provider.CreateAsyncScope())
@@ -157,7 +157,7 @@ public sealed class AuditEventRetentionServiceTests : IAsyncLifetime
         var context = verification.ServiceProvider.GetRequiredService<AllstarrDbContext>();
         var remaining = await context.Jobs.AsNoTracking()
             .OrderBy(item => item.IdempotencyKey).Select(item => item.IdempotencyKey).ToListAsync();
-        Assert.Equal(["failed", "other-type", "pending", "recent"], remaining);
+        Assert.Equal(["pending", "recent"], remaining);
         Assert.Empty(await context.AuditEvents.Where(item => item.Category == "job-attempt").ToListAsync());
     }
 
@@ -194,7 +194,7 @@ public sealed class AuditEventRetentionServiceTests : IAsyncLifetime
         var database = verification.ServiceProvider.GetRequiredService<AllstarrDbContext>();
         var remaining = await database.Jobs.AsNoTracking().OrderBy(item => item.IdempotencyKey)
             .Select(item => item.IdempotencyKey).ToListAsync();
-        Assert.Equal(["audited", "failed", "pending", "recent", "referenced", "retry", "running"], remaining);
+        Assert.Equal(["audited", "pending", "recent", "referenced", "retry", "running"], remaining);
         Assert.True(await database.BackupArtifacts.AnyAsync(item => item.JobId == referenced.Id));
         Assert.True(await database.AuditEvents.AnyAsync(item => item.Id == audit.Id));
     }
@@ -270,6 +270,78 @@ public sealed class AuditEventRetentionServiceTests : IAsyncLifetime
         var remaining = await verification.ServiceProvider.GetRequiredService<AllstarrDbContext>()
             .AuditEvents.AsNoTracking().Select(item => item.Action).ToListAsync();
         Assert.Equal(["recent"], remaining);
+    }
+
+    [Fact]
+    public async Task PruneNowAsync_KeepsOldJobsThatSaySomethingWasDoneOnce()
+    {
+        var old = DateTimeOffset.UtcNow.AddDays(-31);
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<AllstarrDbContext>();
+            database.Jobs.AddRange(
+                Job("library.promote.acquire", DurableJobState.Succeeded, old, "download for an added song"),
+                Job("collection.migrate", DurableJobState.Failed, old, "collection:1"),
+                Job("recording.kept-cleanup", DurableJobState.Succeeded, old, "kept-delete:1"),
+                Job("recording.kept-cleanup", DurableJobState.Succeeded, old, "kept:1"),
+                Job("playlist.materialize", DurableJobState.Succeeded, old, "spotify-artwork-repair:v3:1"),
+                Job("playlist.materialize", DurableJobState.Succeeded, old, "schedule:1"),
+                Job("recording.odesli.enrich", DurableJobState.Succeeded, old, "backfill1:1"),
+                Job("recording.odesli.enrich", DurableJobState.Succeeded, old, "v2:1:2900"));
+            await database.SaveChangesAsync();
+        }
+
+        await Worker(retentionDays: 30, maximumRows: 1000).PruneNowAsync();
+
+        await using var verification = provider.CreateAsyncScope();
+        var remaining = await verification.ServiceProvider.GetRequiredService<AllstarrDbContext>()
+            .Jobs.AsNoTracking().Select(item => item.IdempotencyKey).ToListAsync();
+        Assert.Equal(["backfill1:1", "collection:1", "download for an added song", "kept-delete:1", "spotify-artwork-repair:v3:1"], remaining.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task PruneNowAsync_RemovesOldExtensionLogsAcrossBatches()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<AllstarrDbContext>();
+            var package = new ExtensionPackageRecord
+            {
+                Id = Guid.NewGuid(),
+                ExtensionId = "example",
+                DisplayName = "Example",
+                Version = "1.0.0",
+                SdkVersion = "1",
+                Sha256 = new string('a', 64),
+                ContentSha256 = new string('b', 64),
+                PackagePath = "/tmp/example",
+                ManifestJson = "{}",
+                State = ExtensionPackageState.Active,
+                StagedAt = now
+            };
+            database.ExtensionPackages.Add(package);
+            database.ExtensionLogs.AddRange(Enumerable.Range(0, 205).Select(index => Log(package.Id, now.AddDays(-31).AddSeconds(index), "old")));
+            database.ExtensionLogs.Add(Log(package.Id, now.AddDays(-29), "recent"));
+            await database.SaveChangesAsync();
+        }
+
+        await Worker(retentionDays: 30, maximumRows: 1000).PruneNowAsync();
+
+        await using var verification = provider.CreateAsyncScope();
+        Assert.Equal("recent", (await verification.ServiceProvider.GetRequiredService<AllstarrDbContext>().ExtensionLogs.SingleAsync()).Message);
+
+        static ExtensionLogRecord Log(Guid package, DateTimeOffset at, string message) => new()
+        {
+            Id = Guid.NewGuid(),
+            ExtensionPackageId = package,
+            ExtensionId = "example",
+            Level = "info",
+            EventCode = "test",
+            Message = message,
+            CorrelationId = "retention-fixture",
+            CreatedAt = at
+        };
     }
 
     private AuditEventRetentionService Worker(int retentionDays, int maximumRows)

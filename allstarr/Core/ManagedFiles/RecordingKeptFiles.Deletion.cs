@@ -27,6 +27,9 @@ public sealed record KeptRecordingDeletion(long Revision, string ReferenceFinger
 
 public sealed partial class RecordingKeptFiles
 {
+    /// <summary>These jobs are the only record that somebody deleted a kept song, which keeps it from coming back by itself.</summary>
+    internal const string DeletionKeyPrefix = "kept-delete:";
+
     public async Task<KeptRecordingDeletionPreview> PreviewDeletionAsync(ProtocolExecutionContext execution,
         Guid managedFileId, CancellationToken cancellationToken = default)
     {
@@ -49,7 +52,7 @@ public sealed partial class RecordingKeptFiles
         var db = scope.ServiceProvider.GetRequiredService<AllstarrDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var administrator = await RequireKeepAdministratorAsync(db, execution, cancellationToken);
-        var requestKey = $"kept-delete:{request.RequestId:N}";
+        var requestKey = DeletionKeyPrefix + request.RequestId.ToString("N");
         var existing = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(item => item.Type == KeptCleanupJobType &&
             item.OwnerUserId == administrator.Id && item.ScopeKey == DurableJobQueue.CreateUserScopeKey(administrator.Id) &&
             item.ProviderAccountId == null && item.ProviderCapability == null && item.IdempotencyKey == requestKey, cancellationToken);
@@ -123,7 +126,7 @@ public sealed partial class RecordingKeptFiles
             var job = await db.Jobs.SingleOrDefaultAsync(item => item.Id == claim.JobId && item.Type == KeptCleanupJobType &&
                 item.State == DurableJobState.Running && item.AttemptCount == claim.AttemptNumber && item.CancellationRequestedAt == null &&
                 item.OwnerUserId == claim.OwnerUserId && item.ProviderAccountId == null && item.ProviderCapability == null, token);
-            if (job == null || !job.IdempotencyKey.StartsWith("kept-delete:", StringComparison.Ordinal) ||
+            if (job == null || !job.IdempotencyKey.StartsWith(DeletionKeyPrefix, StringComparison.Ordinal) ||
                 job.RequestFingerprint != claim.RequestFingerprint || job.PayloadJson != claim.Payload.GetRawText() ||
                 job.PolicySnapshotJson != claim.PolicySnapshot.GetRawText()) return DurableJobCompletion.Cancelled();
             payload = JsonSerializer.Deserialize<KeptRecordingCleanupPayload>(job.PayloadJson)!;
@@ -282,7 +285,7 @@ public sealed partial class RecordingKeptFiles
         KeptRecordingCleanupPayload payload, ManagedFileOwnershipEntity file, CancellationToken token)
     {
         var proof = payload.Deletion;
-        if (proof == null || job.Type != KeptCleanupJobType || !job.IdempotencyKey.StartsWith("kept-delete:", StringComparison.Ordinal) ||
+        if (proof == null || job.Type != KeptCleanupJobType || !job.IdempotencyKey.StartsWith(DeletionKeyPrefix, StringComparison.Ordinal) ||
             proof.ReferenceFingerprint != ReferenceFingerprint(proof.References, proof.Recordings, proof.Sidecar) ||
             payload.ManagedFileId != file.Id || !file.IsManaged || file.OwnerUserId != null || file.SourceJobId != null ||
             file.RemovedAt == null || file.RemovedAt < job.CreatedAt || file.ReferenceCount != 0 || file.RootId != proof.RootId ||
@@ -302,7 +305,7 @@ public sealed partial class RecordingKeptFiles
             item.OwnerUserId == null && item.SourceJobId == null).ToDictionaryAsync(item => item.Id, token);
         if (removed.Count == 0) return [];
         var jobs = await db.Jobs.AsNoTracking().Where(item => item.Type == KeptCleanupJobType &&
-            item.IdempotencyKey.StartsWith("kept-delete:")).OrderByDescending(item => item.CreatedAt).ToArrayAsync(token);
+            item.IdempotencyKey.StartsWith(DeletionKeyPrefix)).OrderByDescending(item => item.CreatedAt).ToArrayAsync(token);
         var result = new List<(KeptRecordingDeletion, DateTimeOffset, Guid)>();
         foreach (var job in jobs)
         {

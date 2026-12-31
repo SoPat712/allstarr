@@ -63,6 +63,8 @@ public sealed class RecordingOdesliEnrichmentQueue(
     ILogger<RecordingOdesliEnrichmentQueue> logger)
 {
     public const string JobType = "recording.odesli.enrich";
+    // A song from before these lookups existed is looked up once, and the finished job is how that is remembered.
+    internal const string OnceKeyPrefix = "backfill1:";
 
     // Queue optional evidence after the saved decision; the resolver applies the current source policy.
     public async Task EnqueueAsync(Guid userId, Guid sourceIdentityId, string correlationId, CancellationToken cancellationToken, bool once = false)
@@ -72,7 +74,7 @@ public sealed class RecordingOdesliEnrichmentQueue(
             var week = clock.UtcNow.ToUnixTimeSeconds() / (7 * 24 * 60 * 60);
             // v2: the lookups first ran without an outside link service, so this week's earlier no-op runs do not count.
             await jobs.EnqueueAsync(new DurableJobEnqueueRequest<RecordingOdesliPayload>(JobType,
-                once ? $"backfill1:{sourceIdentityId:N}" : $"v2:{sourceIdentityId:N}:{week}", new(sourceIdentityId), userId,
+                once ? $"{OnceKeyPrefix}{sourceIdentityId:N}" : $"v2:{sourceIdentityId:N}:{week}", new(sourceIdentityId), userId,
                 Priority: -100, MaxAttempts: 3, CorrelationId: correlationId), cancellationToken);
         }
         catch (Exception error)

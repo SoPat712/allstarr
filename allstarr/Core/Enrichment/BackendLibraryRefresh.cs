@@ -163,7 +163,7 @@ public sealed class BackendLibraryRefreshOrchestrator(DurableJobQueue queue)
     public Task<DurableJobEnqueueResult> EnqueueAsync(Guid ownerUserId,
         BackendLibraryRefreshJobPayload payload, string lineageIdempotencyKey, string correlationId,
         CancellationToken cancellationToken = default) => queue.EnqueueAsync(new DurableJobEnqueueRequest<BackendLibraryRefreshJobPayload>(
-            "library.refresh", $"refresh:{payload.BackendInstanceId}:{payload.BackendLibraryId}:{lineageIdempotencyKey}", payload,
+            BackendLibraryRefreshJobHandler.Type, $"refresh:{payload.BackendInstanceId}:{payload.BackendLibraryId}:{lineageIdempotencyKey}", payload,
             ownerUserId, CorrelationId: correlationId), cancellationToken);
 }
 
@@ -171,7 +171,8 @@ public sealed class BackendLibraryRefreshJobHandler(IDbContextFactory<AllstarrDb
     BackendLibraryRefresherResolver refreshers, IPlatformClock clock,
     IBackendLibraryAccessResolver libraryAccess, DurableJobQueue? jobs = null) : IDurableJobHandler
 {
-    public string JobType => "library.refresh";
+    public const string Type = "library.refresh";
+    public string JobType => Type;
     public async Task<DurableJobCompletion> ExecuteAsync(DurableJobExecutionContext context, CancellationToken cancellationToken)
     {
         BackendLibraryRefreshJobPayload? payload;

@@ -1,14 +1,18 @@
 using allstarr.Core.Enrichment;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
+using allstarr.Core.Migrations;
 using allstarr.Core.Playback;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
+using allstarr.Providers.ArtistGrid;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Operations;
 
-/// <summary>Deletes old audit events, except those another record refers to, and finished routine jobs on the same schedule.</summary>
+/// <summary>
+/// Deletes old audit events, extension logs and finished jobs a few times a day, except those another record refers to.
+/// </summary>
 public sealed class AuditEventRetentionService(
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,
@@ -114,13 +118,13 @@ public sealed class AuditEventRetentionService(
                     maximumRows);
             }
 
-            var deletedJobs = await PruneRoutineJobsAsync(now - (JobProgressRetention < retention ? JobProgressRetention : retention), cancellationToken);
-            if (deletedJobs > 0)
-            {
-                logger.LogInformation(
-                    "Pruned {Count} unreferenced finished routine jobs.",
-                    deletedJobs);
-            }
+            var deletedLogs = await PruneExtensionLogsAsync(cutoff, cancellationToken);
+            if (deletedLogs > 0) logger.LogInformation("Pruned {Count} extension log lines older than {Cutoff}.", deletedLogs, cutoff);
+
+            var deletedJobs = await PruneJobsAsync(RoutineJobs,
+                now - (JobProgressRetention < retention ? JobProgressRetention : retention), cancellationToken);
+            deletedJobs += await PruneJobsAsync(FinishedJobs, cutoff, cancellationToken);
+            if (deletedJobs > 0) logger.LogInformation("Pruned {Count} finished jobs nothing refers to.", deletedJobs);
             await using (var scope = scopeFactory.CreateAsyncScope())
                 await PlaylistSnapshotRetention.PruneSourcesAsync(scope.ServiceProvider.GetRequiredService<AllstarrDbContext>(), null, cancellationToken);
             await using (var scope = scopeFactory.CreateAsyncScope())
@@ -166,17 +170,36 @@ public sealed class AuditEventRetentionService(
         return deleted;
     }
 
-    private async Task<int> PruneRoutineJobsAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+    private async Task<int> PruneExtensionLogsAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<AllstarrDbContext>();
+        var deleted = 0;
+        // Extension by extension, since that is how the index has them in order of time.
+        foreach (var extension in await database.ExtensionPackages.Select(item => item.ExtensionId).Distinct().ToArrayAsync(cancellationToken))
+        {
+            for (int removed; ; deleted += removed)
+            {
+                var ids = await database.ExtensionLogs.Where(item => item.ExtensionId == extension && item.CreatedAt < cutoff)
+                    .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).Select(item => item.Id).Take(batchSize).ToListAsync(cancellationToken);
+                if (ids.Count == 0) break;
+                removed = await database.ExtensionLogs.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken);
+            }
+        }
+        return deleted;
+    }
+
+    private async Task<int> PruneJobsAsync(Func<AllstarrDbContext, IQueryable<DurableJobRecord>> jobs, DateTimeOffset cutoff,
+        CancellationToken cancellationToken)
     {
         var deleted = 0;
         while (!cancellationToken.IsCancellationRequested)
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<AllstarrDbContext>();
-            var candidates = DeletableJobs(database).Where(item => item.CompletedAt < cutoff);
+            var candidates = WithoutReferences(database, jobs(database)).Where(item => item.CompletedAt < cutoff);
             var ids = await candidates.AsNoTracking()
-                .OrderBy(item => item.CompletedAt)
-                .ThenBy(item => item.Id)
+                .OrderBy(item => item.Id)
                 .Select(item => item.Id)
                 .Take(batchSize)
                 .ToListAsync(cancellationToken);
@@ -194,10 +217,24 @@ public sealed class AuditEventRetentionService(
     private static Task<int> DeleteAsync(AllstarrDbContext database, IReadOnlyList<Guid> ids, CancellationToken cancellationToken) =>
         database.AuditEvents.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken);
 
-    private static IQueryable<DurableJobRecord> DeletableJobs(AllstarrDbContext database) =>
-        database.Jobs.Where(job =>
-            (job.Type == PlaybackSignalPipeline.JobType || job.Type == SharedTagQueue.JobType) &&
-            (job.State == DurableJobState.Succeeded || job.State == DurableJobState.Cancelled) &&
+    private static IQueryable<DurableJobRecord> RoutineJobs(AllstarrDbContext database) => database.Jobs.Where(job =>
+        (job.Type == PlaybackSignalPipeline.JobType || job.Type == SharedTagQueue.JobType) &&
+        (job.State == DurableJobState.Succeeded || job.State == DurableJobState.Cancelled));
+
+    private static IQueryable<DurableJobRecord> FinishedJobs(AllstarrDbContext database) => database.Jobs.Where(job =>
+        (job.State == DurableJobState.Succeeded || job.State == DurableJobState.Failed || job.State == DurableJobState.Cancelled) &&
+        !LastingJobTypes.Contains(job.Type) &&
+        !job.IdempotencyKey.StartsWith(RecordingKeptFiles.DeletionKeyPrefix) &&
+        !job.IdempotencyKey.StartsWith(PlaylistOrchestrationService.ArtworkRepairKeyPrefix) &&
+        !job.IdempotencyKey.StartsWith(RecordingOdesliEnrichmentQueue.OnceKeyPrefix));
+
+    // A song added to the library names its jobs in its own saved steps, an import counts its earlier runs, and a
+    // collection being moved over asks how its job ended. The other two show when they last ran.
+    private static readonly string[] LastingJobTypes = [PromotionAcquisition.JobType, BackendLibraryRefreshJobHandler.Type,
+        LibraryRecordingLinkQueue.JobType, LegacyMediaImport.JobType, CollectionMigrationService.Type, "favorite.link-union", ArtistGridIndexJobHandler.Type];
+
+    private static IQueryable<DurableJobRecord> WithoutReferences(AllstarrDbContext database, IQueryable<DurableJobRecord> jobs) =>
+        jobs.Where(job =>
             !database.ExternalMetadataSnapshots.Any(item => item.SourceJobId == job.Id) &&
             !database.PlaylistSourceSnapshots.Any(item => item.SourceJobId == job.Id) &&
             !database.PlaylistSyncRuns.Any(item => item.JobId == job.Id) &&
@@ -213,6 +250,7 @@ public sealed class AuditEventRetentionService(
             !database.Set<PromotionRunRecord>().Any(item => item.JobId == job.Id) &&
             !database.ListeningHistoryImports.Any(item => item.JobId == job.Id) &&
             !database.NotificationDeliveries.Any(item => item.JobId == job.Id) &&
+            !database.SongReplacements.Any(item => item.JobId == job.Id) &&
             !database.AuditEvents.Any(item => item.SubjectType == "job" &&
                 (item.SubjectId == job.Id.ToString().ToLower() || item.SubjectId == job.Id.ToString().ToUpper())));
 

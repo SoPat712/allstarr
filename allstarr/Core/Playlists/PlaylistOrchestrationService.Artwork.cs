@@ -10,13 +10,15 @@ namespace allstarr.Core.Playlists;
 
 public sealed partial class PlaylistOrchestrationService
 {
+    // A playlist's cover is repaired once, and the finished job is how that is remembered.
+    internal const string ArtworkRepairKeyPrefix = "spotify-artwork-repair:v3:";
+
     public async Task EnsureSpotifyArtworkRepairsAsync(CancellationToken cancellationToken = default)
     {
-        const string prefix = "spotify-artwork-repair:v3:";
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         var keys = await db.Jobs.AsNoTracking().Where(item => item.Type == "playlist.materialize" &&
-            item.IdempotencyKey.StartsWith(prefix)).Select(item => item.IdempotencyKey).ToListAsync(cancellationToken);
-        var queued = keys.Select(key => Guid.TryParse(key[prefix.Length..], out var id) ? id : Guid.Empty).ToArray();
+            item.IdempotencyKey.StartsWith(ArtworkRepairKeyPrefix)).Select(item => item.IdempotencyKey).ToListAsync(cancellationToken);
+        var queued = keys.Select(key => Guid.TryParse(key[ArtworkRepairKeyPrefix.Length..], out var id) ? id : Guid.Empty).ToArray();
         // A link whose cover switch is off has no cover to repair.
         var links = await db.PlaylistLinks.AsNoTracking().Where(item => item.Enabled && item.SyncArtwork && item.SourceProviderId == "spotify" &&
             item.ImportMode == PlaylistImportMode.Linked && item.Mode != PlaylistLinkMode.Virtual &&
@@ -24,7 +26,7 @@ public sealed partial class PlaylistOrchestrationService
             .OrderBy(item => item.Id).Take(25).ToListAsync(cancellationToken);
         foreach (var link in links)
             await _jobs.EnqueueAsync(new DurableJobEnqueueRequest<PlaylistMaterializationJobPayload>(
-                "playlist.materialize", prefix + link.Id, new(link.Id, 1, ArtworkOnly: true), link.OwnerUserId,
+                "playlist.materialize", ArtworkRepairKeyPrefix + link.Id, new(link.Id, 1, ArtworkOnly: true), link.OwnerUserId,
                 ProviderAccountId: link.ProviderAccountId, Capability: "playlist", CorrelationId: "spotify-artwork-repair"), cancellationToken);
     }
 

@@ -166,7 +166,7 @@ Activity history is trimmed in the background so the database doesn't grow with 
 | Activity cleanup interval in minutes (under Advanced) | 360 | 5 to 10080 |
 | Activity cleanup batch size (under Advanced) | 1000 | 100 to 10000 |
 
-Each playback progress report is a short job. Finished playback jobs and their history are removed once they pass the activity retention age. Events that another record depends on, such as a legacy import, are kept. A cleanup pass also runs at startup.
+Each playback progress report is a short job. Finished jobs, their history and the extensions' logs are removed once they pass the activity retention age. What another record still depends on stays: an import with its events, and the last job of a kind Allstarr would otherwise do a second time. A cleanup pass also runs at startup. The database file doesn't get smaller, but the space is used again before it grows.
 
 After a restart, jobs that were interrupted are queued again with the same retry budget. A job interrupted five times in a row without finishing is marked failed (`worker_interrupted_repeatedly`), so work that crashes Allstarr can't loop forever. Up to four jobs run at once.
 
