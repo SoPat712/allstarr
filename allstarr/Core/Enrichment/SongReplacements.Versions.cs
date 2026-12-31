@@ -23,7 +23,7 @@ public sealed partial class SongReplacements
             ?? throw new SongReplacementException("This song isn't in your library any more.", 404);
         var path = await fileLyrics.LocalPathAsync(stored.FilePath, token);
         return path != null && File.Exists(path) ? await DescribeAsync(path, null, token)
-            : throw new SongReplacementException("Allstarr can't reach this song's file. Set up its music folder under Add to library first.");
+            : throw new SongReplacementException("Allstarr can't reach this song's file. Set up its music folder under Settings → Library first.");
     }
 
     /// <summary>

@@ -165,7 +165,9 @@
   const wording = $derived(
     reviewTrack?.step === "Acquire"
       ? { title: "No copy to add yet.", detail: reviewTrack.reason }
-      : qualityWording(quality, reviewTrack?.reason),
+      : reviewTrack?.step === "Placement"
+        ? { title: "This song isn't in your library folder yet.", detail: reviewTrack.reason }
+        : qualityWording(quality, reviewTrack?.reason),
   );
   const cutoff = $derived(
     quality?.effectiveBandwidthHz != null && quality.effectiveBandwidthHz > 0 ? quality.effectiveBandwidthHz : null,
@@ -262,7 +264,7 @@
   <div class="promotion-details" class:request-details={simpleRequest}>
     {#if setupRequired}<EmptyState
         title={promotionSetupHint}
-        description="Choose where added songs go in library settings. Allstarr needs write access to that folder."
+        description="Choose where added songs go under Settings → Library. Allstarr needs write access to that folder."
       >
         {#snippet action()}{#if administrator}<Button variant="outline" href="#/settings/adding-to-library">
               Open library settings

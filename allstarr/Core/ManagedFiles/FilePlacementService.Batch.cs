@@ -3,7 +3,7 @@ namespace allstarr.Core.ManagedFiles;
 internal sealed record PromotionPlacement(ManagedFilePlacementRequest Request, string RelativePath);
 
 /// <summary>One song of a batch: its placed file, or why it could not be placed.</summary>
-internal sealed record PromotionPlacementOutcome(ManagedFilePlacementResult? Result, IOException? Error);
+internal sealed record PromotionPlacementOutcome(ManagedFilePlacementResult? Result, Exception? Error);
 
 public sealed partial class FilePlacementService
 {
@@ -66,7 +66,7 @@ public sealed partial class FilePlacementService
                     prepared[index] = await PrepareAsync(items[index].Request, reuseExisting: true, cancellationToken,
                         items[index].RelativePath, numberedCollisions: true, claimed);
                 }
-                catch (IOException error) { outcomes[index] = new(null, error); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { outcomes[index] = new(null, error); }
             }
             for (var index = 0; index < items.Count; index++)
             {
@@ -75,7 +75,7 @@ public sealed partial class FilePlacementService
                 {
                     outcomes[index] = new(item.Done ?? await FinishAsync(item.Staged!, cancellationToken), null);
                 }
-                catch (IOException error) { outcomes[index] = new(null, error); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { outcomes[index] = new(null, error); }
                 prepared[index] = null;
             }
             return outcomes;

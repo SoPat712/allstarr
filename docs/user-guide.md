@@ -498,7 +498,7 @@ Before adding, Allstarr checks the destination again:
 
 - If a matching album folder already has a different year, choose the existing year or the source's year. Only the folder name changes, not the tags.
 - If the existing album's layout doesn't fit the chosen pattern, adding stops until you choose a pattern that fits.
-- A song missing a year or track number that the pattern uses can't be added. Allstarr first fetches the release's details; if they're still missing, pick a release with complete details or a pattern without those fields. It never quietly drops the year or uses track `00`.
+- A song missing a year or track number that the pattern uses can't be added. Allstarr first fetches the release's details; if they're still missing, choose a pattern without those fields, or add the song from another service. It never quietly drops the year or uses track `00`.
 
 Kept songs stay playable and downloadable while adding to the library isn't set up. Existing kept copies keep their file names; naming changes only apply to new copies. Ownership and safety rules are in [adding songs to the backend library](operations/storage.md).
 

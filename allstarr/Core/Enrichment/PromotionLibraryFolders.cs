@@ -108,7 +108,7 @@ public sealed class PromotionLibraryFolders(JellyfinProxyService jellyfin, Promo
                             status = free < roots.MinimumFreeBytes ? "almost-full" : "writable";
                         }
                     }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or PromotionException)
                     { status = reachable ? "not-writable" : "unreachable"; }
                     // A folder that exists but refuses writes is almost always an ownership mismatch; name the owner and the fix.
                     if (status == "not-writable") access = FolderOwnership.Describe(path);

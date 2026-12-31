@@ -30,6 +30,8 @@ public sealed record SongReplacementView(Guid Id, string State, string? Message,
     SongReplacementFile? Old, SongReplacementFile? New, DateTimeOffset CreatedAt, DateTimeOffset? ReplacedAt, DateTimeOffset? OldDeletedAt)
 {
     public bool Working { get; init; }
+    /// <summary>The last swap or put-back didn't happen, and <c>Message</c> says why.</summary>
+    public bool LastTryFailed { get; init; }
     public bool CanReplace { get; init; }
     public bool CanRetry { get; init; }
     public bool CanDiscard { get; init; }
@@ -86,13 +88,13 @@ public sealed partial class SongReplacements(IDbContextFactory<AllstarrDbContext
         switch (fileLyrics.WriteProblem(path))
         {
             case LibraryFileLyrics.Unreachable:
-                throw new SongReplacementException("Allstarr can't reach this song's file. Set up its music folder under Add to library first.");
+                throw new SongReplacementException("Allstarr can't reach this song's file. Set up its music folder under Settings → Library first.");
             case LibraryFileLyrics.ReadOnly:
                 throw new SongReplacementException("Allstarr can only read this song's folder. Let it write there to replace the file.");
         }
         var root = (await roots.ReadAsync(token)).Select(item => Path.TrimEndingDirectorySeparator(Path.GetFullPath(item.Path)))
             .Where(item => path!.StartsWith(item + Path.DirectorySeparatorChar, StringComparison.Ordinal)).MaxBy(item => item.Length)
-            ?? throw new SongReplacementException("Allstarr can't reach this song's file. Set up its music folder under Add to library first.");
+            ?? throw new SongReplacementException("Allstarr can't reach this song's file. Set up its music folder under Settings → Library first.");
         if (await db.SongReplacements.AnyAsync(item => item.LibraryPath == path && item.State != Replaced, token))
             throw new SongReplacementException("This song already has a replacement waiting for you.");
         var song = await SongAsync(context, request) ?? throw new SongReplacementException("The service doesn't have that song any more.", 404);
@@ -131,16 +133,16 @@ public sealed partial class SongReplacements(IDbContextFactory<AllstarrDbContext
         Administrator(context);
         await using var db = await factory.CreateDbContextAsync(token);
         var rows = await Mine(db, context).AsNoTracking().OrderByDescending(item => item.CreatedAt).ToArrayAsync(token);
-        var ids = rows.Where(Working).Select(item => item.JobId).ToArray();
-        var ended = await db.Jobs.AsNoTracking().Where(item => ids.Contains(item.Id)).ToDictionaryAsync(item => item.Id, token);
-        return rows.Select(item => View(item, item.JobId is { } job ? ended.GetValueOrDefault(job) : null)).ToArray();
+        var ids = rows.Select(item => item.JobId).ToArray();
+        var last = await db.Jobs.AsNoTracking().Where(item => ids.Contains(item.Id)).ToDictionaryAsync(item => item.Id, token);
+        return rows.Select(item => View(item, item.JobId is { } job ? last.GetValueOrDefault(job) : null)).ToArray();
     }
 
     public async Task<SongReplacementView> GetAsync(ProtocolExecutionContext context, Guid id, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var row = await FindAsync(db, context, id, token);
-        return View(row, Working(row) ? await db.Jobs.AsNoTracking().SingleOrDefaultAsync(item => item.Id == row.JobId, token) : null);
+        return View(row, await db.Jobs.AsNoTracking().SingleOrDefaultAsync(item => item.Id == row.JobId, token));
     }
 
     /// <summary>Swaps the new file in, after somebody compared the two.</summary>
@@ -211,6 +213,7 @@ public sealed partial class SongReplacements(IDbContextFactory<AllstarrDbContext
             row.HeldPath = null;
             row.OldDeletedAt = clock.UtcNow;
             row.Message = "Replaced. The old file is deleted.";
+            row.JobId = null;
             Touch(row);
             db.AuditEvents.Add(Audit(row, "song.old-file-deleted", Administrator(context)));
             await db.SaveChangesAsync(token);
@@ -319,6 +322,7 @@ public sealed partial class SongReplacements(IDbContextFactory<AllstarrDbContext
             Facts(row.OldFactsJson), Facts(row.NewFactsJson), row.CreatedAt, row.ReplacedAt, row.OldDeletedAt)
         {
             Working = Working(row) && !stopped,
+            LastTryFailed = row.State is Ready or Replaced && job?.State == DurableJobState.Failed,
             CanReplace = row.State == Ready,
             CanRetry = stopped || row.State == Failed,
             CanDiscard = row.State is Preparing or Ready or Failed,

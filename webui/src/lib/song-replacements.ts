@@ -56,6 +56,8 @@ export type SongReplacement = {
   replacedAt: string | null;
   oldDeletedAt: string | null;
   working: boolean;
+  /** The last swap or put-back didn't happen, and `message` says why. */
+  lastTryFailed: boolean;
   canReplace: boolean;
   canRetry: boolean;
   canDiscard: boolean;

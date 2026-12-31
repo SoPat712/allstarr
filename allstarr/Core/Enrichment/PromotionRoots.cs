@@ -108,7 +108,7 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
         if (backendLibraryId != null && root.BackendLibraryId != backendLibraryId)
             throw new PromotionException(PromotionFailure.LibraryFolderMismatch);
         try { Validate(root); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or PromotionException)
         { throw new PromotionException(PromotionFailure.LibraryFolderUnavailable); }
         if (checkFreeSpace) RequireFreeSpace(root.Path, 0);
         return root;
@@ -176,9 +176,10 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
         }
         else path = System.IO.Path.GetFullPath(path);
         RejectLinks(path);
-        if (!Directory.Exists(path)) throw new ArgumentException("The library root must already exist.");
+        if (!Directory.Exists(path)) throw new PromotionException(PromotionFailure.LibraryFolderMissing);
         var probe = System.IO.Path.Combine(path, $".write-check-{Guid.NewGuid():N}");
-        using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+        try { using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { throw new PromotionException(PromotionFailure.LibraryFolderReadOnly); }
     }
 
     internal bool IsWithinAllowedBase(string path)

@@ -337,9 +337,10 @@
             Replaced{selected.replacedAt ? ` on ${formatLocalDateTime(selected.replacedAt)}` : ""}.
             {selected.canUndo ? "Your old file is still in the holding folder." : "Your old file is deleted."}
           </Notice>
+          {#if selected.lastTryFailed}<Notice tone="warn">{selected.message}</Notice>{/if}
         {:else if selected.working && !(choosing && selected.old)}<InlineLoading
             label={(selected.message ?? "Working on it").replace(/\.$/, "")}
-          />{/if}
+          />{:else if selected.lastTryFailed}<Notice tone="warn">{selected.message}</Notice>{/if}
         {#if selected.old && (choosing ? !selected.canRetry : !selected.working && !selected.canRetry)}
           {#key `${selected.id} ${selected.replacedAt} ${selected.oldDeletedAt}`}
             <SongReplacementCompare item={selected} sourceName={sourceName(selected.providerId)} bind:place />

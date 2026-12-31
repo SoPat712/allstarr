@@ -215,7 +215,7 @@ for (const width of [1280, 390]) {
       panel.getByRole("heading", { name: "Adding to your library isn't set up", exact: true }),
     ).toBeVisible();
     await expect(panel).toContainText(
-      "Choose where added songs go in library settings. Allstarr needs write access to that folder.",
+      "Choose where added songs go under Settings → Library. Allstarr needs write access to that folder.",
     );
     await expect(panel.getByRole("link", { name: "Open library settings", exact: true })).toBeVisible();
     await expect(panel.getByRole("alert")).toHaveCount(0);

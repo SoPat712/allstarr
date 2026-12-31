@@ -182,13 +182,16 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         await _replacements.ApproveAsync(Context(), id, default);
         _files.FailAt(step, () => new IOException("disk"));
 
-        Assert.Equal(DurableJobCompletionKind.Failed, (await RunAsync()).Kind);
+        var claim = await ClaimAsync();
+        var failed = await _replacements.ExecuteAsync(new(claim, Mock.Of<IServiceProvider>()), default);
+        await _jobs.CompleteAsync(claim, failed);
+        Assert.Equal(DurableJobCompletionKind.Failed, failed.Kind);
 
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
         Assert.True(File.Exists(Path.ChangeExtension(path, ".lrc")));
         Assert.Equal(2, Directory.GetFiles(Path.GetDirectoryName(path)!).Length);
         var row = await _replacements.GetAsync(Context(), id, default);
-        Assert.True(row is { State: "ready", CanReplace: true, CanDiscard: true });
+        Assert.True(row is { State: "ready", LastTryFailed: true, CanReplace: true, CanDiscard: true });
         await AssertRecordsAsync(_oldRecording, scans: 0);
     }
 

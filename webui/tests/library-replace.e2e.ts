@@ -49,6 +49,7 @@ const replacement = (values: Partial<SongReplacement> = {}): SongReplacement => 
   replacedAt: null,
   oldDeletedAt: null,
   working: false,
+  lastTryFailed: false,
   canReplace: true,
   canRetry: false,
   canDiscard: true,
@@ -440,6 +441,20 @@ test("Says why something stopped or was refused, and offers another try", async 
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("alert")).toContainText("Another replacement of this song is already open.");
 });
+
+for (const [name, values, open] of [
+  ["swap", {}, "Compare"],
+  ["put-back", replaced, "Open"],
+] as const)
+  test(`Says why a ${name} didn't happen`, async ({ page }) => {
+    const message = "Allstarr isn't allowed to write in that folder.";
+    await mockReplace(page, { items: [replacement({ ...values, lastTryFailed: true, message })] });
+    await page.goto("/#/library/replace");
+    await row(page, "Paper lanterns")
+      .getByRole("button", { name: `${open} Paper lanterns` })
+      .click();
+    await expect(panel(page).getByText(message)).toBeVisible();
+  });
 
 test("Offers a retry when the list can't load", async ({ page }) => {
   await mockReplace(page, { fail: "The library is busy." });

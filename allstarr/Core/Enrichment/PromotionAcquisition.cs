@@ -60,7 +60,8 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
             return new(null, true, "Waiting for the managed download.");
         }
         var job = await db.Jobs.AsNoTracking().SingleAsync(item => item.Id == track.AcquisitionJobId, token);
-        if (job.State is DurableJobState.Failed or DurableJobState.Cancelled) return new(null, false, "Download sources were exhausted or cancelled.");
+        if (job.State is DurableJobState.Failed or DurableJobState.Cancelled)
+            return new(null, false, job.LastErrorMessage ?? "The download stopped before it finished.");
         if (job.State == DurableJobState.RetryScheduled && job.LastAttemptOutcome == "deferred" &&
             ManagedTrackDownloadService.IsWaitCode(job.LastErrorCode) && job.LastErrorMessage is { } waiting)
             return new(null, true, waiting) { WaitingUntil = job.AvailableAt };
@@ -214,7 +215,7 @@ public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbCont
         }
         if (best != null) return DurableJobCompletion.Success();
         if (held != null) return held.WaitCompletion(held.ErrorCode ?? ManagedTrackDownloadService.AccountStoppedCode)!;
-        if (temporaryFailure != null) return DurableJobCompletion.Retry("promotion_download_temporary", "Authorized download sources are temporarily unavailable.");
-        return DurableJobCompletion.Failure("promotion_sources_exhausted", "No download source met the quality floor.");
+        if (temporaryFailure != null) return DurableJobCompletion.Retry("promotion_download_temporary", "Your download services aren't answering right now.");
+        return DurableJobCompletion.Failure("promotion_sources_exhausted", "None of your download services gave a copy that meets your quality setting.");
     }
 }

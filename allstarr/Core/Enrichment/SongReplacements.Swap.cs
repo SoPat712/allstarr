@@ -27,9 +27,9 @@ public sealed partial class SongReplacements
             if (!swapped)
             {
                 if (row.NewPath == null || !await IsAsync(row.NewPath, row.NewSha256, token))
-                    return await BackToReadyAsync(db, row, held, place, "The new file is gone. Discard this replacement and start again.");
+                    return await BackToReadyAsync(db, row, held, place, "The new file is gone. Choose Keep my file, then start again.");
                 if (!File.Exists(held) && !await IsAsync(row.LibraryPath, row.OldSha256, token))
-                    return await BackToReadyAsync(db, row, held, place, "Your file changed since you compared the two, so nothing was replaced. Discard this and start again.");
+                    return await BackToReadyAsync(db, row, held, place, "Your file changed since you compared the two, so nothing was replaced. Choose Keep my file, then start again.");
                 if (place != row.LibraryPath && File.Exists(place))
                     return await BackToReadyAsync(db, row, held, place, "Another file already has the new one's name in that folder, so nothing was replaced.");
                 if (place != row.LibraryPath && File.Exists(row.LibraryPath)) row.PlaylistsJson = await PlaylistsAsync(row, row.BackendItemId, token);
