@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, activityWork, auth, normalizeResponse, playlistLinks, playTraces, settings, sources } from "./api";
+import {
+  ApiError,
+  activityWork,
+  auth,
+  failureReason,
+  normalizeResponse,
+  playlistLinks,
+  playTraces,
+  settings,
+  sources,
+} from "./api";
 import { json, signInRefused } from "./api-client";
 import { savedBeforeRestart } from "./restart";
 
@@ -93,6 +103,16 @@ describe("API response normalization", () => {
       accounts: [{ id: "account", secret: { configured: true } }],
       technicalDetails: { sourceId: "track" },
     });
+  });
+
+  it("shows the sentence that helps instead of the title beside it", () => {
+    const away = new ApiError(503, "Service Unavailable", {
+      error: "Backend temporarily unavailable",
+      message: "The media backend is temporarily unavailable. Try again.",
+    });
+    expect(away.message).toBe("The media backend is temporarily unavailable. Try again.");
+    expect(failureReason(away, "It didn't work.")).toBe(away.message);
+    expect(failureReason(new ApiError(404, "Not Found", null), "It didn't work.")).toBe("It didn't work.");
   });
 
   it("preserves structured PascalCase diagnostic errors", async () => {

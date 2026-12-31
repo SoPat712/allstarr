@@ -4,7 +4,7 @@ import { ApiError, dashboardHeader, json, jsonBody, normalizeResponse, request }
 import type { NewVersion } from "./new-version";
 import { readActivity } from "./activity-requests";
 
-export { ApiError, json, jsonBody, normalizeResponse } from "./api-client";
+export { ApiError, failureReason, json, jsonBody, normalizeResponse } from "./api-client";
 export { auth, onboarding, setupAccess } from "./access-api";
 
 export type Session = {

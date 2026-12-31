@@ -49,11 +49,20 @@ export class ApiError extends Error {
     readonly details: unknown,
   ) {
     const body = details as { error?: string; message?: string; stage?: string } | null;
-    const message = body?.error || body?.message || `${status} ${statusText}`;
+    // Some answers put a title in `error` and the sentence that helps in `message`.
+    const sentence = [body?.error, body?.message].find(text => /\s.*[.!?]$/.test(text ?? ""));
+    const message = sentence || body?.error || body?.message || `${status} ${statusText}`;
     // Short failure codes need their stage for context; full sentences stand on their own.
     super(body?.stage && !/\s/.test(message) ? `${body.stage}: ${message}` : message);
+    this.explained = sentence !== undefined;
   }
+  /** Whether Allstarr said in a sentence what went wrong, rather than with a code or a bare status. */
+  readonly explained: boolean;
 }
+
+/** What to show when a request fails: Allstarr's own reason when it gave one, else the page's words. */
+export const failureReason = (cause: unknown, fallback: string) =>
+  cause instanceof NoAnswerError || (cause instanceof ApiError && cause.explained) ? cause.message : fallback;
 
 export async function json<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
   const response = await request(input, init);
