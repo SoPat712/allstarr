@@ -92,11 +92,8 @@ public sealed class ProviderPlaylistSourceGateway(
         if (link.SourceProviderId != PlaylistFiles.ProviderId)
         {
             var songs = collected.Entries.Where(entry => entry.TrackId != null).Select(entry => (entry.TrackId!, entry.Isrc)).ToArray();
-            var known = await identities.GetRememberedSourcesAsync(identityContext, songs, cancellationToken);
-            if (known is { Count: > 0 } && (await identities.LinkLibraryRecordingsAsync(actor, providerContext.CorrelationId,
-                    known.Values.ToArray(), cancellationToken)) is { Linked: > 0 })
-                known = await identities.GetRememberedSourcesAsync(identityContext, songs, cancellationToken);
-            foreach (var (track, recording) in known ?? new Dictionary<ProviderExternalResourceId, Guid>()) remembered[track] = recording;
+            foreach (var (track, recording) in await identities.LinkRememberedSourcesAsync(identityContext, songs, cancellationToken))
+                remembered[track] = recording;
         }
         var entries = new List<CollectedPlaylistSourceEntry>(collected.Entries.Count);
         foreach (var entry in collected.Entries)

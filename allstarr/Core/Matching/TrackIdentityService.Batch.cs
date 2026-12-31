@@ -151,3 +151,20 @@ public sealed partial class TrackIdentityService
     private sealed record PublicRecordingLookup(string PublicId, Guid? DirectRecordingId,
         string? AlternatePublicId, string? ProviderId, string? ExternalId, string? ExternalIdHash);
 }
+
+public static class RememberedSourceLinks
+{
+    /// <summary>
+    /// The songs <see cref="ITrackIdentityService.GetRememberedSourcesAsync"/> knows, after linking the library's
+    /// copies to all of them in one go.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<ProviderExternalResourceId, Guid>> LinkRememberedSourcesAsync(this ITrackIdentityService identities,
+        ProviderExecutionContext execution, IReadOnlyCollection<(ProviderExternalResourceId Track, string? Isrc)> songs, CancellationToken token)
+    {
+        var known = await identities.GetRememberedSourcesAsync(execution, songs, token);
+        if (known is not { Count: > 0 }) return new Dictionary<ProviderExternalResourceId, Guid>();
+        var result = await identities.LinkLibraryRecordingsAsync(execution.Actor, execution.CorrelationId, known.Values.ToArray(), token);
+        // Linking can merge a recording into another one.
+        return result is { Linked: > 0 } ? await identities.GetRememberedSourcesAsync(execution, songs, token) : known;
+    }
+}

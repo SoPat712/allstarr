@@ -5,7 +5,6 @@ using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Jobs;
-using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Providers.Apple;
 using allstarr.Providers.ListenBrainz;
@@ -275,17 +274,7 @@ public sealed partial class PersonalMixService
             }
         }
         finally { requests.Release(); }
-        foreach (var song in songs)
-            if (identities != null && song.ExternalId is { } externalId)
-            {
-                var source = new ProviderExternalResourceId(account.ProviderId, ProviderResourceKind.Track, externalId);
-                try
-                {
-                    song.CanonicalRecordingId = await identities.RememberSourceAsync(execution, source, song.Id, ProviderIdentityScope.Account, song.Isrc, token);
-                    await identities.RememberPlaybackMetadataAsync(execution, source, song, token);
-                }
-                catch (RecordingMergeConflictException) { }
-            }
+        if (identities != null) await RememberFeedSongsAsync(identities, execution, account.ProviderId, songs, token);
         var projected = (await PreferLocalCopiesAsync(user.Id, [card with { Songs = songs.Select(song => new PersonalMixItem(card.Id, 1, song, account.ProviderId, "From your service playlist", 0)).ToArray() }], token)).Single();
         projected = await MatchServiceFeedLibraryAsync(user, projected, context, token);
         var blocked = await taste.BlockedSongsAsync(user.Id, projected.Songs.Select(item => item.Song).ToArray(), token);

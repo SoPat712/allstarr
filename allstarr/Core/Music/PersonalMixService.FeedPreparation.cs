@@ -130,6 +130,26 @@ public sealed partial class PersonalMixService
     internal static bool IsPassingFeedFailure(ProviderError? error) =>
         error?.Kind is null or ProviderErrorKind.RateLimited or ProviderErrorKind.TransientFailure or ProviderErrorKind.Canceled;
 
+    // Each song remembered on its own reads the library's titles again. A feed changes little between passes, so the
+    // songs that are already known are looked up and linked together.
+    private static async Task RememberFeedSongsAsync(ITrackIdentityService identities, ProviderExecutionContext execution, string provider,
+        Song[] songs, CancellationToken token)
+    {
+        var sources = songs.Where(song => song.ExternalId != null)
+            .Select(song => (Song: song, Track: new ProviderExternalResourceId(provider, ProviderResourceKind.Track, song.ExternalId!))).ToArray();
+        var known = await identities.LinkRememberedSourcesAsync(execution, sources.Select(item => (item.Track, item.Song.Isrc)).ToArray(), token);
+        foreach (var (song, track) in sources)
+        {
+            try
+            {
+                song.CanonicalRecordingId = known.TryGetValue(track, out var recording) ? recording
+                    : await identities.RememberSourceAsync(execution, track, song.Id, ProviderIdentityScope.Account, song.Isrc, token);
+                await identities.RememberPlaybackMetadataAsync(execution, track, song, token);
+            }
+            catch (RecordingMergeConflictException) { }
+        }
+    }
+
     private static string FeedSongKey(Song song) => Hash((song.ExternalProvider ?? "") + ":" + (song.ExternalId ?? song.Id));
 
     private async Task<Dictionary<string, (FeedSongMatch Match, DateTimeOffset At)>> FeedMatchesAsync(UserRecord user, ProviderAccountRecord account,

@@ -127,10 +127,7 @@ public sealed partial class TrackIdentityService
         BackendLibraryAccessContext? access, CancellationToken cancellationToken)
     {
         var user = actor.EffectiveUserId!.Value;
-        var accessibleIds = access == null ? null : LibraryTrackAccess.Query(db, access).Select(item => item.Id);
-        var libraryQuery = accessibleIds == null
-            ? db.LibraryTracks.Where(item => item.OwnerUserId == user)
-            : db.LibraryTracks.Where(item => accessibleIds.Contains(item.Id));
+        var libraryQuery = access == null ? db.LibraryTracks.Where(item => item.OwnerUserId == user) : LibraryTrackAccess.Query(db, access);
         libraryQuery = db.ChangeTracker.QueryTrackingBehavior == QueryTrackingBehavior.TrackAll
             ? libraryQuery.AsTracking() : libraryQuery.AsNoTracking();
         var focusTrack = libraryTrackId.HasValue ? await libraryQuery.AsNoTracking().SingleOrDefaultAsync(

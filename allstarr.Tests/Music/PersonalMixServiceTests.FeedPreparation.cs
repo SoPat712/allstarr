@@ -128,6 +128,38 @@ public sealed partial class PersonalMixServiceTests
         capability.Verify(item => item.GetPlaylistTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderPlaylistTracksRequest>()), Times.Once);
     }
 
+    // Remembering one song reads the whole library's titles, so only songs a feed never had are remembered one by one.
+    [Fact]
+    public async Task ServiceFeeds_LinkKnownSongsToTheLibraryTogether()
+    {
+        var identities = new Mock<ITrackIdentityService>();
+        var (first, second, added) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        ProviderExternalResourceId Track(string id) => new("spotify", ProviderResourceKind.Track, id);
+        identities.Setup(item => item.GetRememberedSourcesAsync(It.IsAny<ProviderExecutionContext>(),
+                It.IsAny<IReadOnlyCollection<(ProviderExternalResourceId, string?)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<ProviderExternalResourceId, Guid> { [Track("first")] = first, [Track("second")] = second });
+        var unknown = Track("added");
+        identities.Setup(item => item.RememberSourceAsync(It.IsAny<ProviderExecutionContext>(), unknown,
+            It.IsAny<string>(), It.IsAny<ProviderIdentityScope>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(added);
+        var (capability, account) = await FeedAccount(identities: identities.Object);
+        ProviderPlaylistTrack Entry(int position, string id) => new(position, Track(id), metadata: new(Track(id), "Song " + id, [new("Artist")]));
+        capability.Setup(item => item.GetPlaylistTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderPlaylistTracksRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPlaylistTrackPage>.Success(new(
+                new(new("spotify", ProviderResourceKind.Playlist, "37i9dQZweekly"), "Discover Weekly", new("spotify"), "revision"),
+                new("spotify", [Entry(0, "first"), Entry(1, "second"), Entry(2, "added")]))));
+        var card = Assert.Single(await service.ListCardsAsync(owner), item => item.Kind == "external");
+
+        await service.PrepareServiceFeedsAsync(owner, new(account, 0), default);
+
+        Assert.Equal([first, second, added], (await service.GetAsync(owner, card.Id)).Songs.Select(item => item.Song.CanonicalRecordingId!.Value));
+        identities.Verify(item => item.RememberSourceAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderExternalResourceId>(),
+            It.IsAny<string>(), It.IsAny<ProviderIdentityScope>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        identities.Verify(item => item.LinkLibraryRecordingsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(),
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.ToHashSet().SetEquals(new[] { first, second })), It.IsAny<CancellationToken>()), Times.Once);
+        identities.Verify(item => item.RememberPlaybackMetadataAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderExternalResourceId>(),
+            It.IsAny<allstarr.Models.Domain.Song>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+    }
+
     [Fact]
     public async Task ServiceFeeds_KeepOtherListenersServicePlaylistsWithAttributionAndExcludeUserPlaylists()
     {
