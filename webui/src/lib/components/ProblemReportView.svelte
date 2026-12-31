@@ -16,7 +16,6 @@
   import Field from "$lib/components/patterns/Field.svelte";
   import {
     listenerSupport,
-    newReportRequestId,
     reportKinds,
     reportReturnHref,
     reportSelection,
@@ -26,6 +25,7 @@
     type ReportReceipt,
     type ReportSelector,
   } from "$lib/support";
+  import { newUuid } from "$lib/uuid";
 
   const reasonLabels: Record<ReportKind, string> = {
     playback: "Won't play",
@@ -119,7 +119,7 @@
     const normalized = { kind, note: note.trim(), ...(selector ? { selector } : {}) };
     const key = JSON.stringify(normalized);
     if (!requestId || key !== submittedKey) {
-      requestId = newReportRequestId();
+      requestId = newUuid();
       submittedKey = key;
     }
     try {

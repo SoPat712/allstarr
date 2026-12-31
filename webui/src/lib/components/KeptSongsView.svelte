@@ -31,7 +31,7 @@
   import { onboarding } from "$lib/access-api";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
-  import { newReportRequestId as newRequestId } from "$lib/support";
+  import { newUuid } from "$lib/uuid";
   import LibraryDownloadRow from "./LibraryDownloadRow.svelte";
   import LibraryDownloadTable from "./LibraryDownloadTable.svelte";
   import PageStatus from "./patterns/PageStatus.svelte";
@@ -172,7 +172,7 @@
       recordingId: item.recordingId,
       backendLibraryId,
       rootId: context?.rootId ?? "00000000-0000-0000-0000-000000000000",
-      requestKey: newRequestId(),
+      requestKey: newUuid(),
       unit: "album",
     };
   }
@@ -212,7 +212,7 @@
     action = "preview-delete";
     try {
       const preview = await downloads.previewKeptDeletion(file.path);
-      confirm({ kind: "delete-kept", file, preview, requestId: newRequestId() });
+      confirm({ kind: "delete-kept", file, preview, requestId: newUuid() });
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "The kept copy could not be checked. Refresh and retry.");
     } finally {

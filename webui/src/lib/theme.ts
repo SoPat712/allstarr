@@ -1,11 +1,12 @@
+import { recall, remember } from "./browser-storage";
+
 export type ThemeMode = "system" | "light" | "dark";
 
 const storageKey = "allstarr.theme";
 const changeEvent = "allstarr-theme-change";
 
 export function readThemeMode(): ThemeMode {
-  if (typeof localStorage === "undefined") return "system";
-  const saved = localStorage.getItem(storageKey);
+  const saved = recall(storageKey);
   return saved === "light" || saved === "dark" ? saved : "system";
 }
 
@@ -18,7 +19,7 @@ export function applyThemeMode(mode: ThemeMode) {
 }
 
 export function saveThemeMode(mode: ThemeMode) {
-  localStorage.setItem(storageKey, mode);
+  remember(storageKey, mode);
   // Crossfade the whole page where the browser supports it.
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     document.startViewTransition(() => applyThemeMode(mode));

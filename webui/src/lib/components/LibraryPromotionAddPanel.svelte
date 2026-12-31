@@ -9,7 +9,7 @@
     type PromotionRequest,
   } from "$lib/library-promotion-api";
   import type { ProviderDefinition } from "$lib/api";
-  import { newReportRequestId } from "$lib/support";
+  import { newUuid } from "$lib/uuid";
   import { toast } from "$lib/toasts";
   import { promotionPanelFailure } from "$lib/promotion-setup";
   import LibraryPromotionPanel from "./LibraryPromotionPanel.svelte";
@@ -85,7 +85,7 @@
       recordingId,
       backendLibraryId,
       rootId,
-      requestKey: newReportRequestId(),
+      requestKey: newUuid(),
       unit: "album",
       ...(namingYear !== undefined ? { namingYear } : {}),
     };

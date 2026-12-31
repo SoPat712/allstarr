@@ -31,6 +31,7 @@
   import { createProfileSave, type ProfileScope } from "$lib/promotion-profile-save";
   import { copyProfileSettings, loadPromotionSettings } from "$lib/promotion-settings";
   import { toast } from "$lib/toasts";
+  import { newUuid } from "$lib/uuid";
   import { mediaServerName } from "$lib/playlists";
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
@@ -432,7 +433,7 @@
     folderBusy = true;
     folderError = "";
     try {
-      const id = selectedFolder.rootId ?? crypto.randomUUID();
+      const id = selectedFolder.rootId ?? newUuid();
       await promotionProfiles.saveRoots([
         ...roots.filter(root => root.id !== id).map(root => ({ ...root, path: root.path! })),
         { id, name: selectedFolder.name, path: folderPath.trim(), backendPath: selectedFolder.backendPath },

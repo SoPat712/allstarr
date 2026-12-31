@@ -1,12 +1,13 @@
 <!-- Home tells administrators when an app built for Allstarr was turned away because the setting for them is off. -->
 <script lang="ts">
   import { settings } from "$lib/api";
+  import { recall, remember } from "$lib/browser-storage";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import { Button } from "$lib/components/ui/button";
   import { toast } from "$lib/toasts";
 
   const hiddenKey = "allstarr.apps-turned-away-hidden";
-  let hidden = $state(localStorage.getItem(hiddenKey) === "true");
+  let hidden = $state(recall(hiddenKey) === "true");
   let busy = $state(false);
 
   async function allow() {
@@ -23,7 +24,7 @@
     }
   }
   function hide() {
-    localStorage.setItem(hiddenKey, "true");
+    remember(hiddenKey, "true");
     hidden = true;
   }
 </script>

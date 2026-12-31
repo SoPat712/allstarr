@@ -38,7 +38,7 @@
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { formatSize } from "$lib/format-size";
   import { pathValue } from "$lib/settings";
-  import { newReportRequestId as newRequestId } from "$lib/support";
+  import { newUuid } from "$lib/uuid";
   import { findProviderDefinition, providerDisplayName } from "$lib/sources";
 
   let { storage }: { storage: "cache" | "kept" } = $props();
@@ -253,7 +253,7 @@
     action = "preview-delete";
     try {
       const preview = await downloads.previewKeptDeletion(file.path);
-      confirm({ kind: "delete-kept", file, preview, requestId: newRequestId() });
+      confirm({ kind: "delete-kept", file, preview, requestId: newUuid() });
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "The kept copy could not be checked. Refresh and retry.");
     } finally {
