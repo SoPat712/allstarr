@@ -14,7 +14,9 @@ export const artworkUrl = (id: string) =>
   id.startsWith("/api/") ? id : `/api/admin/downloads/artwork/${encodeURIComponent(id)}`;
 export function shortReadiness(message: string) {
   if (/^Preparing songs/i.test(message)) return "Preparing songs";
-  if (/^Refresh this mix/i.test(message)) return "Refresh to look for songs";
+  if (/^Choose Update now/i.test(message)) return "Update to look for songs";
+  if (/to share|sharing this mix/i.test(message)) return "Waiting for you both to share";
+  if (/No playable release/i.test(message)) return "No new releases to play";
   const plays = message.match(/^Play about (\d+) more songs/i);
   if (plays) return `Play about ${countLabel(Number(plays[1]), "more song")}`;
   const songs = message.match(/^Add about (\d+) more qualifying analyzed or tagged songs/i);
@@ -23,7 +25,7 @@ export function shortReadiness(message: string) {
   if (/^Fewer than \d+ songs remain/i.test(message)) return "Not enough matching songs yet";
   if (message === "Connect a service with recommendations, or add unheard tagged songs to your library.")
     return "No new songs to suggest yet";
-  if (/play about|listening|history/i.test(message)) return "Needs more listening";
+  if (/play about|play more|listening|history/i.test(message)) return "Needs more listening";
   if (/^Follow/i.test(message)) return "Follow more artists";
   if (/^Connect/i.test(message)) return "Connect a music service";
   return "Needs more music";
@@ -87,9 +89,13 @@ export function mixName(name: string) {
     .replace(/· (7day|1month|3month|12month|overall)$/, (_, value: string) => `· ${periods[value]}`);
 }
 
+// Null when nothing on another page helps, such as a mix that waits for somebody else or needs its own Update now.
 export function mixNextStep(kind: string, message: string, administrator: boolean) {
-  if (/^Connect/i.test(message) || kind === "external") return { href: "#/sources", label: "Connect" };
-  if (/^Follow/i.test(message)) return { href: "#/for-you?section=releases", label: "Follow artists" };
+  if (/^Choose Update now|^Fewer than|to share|sharing this mix/i.test(message)) return null;
+  if (/^Connect|^No music service is enabled/i.test(message) || kind === "external")
+    return { href: "#/sources", label: "Connect" };
+  if (/^Follow|No playable release/i.test(message))
+    return { href: "#/for-you?section=releases", label: "Follow artists" };
   if (["chill", "focus", "workout", "party", "sleep"].includes(kind))
     return administrator
       ? { href: "#/settings/discovery", label: "Set up sound analysis" }

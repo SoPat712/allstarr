@@ -344,9 +344,10 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData(false, "Matching songs…", "building")]
     [InlineData(false, "Play about 12 more songs to build this mix.", "needs-listening")]
     [InlineData(false, "More listening history is needed.", "needs-listening")]
-    [InlineData(false, "Refresh this mix to look for songs from your music and services.", "empty")]
-    [InlineData(false, "No playable songs are available for this mix yet. Refresh after more listening or new releases.", "empty")]
-    [InlineData(false, "Fewer than 25 songs remain under your current listening policy. Refresh to look for more.", "empty")]
+    [InlineData(false, "Play more at this time of day to fill this mix.", "needs-listening")]
+    [InlineData(false, "Choose Update now to look for songs from your music and services.", "empty")]
+    [InlineData(false, "No playable songs are available for this mix yet. Try Update now after more listening or new releases.", "empty")]
+    [InlineData(false, "Fewer than 25 songs remain under your current listening policy. Choose Update now to look for more.", "empty")]
     public async Task ClientApi_MixStatesReflectDashboardReadiness(bool ready, string message, string expected)
     {
         using var factory = ClientMixFactory(new());

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { releaseInbox, type FollowedReleaseLabel, type FollowedReleaseLabelStatus } from "$lib/api";
+  import { failureReason, releaseInbox, type FollowedReleaseLabel, type FollowedReleaseLabelStatus } from "$lib/api";
   import { afterTyping } from "$lib/after-typing";
   import { labelStatus } from "$lib/release-follows";
   import { toast } from "$lib/toasts";
@@ -65,8 +65,8 @@
       await releaseInbox.followLabel(label);
       toast.success(`Following ${label.name}`);
       await onchanged();
-    } catch {
-      toast.error(`${label.name} could not be followed. Try again.`);
+    } catch (cause) {
+      toast.error(failureReason(cause, `${label.name} could not be followed. Try again.`));
     } finally {
       busy = "";
     }
@@ -78,8 +78,8 @@
       await releaseInbox.unfollowLabel(label.musicBrainzLabelId);
       toast.success(`Unfollowed ${label.name}`);
       await onchanged();
-    } catch {
-      toast.error(`${label.name} could not be unfollowed. Try again.`);
+    } catch (cause) {
+      toast.error(failureReason(cause, `${label.name} could not be unfollowed. Try again.`));
     } finally {
       busy = "";
     }

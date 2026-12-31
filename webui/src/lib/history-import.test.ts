@@ -42,6 +42,9 @@ describe("history presentation", () => {
     expect(importState({ ...item, state: 5, lastErrorMessage: "history_import_failed" })).toBe(
       "Failed: The file could not be imported.",
     );
+    // Spotify's own file names have underscores too, and this reason says which files to choose.
+    const reason = "Choose the Streaming_History_Audio JSON files instead.";
+    expect(importState({ ...item, state: 5, lastErrorMessage: reason })).toBe(`Failed: ${reason}`);
   });
   it("does not claim filtered rows were completed plays", () => {
     const item = {

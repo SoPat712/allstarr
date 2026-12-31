@@ -4,6 +4,7 @@
   import { onMount, type Component } from "svelte";
   import { goto } from "$app/navigation";
   import {
+    failureReason,
     releaseInbox,
     type FollowedReleaseArtist,
     type FollowedReleaseLabelStatus,
@@ -262,8 +263,8 @@
       followOpen = false;
       toast.success(`Following ${countLabel(result.followed, "new artist")}`);
       await load();
-    } catch {
-      if (!disposed) followError = "Artists could not be followed. Try again.";
+    } catch (cause) {
+      if (!disposed) followError = failureReason(cause, "Artists could not be followed. Try again.");
     } finally {
       if (!disposed) pendingAction = "";
     }
@@ -300,8 +301,8 @@
       if (disposed) return;
       toast.success(`Following ${artist.displayName}`);
       await load();
-    } catch {
-      if (!disposed) toast.error(`${artist.displayName} could not be followed. Try again.`);
+    } catch (cause) {
+      if (!disposed) toast.error(failureReason(cause, `${artist.displayName} could not be followed. Try again.`));
     } finally {
       if (!disposed) pendingAction = "";
     }
@@ -316,8 +317,8 @@
       if (result.followed) toast.success(`Following ${result.followed} of your top artists`);
       else toast.error("No more artists to follow from your listening yet.");
       await load();
-    } catch {
-      if (!disposed) toast.error("Your top artists could not be followed. Try again.");
+    } catch (cause) {
+      if (!disposed) toast.error(failureReason(cause, "Your top artists could not be followed. Try again."));
     } finally {
       if (!disposed) pendingAction = "";
     }
@@ -337,8 +338,8 @@
       toast.success(`Unfollowed ${artist.displayName}.`);
       await load();
       unfollowOpen = false;
-    } catch {
-      if (!disposed) toast.error("The artist could not be unfollowed. Try again.");
+    } catch (cause) {
+      if (!disposed) toast.error(failureReason(cause, "The artist could not be unfollowed. Try again."));
     } finally {
       if (!disposed) pendingAction = "";
     }
@@ -354,8 +355,8 @@
         dismissOpen = false;
         if (initialRelease === entry.id) closeRelease();
       }
-    } catch {
-      if (!disposed) toast.error("The release could not be dismissed. Try again.");
+    } catch (cause) {
+      if (!disposed) toast.error(failureReason(cause, "The release could not be dismissed. Try again."));
     } finally {
       if (!disposed) pendingAction = "";
     }

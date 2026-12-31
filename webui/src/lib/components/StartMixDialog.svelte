@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { goto } from "$app/navigation";
-  import { mixes, type MixPreview, type MixSeed } from "$lib/api";
+  import { failureReason, mixes, type MixPreview, type MixSeed } from "$lib/api";
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -96,8 +96,9 @@
     try {
       const next = await mixes.start(seed, Number(length));
       if (!disposed && version === previewRequest) preview = next;
-    } catch {
-      if (!disposed && version === previewRequest) error = "The preview is unavailable. Try again.";
+    } catch (cause) {
+      if (!disposed && version === previewRequest)
+        error = failureReason(cause, "The preview is unavailable. Try again.");
     } finally {
       if (!disposed && version === previewRequest) busy = false;
     }
@@ -137,8 +138,8 @@
       });
       await onsaved();
       onclose();
-    } catch {
-      if (!disposed) error = "The mix could not be saved. Preview it again and retry.";
+    } catch (cause) {
+      if (!disposed) error = failureReason(cause, "The mix could not be saved. Preview it again and retry.");
     } finally {
       if (!disposed) {
         busy = false;

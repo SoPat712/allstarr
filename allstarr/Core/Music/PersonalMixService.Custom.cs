@@ -82,7 +82,7 @@ public sealed partial class PersonalMixService
                 using (diagnostics.Phase("save"))
                     if (await TrySaveAsync(user, document, version, revision, history, token)) { diagnostics.Complete(); return preview; }
             }
-            throw new InvalidOperationException("Listener choices changed while building this mix. Start again.");
+            throw new PersonalMixException("Your choices changed while this mix was being made. Start it again.");
         }
         finally { generations.Release(); }
     }
@@ -222,7 +222,7 @@ public sealed partial class PersonalMixService
             var playable = candidates.Where(row => row.Song.IsLocal || !playbackChecks.TryGetValue(row.Song.Id, out var check) || check.Playable)
                 .Select(row => row with { PlaybackQualified = row.Song.IsLocal || playbackChecks.TryGetValue(row.Song.Id, out var check) && check.Playable }).ToArray();
             if (!playable.Any(row => row.PlaybackQualified) && playbackChecks.Values.Any(check => check.Failed))
-                throw new InvalidOperationException("Mix sources are unavailable. Try again later.");
+                throw new PersonalMixException("Your music services aren't answering right now. Try again later.");
             return playable;
         }
     }
@@ -361,7 +361,7 @@ public sealed partial class PersonalMixService
                 return saved;
             }
         }
-        throw new InvalidOperationException("Listener choices changed while saving this mix. Save again.");
+        throw new PersonalMixException("Your choices changed while this mix was being saved. Save it again.");
     }
 
     public async Task DeleteCustomAsync(Guid owner, Guid id, CancellationToken token = default)

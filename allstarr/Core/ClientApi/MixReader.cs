@@ -336,10 +336,11 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
         var message = mix.Readiness.Message;
         if (message.StartsWith("Matching songs", StringComparison.OrdinalIgnoreCase) || message.StartsWith("Preparing songs", StringComparison.OrdinalIgnoreCase)) return ClientMixState.Building;
         if (message.StartsWith("No playable songs", StringComparison.OrdinalIgnoreCase) ||
-            message.StartsWith("Refresh this mix", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Choose Update now", StringComparison.OrdinalIgnoreCase) ||
             message.StartsWith("Fewer than", StringComparison.OrdinalIgnoreCase)) return ClientMixState.Empty;
         if (message.Contains("listening", StringComparison.OrdinalIgnoreCase) || message.Contains("history", StringComparison.OrdinalIgnoreCase) ||
-            message.StartsWith("Play about", StringComparison.OrdinalIgnoreCase)) return ClientMixState.NeedsListening;
+            message.StartsWith("Play about", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Play more", StringComparison.OrdinalIgnoreCase)) return ClientMixState.NeedsListening;
         return ClientMixState.Empty;
     }
 }

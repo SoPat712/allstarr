@@ -296,7 +296,7 @@ public sealed partial class PersonalMixService
         !accounts.Any(account => account.ProviderId == link.SourceProviderId &&
             (account.Id == link.ProviderAccountId || link.ProviderAccountId == null))
             ? "Your music service connection is disabled or unavailable."
-            : IsExternalLink(link) && !publish ? "Your admin hasn't allowed publishing mixes to apps." : null;
+            : IsExternalLink(link) && !publish ? "Your admin hasn't allowed adding mixes." : null;
 
     // Checks a whole playlist list at once so listing stays a fixed number of queries. Ordinary playlists stay
     // visible; mixes and service feeds need their owner's enabled link and the apps rule above.

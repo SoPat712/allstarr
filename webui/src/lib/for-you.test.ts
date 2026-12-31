@@ -67,9 +67,19 @@ describe("personal mix presentation", () => {
     expect(mosaicArtwork(["", "a", "b"])).toEqual(["a"]);
   });
   it("uses short human reasons without exposing unknown codes", () => {
-    expect(shortReadiness("Refresh this mix to look for songs from your music and services.")).toBe(
-      "Refresh to look for songs",
+    expect(shortReadiness("Choose Update now to look for songs from your music and services.")).toBe(
+      "Update to look for songs",
     );
+  });
+  it("names the real reason for an empty shared, release or time-of-day mix", () => {
+    expect(shortReadiness("Waiting for Sam to share too.")).toBe("Waiting for you both to share");
+    expect(shortReadiness("Sam stopped sharing this mix.")).toBe("Waiting for you both to share");
+    expect(
+      shortReadiness(
+        "Your release inbox contained 3 entries. No playable release track met this recipe and your listening policy.",
+      ),
+    ).toBe("No new releases to play");
+    expect(shortReadiness("Play more at this time of day to fill this mix.")).toBe("Needs more listening");
   });
   it("shortens readiness without replacing the detailed explanation", () => {
     expect(shortReadiness("Play about 80 more songs, or import your listening history.")).toBe(
@@ -82,7 +92,9 @@ describe("personal mix presentation", () => {
     expect(shortReadiness("Add about 25 more qualifying analyzed or tagged songs.")).toBe("Needs about 25 more songs");
     expect(shortReadiness("Add about 7 more qualifying analyzed or tagged songs.")).toBe("Needs about 7 more songs");
     expect(
-      shortReadiness("No playable songs are available for this mix yet. Refresh after more listening or new releases."),
+      shortReadiness(
+        "No playable songs are available for this mix yet. Try Update now after more listening or new releases.",
+      ),
     ).toBe("No songs yet");
     expect(shortReadiness("Play about 26 more songs in 30 days.")).toBe("Play about 26 more songs");
     expect(shortReadiness("No eligible playable songs found.")).toBe("Needs more music");
@@ -102,11 +114,12 @@ describe("personal mix presentation", () => {
     expect(mixName("Blend 4")).toBe("Blend 4");
   });
   it("offers the relevant next step for an unready mix", () => {
-    expect(mixNextStep("daily-1", "Play about 80 more songs.", false).label).toBe("Import history");
-    expect(mixNextStep("discover-weekly", "Connect a service.", false).href).toBe("#/sources");
-    expect(mixNextStep("release-radar", "Follow artists.", false).label).toBe("Follow artists");
-    expect(mixNextStep("chill", "Add songs.", true).href).toBe("#/settings/discovery");
-    expect(mixNextStep("chill", "Add songs.", false).label).toBe("Open library");
+    expect(mixNextStep("daily-1", "Play about 80 more songs.", false)?.label).toBe("Import history");
+    expect(mixNextStep("discover-weekly", "Connect a service.", false)?.href).toBe("#/sources");
+    expect(mixNextStep("release-radar", "Follow artists.", false)?.label).toBe("Follow artists");
+    expect(mixNextStep("chill", "Add songs.", true)?.href).toBe("#/settings/discovery");
+    expect(mixNextStep("chill", "Add songs.", false)?.label).toBe("Open library");
+    expect(mixNextStep("together", "Waiting for Sam to share too.", false)).toBeNull();
   });
   it("marks more, less and never nudges", () => {
     expect([undefined, "more", "less", "never"].map(mode => nudgeMarker(mode))).toEqual(["", "↑", "↓", "⊘"]);

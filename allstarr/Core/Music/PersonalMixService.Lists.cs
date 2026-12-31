@@ -60,6 +60,6 @@ public sealed partial class PersonalMixService
                 return saved;
             }
         }
-        throw new InvalidOperationException("Listener choices changed while saving this mix. Save again.");
+        throw new PersonalMixException("Your choices changed while this mix was being saved. Save it again.");
     }
 }

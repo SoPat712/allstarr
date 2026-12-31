@@ -199,7 +199,7 @@ public sealed partial class PersonalMixServiceTests
         {
             if (!fail) cancellation.Cancel();
             block.Release.TrySetResult();
-            if (fail) await Assert.ThrowsAsync<InvalidOperationException>(() => preview.WaitAsync(CompletionDeadline));
+            if (fail) await Assert.ThrowsAnyAsync<InvalidOperationException>(() => preview.WaitAsync(CompletionDeadline));
             else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preview.WaitAsync(CompletionDeadline));
         }
         Assert.True((await service.GetAsync(owner, repeat.Id)).Added);

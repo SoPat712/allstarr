@@ -273,7 +273,7 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
             return StatusCode(403, new { error = "A linked backend user is required." });
         try { return await action(owner); }
         catch (UnauthorizedAccessException) { return StatusCode(403, new { error = "A linked listener is required." }); }
-        catch (ArgumentException) { return BadRequest(new { error = "The followed artist is invalid." }); }
+        catch (ArgumentException error) { return BadRequest(new { error = error.Message }); }
     }
 }
 

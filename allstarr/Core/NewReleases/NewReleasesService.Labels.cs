@@ -55,7 +55,7 @@ public sealed partial class NewReleasesService
             var result = removed;
             if (followed)
             {
-                if (labels.Count >= MaximumLabels) throw new ArgumentException("Too many followed labels.");
+                if (labels.Count >= MaximumLabels) throw new ArgumentException($"You can follow up to {MaximumLabels} labels. Unfollow one first.");
                 labels.Add(result = label with { MusicBrainzLabelId = id, Name = label.Name.Trim() });
             }
             else if (!had) return null;

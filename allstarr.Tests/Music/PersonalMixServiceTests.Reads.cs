@@ -274,7 +274,7 @@ public sealed partial class PersonalMixServiceTests
         var logger = new MixLogger();
         var start = NewService(logger).StartAsync(owner, new("song", songs["0"].Id, 25));
 
-        if (throws) await Assert.ThrowsAsync<InvalidOperationException>(() => start);
+        if (throws) await Assert.ThrowsAsync<PersonalMixException>(() => start);
         else Assert.Empty((await start).Songs);
 
         Assert.Equal(33, checks);

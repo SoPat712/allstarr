@@ -385,7 +385,7 @@
 
     {#if !detail.mix.readiness.ready}<div class="explanation">
         <p>{detail.mix.readiness.message}</p>
-        {#if !preparing && !detail.mix.readiness.message.startsWith("Your service playlist is unavailable")}<Button
+        {#if nextStep && !preparing && !detail.mix.readiness.message.startsWith("Your service playlist is unavailable")}<Button
             variant="outline"
             href={nextStep.href}
           >

@@ -474,7 +474,7 @@ public sealed partial class PersonalMixService
                 played.Count(play => play.ListenedAt >= clock.UtcNow.AddDays(-MixRecipes.For("on-repeat").FallbackDays)), inputs?.Filled.Contains(row.Song.Id) == true,
                 evidence.Seed, evidence.Tag, evidence.Source, evidence.Release, Asked("less"), lastFmTags.Distinct().ToArray(), More: Asked("more")));
         }
-        if (inputs == null && result.Count == 0 && failed) throw new InvalidOperationException("Mix sources are unavailable. Try again later.");
+        if (inputs == null && result.Count == 0 && failed) throw new PersonalMixException("Your music services aren't answering right now. Try again later.");
         inputs?.Diagnostics.Count(inputs.Stage + ".ranked", result.Count);
         return result;
     }

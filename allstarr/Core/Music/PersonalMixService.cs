@@ -20,6 +20,9 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Music;
 
 public sealed record PersonalMixItem(Guid MixId, int Generation, Song Song, string Source, string Reason, double Score);
+/// <summary>Why a mix can't be made or saved right now, in words for the listener.</summary>
+public sealed class PersonalMixException(string message) : InvalidOperationException(message);
+
 public sealed record PersonalMix(Guid Id, string Kind, string Name, string Description, int Generation,
     DateTimeOffset? UpdatedAt, MixReadiness Readiness, bool Added, IReadOnlyList<PersonalMixItem> Songs)
 {
@@ -181,7 +184,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             document.Mixes[kind] = new(Id(user, kind), kind, PersonalMixRules.Name(kind),
                 PersonalMixDescriptions.Tagline(kind), 0, null,
                 new(false, PersonalMixRules.IsTogether(kind) ? "Made once you both agree to share it."
-                    : "Refresh this mix to look for songs from your music and services."),
+                    : "Choose Update now to look for songs from your music and services."),
                 Added: row == null && PersonalMixRules.InAppsFromStart.Contains(kind), []);
         return document;
     }
@@ -565,7 +568,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                     return document.Mixes.Values.ToArray();
                 }
             }
-            throw new InvalidOperationException("Listener choices changed while building this mix. Refresh again.");
+            throw new PersonalMixException("Your choices changed while this mix was being made. Choose Update now again.");
         }
         finally
         {
@@ -840,9 +843,9 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         {
             var visible = mix.Songs.Where(item => !blocked.Contains(item.Song) && policy.Includes(item.Song)).ToArray();
             var readiness = PersonalMixMoods.Kinds.Contains(mix.Kind) && mix.Generation > 0 && visible.Length < 25 && visible.Length < mix.Songs.Count
-                ? new MixReadiness(false, mix.Evidence != null ? "Fewer than 25 songs remain under your current listening policy. Refresh to look for more." : PersonalMixMoods.Readiness(visible.Length).Message) : mix.Readiness;
+                ? new MixReadiness(false, mix.Evidence != null ? "Fewer than 25 songs remain under your current listening policy. Choose Update now to look for more." : PersonalMixMoods.Readiness(visible.Length).Message) : mix.Readiness;
             if (readiness.Ready && visible.Length == 0)
-                readiness = new(false, "No playable songs are available for this mix yet. Refresh after more listening or new releases.");
+                readiness = new(false, "No playable songs are available for this mix yet. Try Update now after more listening or new releases.");
             return mix with { Songs = visible, Readiness = readiness };
         }).ToArray();
         // Cards use the saved artwork identities. Resolve current local playback routes when opening the mix.

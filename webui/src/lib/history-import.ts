@@ -99,7 +99,7 @@ export function importProgress(item: HistoryImport) {
 }
 
 function safeMessage(value: unknown) {
-  return typeof value === "string" && /\s/.test(value) && !/[{}_]/.test(value) ? value : "";
+  return typeof value === "string" && /\s/.test(value) && !/[{}]|\b[a-z]+_[a-z]/.test(value) ? value : "";
 }
 
 export function importState(item: HistoryImport) {

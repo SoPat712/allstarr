@@ -101,7 +101,7 @@ public sealed partial class PersonalMixService
             var paused = pass.Paused;
             try { prepared = await ServiceFeedSongsAsync(user, card, pass, token); }
             catch (PlaylistSourceUnavailableException error) when (error.Error?.Kind == ProviderErrorKind.NotFound)
-            { prepared = card with { Songs = [], Readiness = new(false, "Your service playlist is unavailable. We'll try again later.") }; }
+            { prepared = card with { Songs = [], Readiness = new(false, "Your service playlist is unavailable. Allstarr will try again later.") }; }
             // A service that refuses the feed, such as Last.fm reads without Pro or a private profile, gives the same
             // answer in two minutes, so retrying only fills Activity. The feed keeps the songs it had and is asked
             // again at the next pass; one never prepared says why it is empty.
@@ -109,7 +109,7 @@ public sealed partial class PersonalMixService
             {
                 logger?.LogDebug("Service feed for {Provider} is unavailable ({Code}) until the next pass", account.ProviderId, error.Code);
                 if (saved != null) continue;
-                prepared = card with { Songs = [], Readiness = new(false, error.Error?.SafeMessage ?? "Your service playlist is unavailable. We'll try again later.") };
+                prepared = card with { Songs = [], Readiness = new(false, error.Error?.SafeMessage ?? "Your service playlist is unavailable. Allstarr will try again later.") };
             }
             var json = JsonSerializer.Serialize(prepared, DocumentJson);
             var version = (saved?.SnapshotVersion ?? 0) + 1;

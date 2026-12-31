@@ -79,7 +79,7 @@ public sealed class ListeningHistoryImportJobHandler(
                 artifacts.Delete(record.Id);
                 return DurableJobCompletion.Failure(
                     "history_import_artifact_invalid",
-                    "The previewed history file is unavailable or changed.");
+                    "The history file is gone or changed since you looked at it. Choose it again.");
             }
             record.State = ListeningHistoryImportState.Running;
             record.UpdatedAt = clock.UtcNow;
@@ -106,7 +106,7 @@ public sealed class ListeningHistoryImportJobHandler(
                 artifacts.Delete(payload.ImportId);
                 return DurableJobCompletion.Failure(
                     "history_import_preview_changed",
-                    "The history file no longer matches its preview.");
+                    "The history file changed since you looked at it. Choose it again.");
             }
             await CompleteAsync(payload, execution.Claim.JobId, cancellationToken);
             await ListeningHistoryResolution.EnqueueAsync(factory, jobs, payload.Scope, clock.UtcNow, cancellationToken);
