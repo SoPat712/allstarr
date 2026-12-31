@@ -295,8 +295,7 @@ public sealed class MonochromeStreamingCapabilityAdapter(
     {
         HttpStatusCode.NotFound or HttpStatusCode.Gone => new(ProviderErrorKind.NotFound),
         HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited,
-            response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date is { } date ?
-                TimeSpan.FromSeconds(Math.Max(0, (date - DateTimeOffset.UtcNow).TotalSeconds)) : TimeSpan.FromSeconds(30))),
+            RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30)),
         // Monochrome needs no account, so a 401 means its playback session is missing or spent: since late 2026 its
         // streams answer {"error":"SESSION_REQUIRED"} until a browser passes its Turnstile check. The session helper
         // passes it for this deployment; until it has, the source reports the browser check.

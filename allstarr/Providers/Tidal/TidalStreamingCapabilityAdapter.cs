@@ -136,7 +136,7 @@ public sealed class TidalStreamingCapabilityAdapter : IProviderStreamingCapabili
                 {
                     HttpStatusCode.Unauthorized => new(ProviderErrorKind.Unauthorized),
                     HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited,
-                        response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30)),
+                        RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30)),
                     HttpStatusCode.RequestTimeout or >= HttpStatusCode.InternalServerError => new(ProviderErrorKind.TransientFailure),
                     // Tidal answers 403 and 404 for recordings this account or region cannot play.
                     _ => new(ProviderErrorKind.NotFound)

@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Collections.Concurrent;
 using allstarr.Core.Playback;
 
@@ -96,7 +97,7 @@ public sealed class V2ConvertedDownloads
             using var request = new HttpRequestMessage(HttpMethod.Get, source);
             using var response = await clients.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop.Token);
             if (!response.IsSuccessStatusCode)
-                return new(null, (int)response.StatusCode, response.Headers.RetryAfter?.Delta ??
+                return new(null, (int)response.StatusCode, RetryAfterHeader.Read(response, clock.GetUtcNow()) ??
                     (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable ? TimeSpan.FromSeconds(5) : null));
             await using (var file = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
                 await response.Content.CopyToAsync(file, stop.Token);

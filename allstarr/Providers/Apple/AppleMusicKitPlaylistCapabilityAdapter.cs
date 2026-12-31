@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Net;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
@@ -285,7 +286,7 @@ public sealed partial class AppleMusicKitPlaylistCapabilityAdapter : IProviderPl
         HttpStatusCode.Forbidden when accountBound => new(ProviderErrorKind.AccountNeedsReauthentication),
         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new(ProviderErrorKind.PermanentFailure),
         HttpStatusCode.NotFound => new(ProviderErrorKind.NotFound),
-        HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30)),
+        HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30)),
         >= HttpStatusCode.InternalServerError => new(ProviderErrorKind.TransientFailure),
         _ => new(ProviderErrorKind.PermanentFailure)
     };

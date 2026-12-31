@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.Caching;
 using System.Globalization;
 using System.Net;
@@ -217,11 +218,8 @@ public sealed class SpicyLyricsCapabilityAdapter(
         return Parse(new UTF8Encoding(false, true).GetString(body.ToArray()), trackId);
     }
 
-    private TimeSpan RetryAfter(HttpResponseMessage response)
-    {
-        var value = response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date - Clock.GetUtcNow()) ?? TimeSpan.FromSeconds(30);
-        return TimeSpan.FromSeconds(Math.Clamp(value.TotalSeconds, 0, 300));
-    }
+    private TimeSpan RetryAfter(HttpResponseMessage response) =>
+        RetryAfterHeader.Read(response, Clock.GetUtcNow(), TimeSpan.FromMinutes(5)) ?? TimeSpan.FromSeconds(30);
 
     private static ProviderOutcome<ProviderLyricsResult> Parse(string json, string trackId)
     {

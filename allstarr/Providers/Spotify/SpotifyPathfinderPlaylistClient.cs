@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.Caching;
 using System.Net;
 using System.Net.Http.Headers;
@@ -876,15 +877,8 @@ public sealed partial class SpotifyPathfinderPlaylistClient
         host.Equals("newjams-images.scdn.co", StringComparison.OrdinalIgnoreCase) ||
         host.Equals("pickasso.spotifycdn.com", StringComparison.OrdinalIgnoreCase);
 
-    private static TimeSpan RetryAfter(HttpResponseMessage response)
-    {
-        var retryAfter = response.Headers.RetryAfter;
-        if (retryAfter?.Delta is { } delta && delta >= TimeSpan.Zero)
-            return delta;
-        if (retryAfter?.Date is { } date)
-            return date <= DateTimeOffset.UtcNow ? TimeSpan.Zero : date - DateTimeOffset.UtcNow;
-        return TimeSpan.FromSeconds(30);
-    }
+    private static TimeSpan RetryAfter(HttpResponseMessage response) =>
+        RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30);
 
     private static string? SpotifyId(string? uri, string kind)
     {

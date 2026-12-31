@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.Caching;
 using System.Net;
 using System.Net.Http.Headers;
@@ -867,18 +868,8 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         return normalized;
     }
 
-    private TimeSpan? RetryAfter(HttpResponseMessage response)
-    {
-        var retry = response.Headers.RetryAfter;
-        if (retry?.Delta is { } delta) return delta > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : delta;
-        if (retry?.Date is { } date)
-        {
-            var delay = date - _timeProvider.GetUtcNow();
-            return delay <= TimeSpan.Zero ? TimeSpan.Zero :
-                delay > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : delay;
-        }
-        return null;
-    }
+    private TimeSpan? RetryAfter(HttpResponseMessage response) =>
+        RetryAfterHeader.Read(response, _timeProvider.GetUtcNow(), TimeSpan.FromHours(1));
 
     private sealed record MusicBrainzCacheEntry<T>(T Value, string SourceRevision) where T : class;
 

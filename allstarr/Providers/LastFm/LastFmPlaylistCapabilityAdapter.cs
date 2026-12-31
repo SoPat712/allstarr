@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.Caching;
 using System.Globalization;
 using System.Net;
@@ -205,7 +206,7 @@ public sealed class LastFmPlaylistCapabilityAdapter(
         using var response = await http.GetAsync(
             $"https://ws.audioscrobbler.com/2.0/?method={method}&format=json&api_key={Uri.EscapeDataString(apiKey)}{query}",
             HttpCompletionOption.ResponseHeadersRead, ct);
-        var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30);
+        var retryAfter = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30);
         if (await LastFmReadAccess.IsProRequiredAsync(response, ct)) throw ProRequired(apiKey);
         if (!response.IsSuccessStatusCode)
             throw new SourceFailure(response.StatusCode switch

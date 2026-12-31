@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -256,8 +257,7 @@ internal sealed class PlatformLinkResolverChain
             }
             if (response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500)
             {
-                var retry = response.Headers.RetryAfter?.Delta ??
-                    (response.Headers.RetryAfter?.Date - _clock.GetUtcNow()) ?? TimeSpan.FromMinutes(1);
+                var retry = RetryAfterHeader.Read(response, _clock.GetUtcNow()) ?? TimeSpan.FromMinutes(1);
                 await limiter.BackoffAsync(retry, token);
                 throw new OdesliLookupException(true);
             }

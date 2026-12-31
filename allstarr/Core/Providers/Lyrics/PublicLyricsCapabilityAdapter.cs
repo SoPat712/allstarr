@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.Caching;
 using System.Globalization;
 using System.Net;
@@ -131,9 +132,8 @@ public abstract class PublicLyricsCapabilityAdapter(
             if (response.StatusCode == HttpStatusCode.NotFound) return (null, null, response.StatusCode);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                var delay = response.Headers.RetryAfter?.Delta ??
-                    (response.Headers.RetryAfter?.Date - Clock.GetUtcNow()) ?? TimeSpan.FromSeconds(30);
-                return (null, new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(Math.Clamp(delay.TotalSeconds, 0, 300))), response.StatusCode);
+                var delay = RetryAfterHeader.Read(response, Clock.GetUtcNow(), TimeSpan.FromMinutes(5)) ?? TimeSpan.FromSeconds(30);
+                return (null, new(ProviderErrorKind.RateLimited, delay), response.StatusCode);
             }
             if (!response.IsSuccessStatusCode || response.Headers.Location != null)
                 return (null, new((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.RequestTimeout

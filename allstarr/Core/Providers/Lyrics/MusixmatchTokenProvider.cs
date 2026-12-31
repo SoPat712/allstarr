@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 
@@ -56,9 +57,8 @@ internal sealed class MusixmatchTokenProvider(HttpClient http, TimeProvider? tim
             if ((int)response.StatusCode is 401 or 429)
             {
                 delay = TimeSpan.FromMinutes(5);
-                var retryDelay = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - _time.GetUtcNow();
-                if (retryDelay is { } retry && retry > delay)
-                    delay = retry > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : retry;
+                if (RetryAfterHeader.Read(response, _time.GetUtcNow(), TimeSpan.FromHours(1)) is { } retry && retry > delay)
+                    delay = retry;
             }
             else if (response.IsSuccessStatusCode)
             {

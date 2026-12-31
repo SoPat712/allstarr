@@ -170,9 +170,7 @@ public partial class ExtensionHostBridge
                     }
                     if (!response.IsSuccessStatusCode)
                     {
-                        var retryAfter = response.Headers.RetryAfter;
-                        var delay = retryAfter?.Delta?.TotalSeconds ??
-                            (retryAfter?.Date is { } date ? Math.Max(0, (date - DateTimeOffset.UtcNow).TotalSeconds) : (double?)null);
+                        var delay = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow)?.TotalSeconds;
                         throw new SegmentFailure(status switch
                         {
                             429 => "rate_limited",

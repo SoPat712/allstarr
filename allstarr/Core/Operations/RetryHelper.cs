@@ -17,8 +17,8 @@ public static class RetryHelper
         catch (HttpRequestException exception)
         {
             // The answer is gone once the exception is out, so the wait it named travels with the exception.
-            var wait = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow;
-            if (wait > TimeSpan.Zero) exception.Data[StatedWaitKey] = wait > LongestStatedWait ? LongestStatedWait : wait.Value;
+            var wait = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow, LongestStatedWait);
+            if (wait > TimeSpan.Zero) exception.Data[StatedWaitKey] = wait.Value;
             response.Dispose();
             throw;
         }

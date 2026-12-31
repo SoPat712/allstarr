@@ -233,9 +233,7 @@ public sealed class AppleDownloadCapabilityAdapter : IProviderDownloadCapability
     };
 
     private static TimeSpan RetryAfter(HttpResponseMessage response) =>
-        response.Headers.RetryAfter?.Delta is { } delta && delta >= TimeSpan.Zero
-            ? delta
-            : TimeSpan.FromSeconds(30);
+        RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30);
 
     public static string Quality(ProviderAudioQuality requested, string? configured)
     {

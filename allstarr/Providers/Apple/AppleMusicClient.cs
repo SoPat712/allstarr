@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -289,9 +290,8 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
         }
     }
 
-    private static bool HasRetryAfter(HttpResponseMessage response) =>
-        response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero ||
-        response.Headers.RetryAfter?.Date is not null;
+    private bool HasRetryAfter(HttpResponseMessage response) =>
+        RetryAfterHeader.Read(response, clock.GetUtcNow()) > TimeSpan.Zero;
 
     private static ProviderError Error(HttpResponseMessage response, bool personal, DateTimeOffset now) => response.StatusCode switch
     {
@@ -303,12 +303,8 @@ public sealed class AppleMusicClient(HttpClient http, AppleWebTokenProvider toke
         _ => new(ProviderErrorKind.PermanentFailure)
     };
 
-    private static TimeSpan RetryAfter(HttpResponseMessage response, DateTimeOffset now)
-    {
-        var wait = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - now;
-        return wait is not { } value || value <= TimeSpan.Zero ? RateLimitFallback
-            : value > RateLimitMaximum ? RateLimitMaximum : value;
-    }
+    private static TimeSpan RetryAfter(HttpResponseMessage response, DateTimeOffset now) =>
+        RetryAfterHeader.Read(response, now, RateLimitMaximum) is { } wait && wait > TimeSpan.Zero ? wait : RateLimitFallback;
 }
 
 public sealed record AppleMusicHttpResult(byte[]? Body, string? ETag, ProviderError? Error)

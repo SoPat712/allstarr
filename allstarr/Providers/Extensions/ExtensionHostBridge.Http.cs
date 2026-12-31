@@ -497,12 +497,8 @@ public partial class ExtensionHostBridge
         return wait;
     }
 
-    private TimeSpan? HttpRetryAfter(HttpResponseMessage response)
-    {
-        var wait = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - _clock.GetUtcNow();
-        return wait is not { } value || value <= TimeSpan.Zero ? null
-            : value > HttpMaximumCooldown ? HttpMaximumCooldown : value;
-    }
+    private TimeSpan? HttpRetryAfter(HttpResponseMessage response) =>
+        RetryAfterHeader.Read(response, _clock.GetUtcNow(), HttpMaximumCooldown) is { } wait && wait > TimeSpan.Zero ? wait : null;
 
     // A 400 is about the one request that was sent, so it must not take the route away from the next song.
     private static bool ShouldCoolDown(HttpStatusCode statusCode) =>

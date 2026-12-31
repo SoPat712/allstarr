@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -397,8 +398,8 @@ public sealed class ListenBrainzPlaylistCapabilityAdapter(HttpClient http, IProv
                 HttpStatusCode.TooManyRequests => ProviderErrorKind.RateLimited,
                 _ => (int)response.StatusCode >= 500 ? ProviderErrorKind.TransientFailure : ProviderErrorKind.PermanentFailure
             };
-            var retry = response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(60);
-            throw new ProviderFailure(new(kind, kind == ProviderErrorKind.RateLimited ? (retry < TimeSpan.Zero ? TimeSpan.Zero : retry) : null));
+            throw new ProviderFailure(new(kind, kind == ProviderErrorKind.RateLimited
+                ? RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(60) : null));
         }
         if (allowEmpty && response.StatusCode == HttpStatusCode.NoContent) return default;
         if (response.Content.Headers.ContentLength > MaximumResponseBytes) throw new InvalidOperationException();

@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Net;
 
 namespace allstarr.Core.ListeningHistory;
@@ -84,8 +85,7 @@ internal sealed class HistoryRequestBudgetHandler : DelegatingHandler
         var response = await base.SendAsync(request, token);
         if (response.StatusCode == HttpStatusCode.TooManyRequests || response.Headers.RetryAfter != null)
         {
-            var delay = response.Headers.RetryAfter?.Delta ??
-                (response.Headers.RetryAfter?.Date - budget.Rate.UtcNow) ?? TimeSpan.FromMinutes(1);
+            var delay = RetryAfterHeader.Read(response, budget.Rate.UtcNow) ?? TimeSpan.FromMinutes(1);
             await budget.Rate.BackoffAsync(host, delay > TimeSpan.Zero ? delay : TimeSpan.FromSeconds(1), token);
         }
         return response;

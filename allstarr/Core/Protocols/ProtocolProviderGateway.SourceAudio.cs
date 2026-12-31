@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Net;
 using System.Net.Http.Headers;
 using allstarr.Providers.Contracts;
@@ -247,10 +248,8 @@ public sealed partial class ProtocolProviderGateway
                             ? ProviderError.StreamRangeUnavailable() : new(ProviderErrorKind.IncompatibleMedia);
                     break;
                 }
-                var retryAfter = response.Headers.RetryAfter;
                 error = response.StatusCode == HttpStatusCode.TooManyRequests ? new(ProviderErrorKind.RateLimited,
-                    retryAfter?.Delta ?? (retryAfter?.Date is { } retryDate
-                        ? TimeSpan.FromSeconds(Math.Max(0, (retryDate - DateTimeOffset.UtcNow).TotalSeconds)) : TimeSpan.FromSeconds(30))) :
+                    RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30)) :
                     StreamError(response.StatusCode);
                 if (!ShouldRetry(lease, response.StatusCode)) break;
             }

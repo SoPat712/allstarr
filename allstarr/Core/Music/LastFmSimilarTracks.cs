@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.ListeningHistory;
 using allstarr.Core.Identity;
 using System.Text.Json;
@@ -89,7 +90,7 @@ public sealed class LastFmSimilarTracks(
                           $"&artist={Uri.EscapeDataString(artist)}&track={Uri.EscapeDataString(title)}" +
                           $"&api_key={Uri.EscapeDataString(apiKey.GetString()!)}";
                 using var response = await httpClients.CreateClient(nameof(LastFmSimilarTracks)).GetAsync(url, token);
-                var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30);
+                var retryAfter = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(30);
                 if (await LastFmReadAccess.IsProRequiredAsync(response, token)) return ProRequired(apiKey.GetString()!);
                 if (!response.IsSuccessStatusCode) return Empty($"http-{(int)response.StatusCode}", response.StatusCode switch
                 {

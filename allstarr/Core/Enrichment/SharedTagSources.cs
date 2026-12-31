@@ -172,7 +172,7 @@ public sealed class SharedTagSources(
                 HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests ||
                 (int)response.StatusCode >= 500)
-                throw TemporarilyUnavailable(RetryAfter(response));
+                throw TemporarilyUnavailable(RetryAfterHeader.Read(response, _timeProvider.GetUtcNow(), TimeSpan.FromHours(1)));
             if (await LastFmReadAccess.IsProRequiredAsync(response, deadline.Token)) { _readAccess.Refused(apiKey); return null; }
             if (!response.IsSuccessStatusCode) return null;
             using var document = await ReadJsonAsync(response, deadline.Token);
@@ -265,17 +265,4 @@ public sealed class SharedTagSources(
     private static MusicBrainzLookupException TemporarilyUnavailable(TimeSpan? retryAfter, Exception? inner = null) =>
         LastFmFailure("tag_source_temporarily_unavailable",
             "Last.fm is busy or could not be reached; Allstarr will try again later.", true, retryAfter, inner);
-
-    private TimeSpan? RetryAfter(HttpResponseMessage response)
-    {
-        if (response.Headers.RetryAfter?.Delta is { } delta)
-            return delta > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : delta;
-        if (response.Headers.RetryAfter?.Date is { } date)
-        {
-            var delay = date - _timeProvider.GetUtcNow();
-            return delay <= TimeSpan.Zero ? TimeSpan.Zero :
-                delay > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : delay;
-        }
-        return null;
-    }
 }

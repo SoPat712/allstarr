@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.Caching;
 using System.Security.Cryptography;
 using System.Text;
@@ -302,7 +303,7 @@ public sealed class MusixmatchLyricsCapabilityAdapter : IProviderLyricsCapabilit
                 diagnostics.Decision = "http-not-found";
                 return Unavailable();
             }
-            var httpError = ErrorForStatus(httpStatus.Value, RetryAfter(response));
+            var httpError = ErrorForStatus(httpStatus.Value, RetryAfterHeader.Read(response, DateTimeOffset.UtcNow, TimeSpan.FromHours(1)));
             if (httpError != null)
             {
                 diagnostics.Decision = "http-error";
@@ -1181,27 +1182,6 @@ public sealed class MusixmatchLyricsCapabilityAdapter : IProviderLyricsCapabilit
         if (status is >= 500 and <= 599)
             return new(ProviderErrorKind.TransientFailure);
         return ProviderError.CompatibilityContractChanged();
-    }
-
-    private static TimeSpan? RetryAfter(HttpResponseMessage response)
-    {
-        var retry = response.Headers.RetryAfter;
-        if (retry?.Delta is { } delta)
-            return delta < TimeSpan.Zero
-                ? TimeSpan.Zero
-                : delta > TimeSpan.FromHours(1)
-                    ? TimeSpan.FromHours(1)
-                    : delta;
-        if (retry?.Date is { } date)
-        {
-            var remaining = date - DateTimeOffset.UtcNow;
-            if (remaining < TimeSpan.Zero)
-                return TimeSpan.Zero;
-            return remaining > TimeSpan.FromHours(1)
-                ? TimeSpan.FromHours(1)
-                : remaining;
-        }
-        return null;
     }
 
     private readonly record struct TrackMetadata(

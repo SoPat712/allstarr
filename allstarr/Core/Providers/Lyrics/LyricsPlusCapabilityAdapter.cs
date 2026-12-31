@@ -160,7 +160,7 @@ public sealed class LyricsPlusCapabilityAdapter(
             if (response.StatusCode == HttpStatusCode.NotFound) return Unavailable();
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 return ProviderOutcome<ProviderLyricsResult>.Failure(new(ProviderErrorKind.RateLimited,
-                    TimeSpan.FromSeconds(Math.Clamp(response.Headers.RetryAfter?.Delta?.TotalSeconds ?? 30, 0, 300))));
+                    RetryAfterHeader.Read(response, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5)) ?? TimeSpan.FromSeconds(30)));
             if (!response.IsSuccessStatusCode || response.Headers.Location != null)
                 return Failure((int)response.StatusCode >= 500 ? ProviderErrorKind.TransientFailure : ProviderErrorKind.PermanentFailure);
             if (response.Content.Headers.ContentLength > MaximumBytes) return ContractFailure();

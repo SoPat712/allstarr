@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using System.Globalization;
 using System.IO.Compression;
@@ -903,7 +904,7 @@ internal sealed partial class ExtensionSignedSessionClient
                         NoteAnswer(record, method, response, contract);
                         if (contract.ProviderRetry(response.StatusCode) && retry < 2)
                         {
-                            var delay = response.Response.ProviderDelay(contract.RetryAfterSeconds, _timeProvider.GetUtcNow());
+                            var delay = response.Response.ProviderDelay(contract.RetryAfterSeconds);
                             var remaining = ExtensionInvocationBudget.Current?.RemainingMilliseconds;
                             if (!remaining.HasValue || delay.TotalMilliseconds < remaining.Value)
                             {
@@ -1146,10 +1147,9 @@ internal sealed partial class ExtensionSignedSessionClient
             .Where(header => decoded == null || !header.Key.Equals("Content-Encoding", StringComparison.OrdinalIgnoreCase) &&
                 !header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(item => item.Key, item => (object)string.Join(", ", item.Value), StringComparer.OrdinalIgnoreCase);
-        var retry = response.Headers.RetryAfter?.Delta is { } delta ? Math.Max(0, (int)delta.TotalSeconds) :
-            response.Headers.RetryAfter?.Date is { } date ? Math.Max(0, (int)(date - _timeProvider.GetUtcNow()).TotalSeconds) : 0;
-        return new(response.StatusCode, Encoding.UTF8.GetString(output.ToArray()), responseHeaders, retry,
-            response.Headers.RetryAfter?.Delta, response.Headers.RetryAfter?.Date);
+        var retryAfter = RetryAfterHeader.Read(response, _timeProvider.GetUtcNow());
+        return new(response.StatusCode, Encoding.UTF8.GetString(output.ToArray()), responseHeaders,
+            (int)(retryAfter?.TotalSeconds ?? 0), retryAfter);
     }
 
     private Uri Resolve(string endpoint)
@@ -1289,14 +1289,13 @@ internal sealed partial class ExtensionSignedSessionClient
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SupporterUntil = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SupporterEnded = false);
     private sealed record ResponseData(HttpStatusCode StatusCode, string Body, IReadOnlyDictionary<string, object> Headers,
-        int RetryAfterSeconds, TimeSpan? RetryDelta, DateTimeOffset? RetryDate)
+        int RetryAfterSeconds, TimeSpan? RetryAfter)
     {
         public bool IsSuccessStatusCode => (int)StatusCode is >= 200 and < 300;
         // Adapted from SpotiFLAC-Mobile (MIT), signed_session/protocol.rs provider_delay.
-        public TimeSpan ProviderDelay(int contractSeconds, DateTimeOffset now)
+        public TimeSpan ProviderDelay(int contractSeconds)
         {
-            var delay = RetryDelta ?? (RetryDate - now);
-            if (delay is not { } value || value <= TimeSpan.Zero)
+            if (RetryAfter is not { } value || value <= TimeSpan.Zero)
                 value = TimeSpan.FromSeconds(contractSeconds > 0 ? contractSeconds : 1);
             return value > TimeSpan.FromSeconds(120) ? TimeSpan.FromSeconds(120) : value;
         }

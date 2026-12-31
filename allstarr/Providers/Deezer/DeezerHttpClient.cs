@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
@@ -113,10 +114,7 @@ public sealed class DeezerHttpClient
             }
 
             var delay = RetryDelays[attempt];
-            var retryAfter = response.Headers.RetryAfter;
-            var requestedDelay = retryAfter?.Delta ??
-                (retryAfter?.Date is { } date ? date - _utcNow() : TimeSpan.Zero);
-            if (requestedDelay > delay) delay = requestedDelay;
+            if (RetryAfterHeader.Read(response, _utcNow()) is { } requested && requested > delay) delay = requested;
             response.Dispose();
             if (delay > RetryWaitBudget - waited) throw Throttled();
             await _delay(delay, cancellationToken);

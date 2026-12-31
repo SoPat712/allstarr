@@ -120,9 +120,7 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
             }
             if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             {
-                var after = response.Headers.RetryAfter;
-                var requested = after?.Delta ?? (after?.Date - clock.UtcNow);
-                if (requested is { } retry && retry > delay) delay = TimeSpan.FromSeconds(Math.Clamp(retry.TotalSeconds, 30, 3600));
+                if (RetryAfterHeader.Read(response, clock.UtcNow) is { } retry && retry > delay) delay = TimeSpan.FromSeconds(Math.Clamp(retry.TotalSeconds, 30, 3600));
             }
             if ((int)response.StatusCode < 500 && response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout))
                 return await FailAsync(db, row, "alert_rejected", "The destination rejected the notification.", token);

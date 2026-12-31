@@ -70,7 +70,7 @@ public sealed partial class LastFmScopedPlaybackScrobbleTarget(HttpClient http, 
     }
     private static ScopedPlaybackScrobbleResult Classify(HttpResponseMessage response, string body, bool scrobble)
     {
-        var retryAfter = RetryAfter(response);
+        var retryAfter = RetryAfterHeader.Read(response, DateTimeOffset.UtcNow);
         if (!string.IsNullOrWhiteSpace(body))
         {
             try
@@ -240,13 +240,6 @@ public sealed partial class LastFmScopedPlaybackScrobbleTarget(HttpClient http, 
         value.TryGetProperty(property, out var node) ? Int(node) : 0;
     private static int ParseInt(string? value) => int.TryParse(value, NumberStyles.Integer,
         CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
-    private static TimeSpan? RetryAfter(HttpResponseMessage response)
-    {
-        var retry = response.Headers.RetryAfter;
-        if (retry?.Delta is { } delta) return delta < TimeSpan.Zero ? TimeSpan.Zero : delta;
-        if (retry?.Date is { } date) return date <= DateTimeOffset.UtcNow ? TimeSpan.Zero : date - DateTimeOffset.UtcNow;
-        return null;
-    }
     private static void Add(IDictionary<string, string> values, string key, string? value)
     { if (!string.IsNullOrWhiteSpace(value)) values[key] = value; }
     private static string Required(JsonElement value, string property) => value.TryGetProperty(property, out var node) && !string.IsNullOrWhiteSpace(node.GetString()) ? node.GetString()! : throw new InvalidOperationException("Scoped scrobble account is incomplete.");
@@ -353,13 +346,9 @@ public class ListenBrainzScopedPlaybackScrobbleTarget(HttpClient http, IScopedRe
         return ScrobbleResponseDiagnostics.Rejection(result, ProviderId, (int)response.StatusCode, playing, reason, logger);
     }
     private static string Required(JsonElement value, string property) => value.TryGetProperty(property, out var node) && !string.IsNullOrWhiteSpace(node.GetString()) ? node.GetString()! : throw new InvalidOperationException("Scoped scrobble account is incomplete.");
-    private static TimeSpan? RetryAfter(HttpResponseMessage response)
-    {
-        var retry = response.Headers.RetryAfter;
-        if (retry?.Delta is { } delta) return delta < TimeSpan.Zero ? TimeSpan.Zero : delta;
-        if (retry?.Date is { } date) return date <= DateTimeOffset.UtcNow ? TimeSpan.Zero : date - DateTimeOffset.UtcNow;
-        return response.StatusCode == HttpStatusCode.TooManyRequests ? TimeSpan.FromSeconds(30) : null;
-    }
+    private static TimeSpan? RetryAfter(HttpResponseMessage response) =>
+        RetryAfterHeader.Read(response, DateTimeOffset.UtcNow) ??
+        (response.StatusCode == HttpStatusCode.TooManyRequests ? TimeSpan.FromSeconds(30) : null);
 }
 
 public sealed class MultiScrobblerPlaybackScrobbleTarget(HttpClient http, IScopedRecommendationAccountAccessor accounts,

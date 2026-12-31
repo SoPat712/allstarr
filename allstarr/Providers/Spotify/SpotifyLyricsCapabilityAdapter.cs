@@ -1,3 +1,4 @@
+using allstarr.Core.Operations;
 using allstarr.Core.Providers.Lyrics;
 using System.Globalization;
 using System.Net;
@@ -229,15 +230,8 @@ public sealed class SpotifyLyricsCapabilityAdapter : IProviderLyricsCapability, 
     private static bool IsValidTrackId(string value) => value.Length == 22 &&
         value.All(character => character is >= '0' and <= '9' or >= 'A' and <= 'Z' or >= 'a' and <= 'z');
 
-    private static TimeSpan RetryAfter(HttpResponseMessage response)
-    {
-        var retryAfter = response.Headers.RetryAfter;
-        var delay = retryAfter?.Delta ?? (retryAfter?.Date is { } date
-            ? date - DateTimeOffset.UtcNow
-            : TimeSpan.FromSeconds(30));
-        if (delay < TimeSpan.Zero) return TimeSpan.Zero;
-        return delay > TimeSpan.FromMinutes(5) ? TimeSpan.FromMinutes(5) : delay;
-    }
+    private static TimeSpan RetryAfter(HttpResponseMessage response) =>
+        RetryAfterHeader.Read(response, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5)) ?? TimeSpan.FromSeconds(30);
 
     private static ProviderOutcome<ProviderLyricsResult> Available(
         ProviderLyricsAvailabilityState availability,
