@@ -175,30 +175,8 @@ public class WebSocketProxyMiddleware
                 sessionManager.UnregisterProxiedWebSocket(disconnectedKey);
             }
 
-            if (clientWebSocket?.State == WebSocketState.Open)
-            {
-                try
-                {
-                    await clientWebSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Proxy closing", CancellationToken.None);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Error closing client WebSocket");
-                }
-            }
-
-            if (serverWebSocket?.State == WebSocketState.Open)
-            {
-                try
-                {
-                    await serverWebSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Proxy closing", CancellationToken.None);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Error closing server WebSocket");
-                }
-            }
-
+            await CloseAsync(clientWebSocket, "client");
+            await CloseAsync(serverWebSocket, "server");
             clientWebSocket?.Dispose();
             serverWebSocket?.Dispose();
 
@@ -209,6 +187,19 @@ public class WebSocketProxyMiddleware
             }
 
             _logger.LogDebug("🧹 WEBSOCKET: WebSocket connections cleaned up");
+        }
+    }
+
+    private async Task CloseAsync(WebSocket? socket, string side)
+    {
+        if (socket?.State != WebSocketState.Open) return;
+        try
+        {
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Proxy closing", CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error closing {Side} WebSocket", side);
         }
     }
 
