@@ -333,7 +333,7 @@ test("Sources without an account can be tested in detail", async ({ page }) => {
   await row.getByRole("button", { name: "Open Lyrics tests" }).click({ trial: true, timeout: 5000 });
   await row.getByRole("button", { name: "Open Lyrics tests" }).click();
   const dialog = page.getByRole("dialog", { name: "Test LRCLIB" });
-  await expect(dialog).toContainText("Runs on LRCLIB only");
+  await expect(dialog).toContainText("Tries LRCLIB for real");
   await expect(dialog.getByRole("tablist")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Use what I typed" })).toBeDisabled();
 });
