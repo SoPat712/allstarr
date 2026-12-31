@@ -488,6 +488,7 @@ public sealed partial class PlaybackSignalPipelineTests
         var target = new RecoveryTarget(await AddScrobbleAccountAsync());
         var pipeline = new PlaybackSignalPipeline(jobs, scrobbleAcceptance: new(factory, jobs, [target]));
         await pipeline.RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
+        clock.UtcNow += TimeSpan.FromSeconds(100);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(100).Ticks));
         await DrainScrobbleSignalsAsync(target);
         await new PlaybackScrobbleRepair(factory, jobs, playbackTracks).RecoverPendingAsync(default);
@@ -498,6 +499,23 @@ public sealed partial class PlaybackSignalPipelineTests
         Assert.Equal(ScopedPlaybackScrobbleOutcome.Delivered, row.State);
         Assert.Equal(1, row.SendCount);
         Assert.Equal(2, target.Sends);
+    }
+
+    [Fact]
+    public async Task ASkipToTheEndIsNotSentByTheRecoveryEither()
+    {
+        var target = new RecoveryTarget(await AddScrobbleAccountAsync());
+        var pipeline = new PlaybackSignalPipeline(jobs, scrobbleAcceptance: new(factory, jobs, [target]));
+        await pipeline.RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
+        clock.UtcNow += TimeSpan.FromSeconds(3);
+        await pipeline.RecordAsync(Signal(PlaybackTransition.Stop, "track-1", TimeSpan.FromSeconds(118).Ticks));
+        await DrainScrobbleSignalsAsync(target);
+        await new PlaybackScrobbleRepair(factory, jobs, playbackTracks).RecoverPendingAsync(default);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var row = await db.PlaybackDeliveryCheckpoints.SingleAsync(x => x.Kind == PlaybackScrobbleDeliveryKind.Completed);
+        Assert.Equal((ScopedPlaybackScrobbleOutcome.Ignored, "listen-not-completed", 0), (row.State, row.ProviderCode, row.SendCount));
+        Assert.Null(await jobs.ClaimNextAsync("worker", [PlaybackSignalPipeline.JobType]));
     }
 
     [Fact]
@@ -554,8 +572,10 @@ public sealed partial class PlaybackSignalPipelineTests
             new Lyrics(), factory, playbackTracks, recoveryJobs: jobs);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Start, "track-1", 0));
         await DrainAsync();
+        clock.UtcNow += TimeSpan.FromSeconds(20);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Progress, "track-1", TimeSpan.FromSeconds(20).Ticks));
         await DrainAsync();
+        clock.UtcNow += TimeSpan.FromSeconds(80);
         await pipeline.RecordAsync(Signal(PlaybackTransition.Progress, "track-1", TimeSpan.FromSeconds(100).Ticks));
         await DrainAsync();
         await using var db = await factory.CreateDbContextAsync();

@@ -206,6 +206,10 @@ public sealed class PlaybackScrobbleRepair(IDbContextFactory<AllstarrDbContext> 
         PlaybackDeliveryCheckpointEntity row, CancellationToken token)
     {
         var metadataUnavailable = false;
+        var play = await db.ListeningEvents.AsNoTracking().SingleOrDefaultAsync(x => x.OwnerUserId == row.OwnerUserId &&
+            x.OccurrenceKey == row.OccurrenceKey, token);
+        // The saved report is what the app said. A skip to the end is no more a listen here than it is in the history.
+        PlaybackSignalPayload Heard(PlaybackSignalPayload reported) => play == null ? reported : PlaybackSignalJobHandler.Listened(play, reported, added: false);
         if (row.SignalPayloadJson != null)
         {
             var saved = JsonSerializer.Deserialize<PlaybackSignalPayload>(row.SignalPayloadJson);
@@ -213,6 +217,7 @@ public sealed class PlaybackScrobbleRepair(IDbContextFactory<AllstarrDbContext> 
                 ScopedPlaybackScrobbleDelivery.CheckpointKey(saved) != row.SignalKey) return new(null, metadataUnavailable);
             if (await SyntheticActivityPolicy.IsExcludedAsync(db, saved.Scope, saved.ItemId, token)) return new(saved);
             if (row.Kind == PlaybackScrobbleDeliveryKind.NowPlaying || row.SubmissionJson != null) return new(saved);
+            saved = Heard(saved);
             var metadata = await RestoreMetadataAsync(db, saved, token);
             metadataUnavailable |= string.IsNullOrWhiteSpace(metadata?.Title) || string.IsNullOrWhiteSpace(metadata?.Artist);
             if (PlaybackSignalJobHandler.Classify(saved, metadata) == ListeningEventState.Completed && metadata != null &&
@@ -231,8 +236,7 @@ public sealed class PlaybackScrobbleRepair(IDbContextFactory<AllstarrDbContext> 
             }
         }
         if (row.DestinationJson == null || row.Kind != PlaybackScrobbleDeliveryKind.Completed) return new(null, metadataUnavailable);
-        var listen = await db.ListeningEvents.AsNoTracking().SingleOrDefaultAsync(x => x.OwnerUserId == row.OwnerUserId &&
-            x.OccurrenceKey == row.OccurrenceKey && x.State == ListeningEventState.Completed, token);
+        var listen = play?.State == ListeningEventState.Completed ? play : null;
         if (listen == null || string.IsNullOrWhiteSpace(listen.Title) || string.IsNullOrWhiteSpace(listen.Artist) ||
             listen.ListenedAt == null)
         {
@@ -249,6 +253,7 @@ public sealed class PlaybackScrobbleRepair(IDbContextFactory<AllstarrDbContext> 
                 row.SignalPayloadJson ??= JsonSerializer.Serialize(saved);
                 if (await SyntheticActivityPolicy.IsExcludedAsync(db, saved.Scope, saved.ItemId, token))
                     return new(saved);
+                saved = Heard(saved);
                 var metadata = await RestoreMetadataAsync(db, saved, token);
                 metadataUnavailable |= string.IsNullOrWhiteSpace(metadata?.Title) || string.IsNullOrWhiteSpace(metadata?.Artist);
                 if (PlaybackSignalJobHandler.Classify(saved, metadata) != ListeningEventState.Completed ||

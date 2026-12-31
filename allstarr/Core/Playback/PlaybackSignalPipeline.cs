@@ -193,7 +193,7 @@ public sealed class PlaybackSignalJobHandler(
             payload = WithinTheSong(payload, track);
             if (taste != null) await taste.ObservePlaybackAsync(payload, track, cancellationToken);
             if (retainHistory)
-                await RecordOccurrenceAsync(payload, track, cancellationToken);
+                payload = await RecordOccurrenceAsync(payload, track, cancellationToken);
             if (payload.Transition is PlaybackTransition.Start or PlaybackTransition.InferredStart) await lyrics.PrefetchAsync(payload, cancellationToken);
             // Before the scrobble, which may fail for good. A play reported after the fact never had a start of its own.
             if (libraryFiles != null && (payload.Dated || payload.Transition is PlaybackTransition.Start or PlaybackTransition.InferredStart or PlaybackTransition.Submission))
@@ -242,7 +242,8 @@ public sealed class PlaybackSignalJobHandler(
             .AnyAsync(item => !item.Enabled, cancellationToken);
     }
 
-    private async Task<ListeningEventState> RecordOccurrenceAsync(PlaybackSignalPayload payload,
+    /// <summary>Saves the play in the history. What comes back never claims more of the song than there was time to hear.</summary>
+    private async Task<PlaybackSignalPayload> RecordOccurrenceAsync(PlaybackSignalPayload payload,
         PlaybackTrackSnapshot? track, CancellationToken cancellationToken)
     {
         var occurrenceKey = payload.OccurrenceKey ?? payload.SignalKey;
@@ -263,12 +264,13 @@ public sealed class PlaybackSignalJobHandler(
                 SourceKind = payload.SourceKind,
                 TrackReference = payload.ItemId
             };
+            var listened = Listened(record, payload, added);
             Apply(record, payload, track, added);
             if (added) db.ListeningEvents.Add(record);
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
-                return record.State;
+                return listened;
             }
             catch (DbUpdateException) when (added && attempt == 0)
             {
@@ -341,7 +343,7 @@ public sealed class PlaybackSignalJobHandler(
     // sounding that long before it was first heard of.
     private static readonly TimeSpan LateStart = TimeSpan.FromSeconds(30);
 
-    private static PlaybackSignalPayload Listened(ListeningEventRecord record, PlaybackSignalPayload payload, bool added)
+    internal static PlaybackSignalPayload Listened(ListeningEventRecord record, PlaybackSignalPayload payload, bool added)
     {
         if (added || record.StartedAt is not { } startedAt || payload.PositionTicks is not { } reported ||
             payload.Transition is not (PlaybackTransition.Stop or PlaybackTransition.InferredStop or PlaybackTransition.Progress)) return payload;

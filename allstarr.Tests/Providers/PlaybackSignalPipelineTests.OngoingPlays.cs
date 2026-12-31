@@ -45,6 +45,17 @@ public sealed partial class PlaybackSignalPipelineTests
             .Select(ScopedPlaybackScrobbleDelivery.CheckpointKey).Distinct());
     }
 
+    [Theory]
+    [InlineData(PlaybackTransition.Stop)]
+    [InlineData(PlaybackTransition.Progress)]
+    public async Task AJumpToTheEndIsNoListenForTheScrobbleServicesEither(PlaybackTransition reported)
+    {
+        var (_, delivered) = await PlayAsync(clock.UtcNow, (0, PlaybackTransition.Start, 0, null), (5, reported, 118, null));
+
+        Assert.False(ScopedPlaybackScrobbleDelivery.EligibleForCompletedScrobble(120_000,
+            Assert.Single(delivered, payload => payload.Transition == reported).PositionTicks));
+    }
+
     [Fact]
     public async Task APauseAndASkipAheadAreStillOnePlay()
     {
