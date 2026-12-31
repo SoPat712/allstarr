@@ -178,6 +178,21 @@ public class LrclibServiceTests
     }
 
     [Fact]
+    public async Task TheTimesOfAnotherEditAreLeftOutAndItsWordsKept()
+    {
+        SetupSearch("""
+            [{"id":1,"trackName":"Track","artistName":"Artist","duration":240,"plainLyrics":"words","syncedLyrics":"[00:01]words"},
+            {"id":2,"trackName":"Track","artistName":"Artist","duration":183,"plainLyrics":"words","syncedLyrics":"[00:09]words"}]
+            """);
+
+        var result = await ReadAsync(CreateService(), "Track", "Artist", "Album");
+
+        Assert.Equal((2, "[00:09]words"), (result!.Id, result.SyncedLyrics));
+        var other = Assert.Single(result.Versions!, version => version.Id == 1);
+        Assert.Equal(("words", null), (other.PlainLyrics, other.SyncedLyrics));
+    }
+
+    [Fact]
     public async Task GetLyricsAsync_CachesAllVersionsWithTheSharedLyricsTtl()
     {
         var values = new Dictionary<string, string>();

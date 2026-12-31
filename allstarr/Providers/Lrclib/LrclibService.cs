@@ -19,6 +19,8 @@ public class LrclibService
     private readonly TimeSpan _lyricsTtl;
     private const string BaseUrl = "https://lrclib.net/api";
     private const double MinimumSearchScore = 60;
+    // Services give the length of the same recording up to a few seconds apart.
+    private const double SameEditSeconds = 5;
 
     public LrclibService(
         IHttpClientFactory httpClientFactory,
@@ -146,8 +148,8 @@ public class LrclibService
         var artistScore = CalculateArtistSimilarity(song.Artists, result.ArtistName ?? "");
         var artistCountBonus = artistCount == song.Artists.Length ? 50.0 : 0.0;
         var durationDiff = result.Duration.HasValue ? Math.Abs(result.Duration.Value - song.DurationSeconds) : 999;
-        var durationScore = durationDiff <= 5 ? 100.0 : Math.Max(0, 100 - (durationDiff * 2));
-        var synced = !string.IsNullOrEmpty(result.SyncedLyrics);
+        var durationScore = durationDiff <= SameEditSeconds ? 100.0 : Math.Max(0, 100 - (durationDiff * 2));
+        var synced = !string.IsNullOrEmpty(result.SyncedLyrics) && !IsAnotherEdit(song, result);
         var score = (trackScore * 0.3) + (artistScore * 0.3) + (durationScore * 0.15) + artistCountBonus + (synced ? 15.0 : 0.0);
         _logger.LogDebug("Candidate: {Track} by {Artist} ({ArtistCount} artists) - Score: {Score:F1} (track:{TrackScore:F1}, artist:{ArtistScore:F1}, duration:{DurationScore:F1}, countBonus:{CountBonus:F1}, synced:{Synced})",
             result.TrackName, result.ArtistName, artistCount, score, trackScore, artistScore, durationScore, artistCountBonus, synced);
@@ -229,6 +231,9 @@ public class LrclibService
             JsonSerializer.Serialize(lyrics, JsonOptions),
             _lyricsTtl);
 
+    private static bool IsAnotherEdit(RequestedSong song, LrclibResponse result) =>
+        song.DurationSeconds > 0 && result.Duration is > 0 && Math.Abs(result.Duration.Value - song.DurationSeconds) > SameEditSeconds;
+
     private static LyricsInfo ToLyricsInfo(LrclibResponse lyrics, RequestedSong song) => new()
     {
         Id = lyrics.Id,
@@ -238,7 +243,8 @@ public class LrclibService
         Duration = lyrics.Duration.HasValue ? (int)Math.Round(lyrics.Duration.Value) : song.DurationSeconds,
         Instrumental = lyrics.Instrumental,
         PlainLyrics = lyrics.PlainLyrics,
-        SyncedLyrics = lyrics.SyncedLyrics,
+        // The words of a radio edit are right for the album version too, but its times aren't.
+        SyncedLyrics = IsAnotherEdit(song, lyrics) && !string.IsNullOrEmpty(lyrics.PlainLyrics) ? null : lyrics.SyncedLyrics,
         Metadata = new(lyrics.Id > 0 ? lyrics.Id.ToString(CultureInfo.InvariantCulture) : null, lyrics.TrackName, lyrics.ArtistName,
             lyrics.AlbumName, lyrics.Duration.HasValue ? (long)Math.Round(lyrics.Duration.Value * 1000) : null)
     };
