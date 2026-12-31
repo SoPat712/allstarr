@@ -3,7 +3,7 @@ import { homeFixture } from "./shared-design-fixtures";
 
 // Home's overview as the shared fixture serves it, plus accounts whose sign-in a service refused.
 async function expiredSignIns(page: Page, accounts: { providerId: string; accountId: string; accountName: string }[]) {
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({
       json: {
         schema: {

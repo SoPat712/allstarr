@@ -48,7 +48,7 @@ async function homeFixture(page: Page, admin: boolean, playing = true, todayCoun
     ...Array.from({ length: 22 }, (_, index) => ({ id: `working-${index}`, name: `Working source ${index + 1}` })),
     ...failing,
   ];
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({
       json: {
         schema: { providers, activeBackend: "Jellyfin" },

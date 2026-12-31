@@ -1817,7 +1817,10 @@ export type ListeningHistoryImportPreview = {
 };
 
 export const home = {
-  overview: () => json<HomeOverview>("/api/admin/ui/home"),
+  overview: () =>
+    json<HomeOverview>(
+      `/api/admin/ui/home?${new URLSearchParams({ timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone })}`,
+    ),
   schema: () => json<UiSchema>("/api/admin/ui/schema"),
   jobs: () => json<JobResponse>("/api/admin/jobs?limit=100"),
   cancelJob: (id: string) =>

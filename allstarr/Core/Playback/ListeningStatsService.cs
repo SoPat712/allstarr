@@ -357,7 +357,7 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
         return new(from.HasValue ? Boundary(from.Value, zone) : null, Boundary(to, zone), zone.Id);
     }
 
-    private static DateTimeOffset Boundary(DateTime local, TimeZoneInfo zone)
+    internal static DateTimeOffset Boundary(DateTime local, TimeZoneInfo zone)
     {
         local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         // Some zones skip or repeat midnight; use the first instant of the local date.

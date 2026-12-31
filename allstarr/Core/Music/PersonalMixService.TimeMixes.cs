@@ -7,7 +7,7 @@ public sealed partial class PersonalMixService
 {
     private sealed record TimePick(IReadOnlyList<MixCandidate> Pool, string? Style, string? Waiting);
 
-    private static TimeZoneInfo Zone(string? id)
+    internal static TimeZoneInfo Zone(string? id)
     {
         try { return string.IsNullOrWhiteSpace(id) ? TimeZoneInfo.Utc : TimeZoneInfo.FindSystemTimeZoneById(id); }
         catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException) { return TimeZoneInfo.Utc; }

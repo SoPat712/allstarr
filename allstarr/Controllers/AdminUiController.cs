@@ -331,7 +331,7 @@ public class AdminUiController : ControllerBase
             }).ToArray();
 
     [HttpGet("home")]
-    public async Task<IActionResult> GetHome(CancellationToken cancellationToken = default)
+    public async Task<IActionResult> GetHome(CancellationToken cancellationToken = default, [FromQuery] string? timeZoneId = null)
     {
         if (Session is not { AllstarrUserId: { } userId } session)
         {
@@ -351,11 +351,12 @@ public class AdminUiController : ControllerBase
         var services = HttpContext.RequestServices;
         var contextFactory = services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>();
         var countsOwner = session.IsAdministrator ? null : session.AllstarrUserId;
+        var dayStart = HomeCounts.DayStart(DateTimeOffset.UtcNow, timeZoneId);
         var schemaRead = Timed("schema", async () => (await GetSchema(cancellationToken) as OkObjectResult)?.Value as AdminUiSchemaResponse);
-        var jobsRead = Timed("jobs", () => ReadRecentHomeValueAsync(services, $"home-jobs:{countsOwner}", TimeSpan.FromSeconds(15),
-            token => HomeCounts.ReadJobSummaryAsync(contextFactory, countsOwner, token), cancellationToken));
-        var listeningRead = Timed("listening", () => ReadRecentHomeValueAsync(services, $"home-listening:{countsOwner}", TimeSpan.FromSeconds(15),
-            token => HomeCounts.ReadListeningSummaryAsync(contextFactory, countsOwner, token), cancellationToken));
+        var jobsRead = Timed("jobs", () => ReadRecentHomeValueAsync(services, $"home-jobs:{countsOwner}:{dayStart.UtcTicks}", TimeSpan.FromSeconds(15),
+            token => HomeCounts.ReadJobSummaryAsync(contextFactory, countsOwner, dayStart, token), cancellationToken));
+        var listeningRead = Timed("listening", () => ReadRecentHomeValueAsync(services, $"home-listening:{countsOwner}:{dayStart.UtcTicks}", TimeSpan.FromSeconds(15),
+            token => HomeCounts.ReadListeningSummaryAsync(contextFactory, countsOwner, dayStart, token), cancellationToken));
         Task<(int?, int?)> storageRead = Task.FromResult<(int?, int?)>((null, null));
         if (session.IsAdministrator)
         {

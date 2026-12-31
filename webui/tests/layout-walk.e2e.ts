@@ -139,7 +139,7 @@ async function failingSources(page: Page) {
     { id: "orchard", name: "Orchard Music", categories: ["streaming"] },
     { id: "tidewater", name: "Tidewater", categories: ["streaming"] },
   ];
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({
       json: {
         ...(responses["/api/admin/ui/home"] as Record<string, unknown>),

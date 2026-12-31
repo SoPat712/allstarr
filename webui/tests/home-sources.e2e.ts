@@ -51,7 +51,7 @@ test("Home shows no account count for sources that need no account", async ({ pa
     { id: "spotify", name: "Spotify" },
   ];
   const needsAccount: Record<string, boolean | undefined> = { artistgrid: false, genius: false, deezer: true };
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({
       json: {
         ...(responses["/api/admin/ui/home"] as Record<string, unknown>),
@@ -454,7 +454,7 @@ for (const run of [1, 3]) {
   }) => {
     await mockApi(page);
     const definitions = [{ id: "lumen", name: "Lumen Audio" }];
-    await page.route("**/api/admin/ui/home", route =>
+    await page.route("**/api/admin/ui/home*", route =>
       route.fulfill({
         json: {
           ...(responses["/api/admin/ui/home"] as Record<string, unknown>),
@@ -506,7 +506,7 @@ for (const width of [1024, 1280, 1700])
       lastFailureCode: "service_unavailable",
       consecutiveFailures: 3,
     });
-    await page.route("**/api/admin/ui/home", route =>
+    await page.route("**/api/admin/ui/home*", route =>
       route.fulfill({
         json: {
           ...(responses["/api/admin/ui/home"] as Record<string, unknown>),
@@ -537,7 +537,7 @@ test("Home's source warning leaves out a source the service only paused, as the 
     { id: "tidewater", name: "Tidewater", categories: ["streaming"] },
     { id: "brightline", name: "Brightline", categories: ["streaming"] },
   ];
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({
       json: {
         ...(responses["/api/admin/ui/home"] as Record<string, unknown>),
@@ -591,7 +591,7 @@ test("Home and Kept say a paused playlist and version 2's waiting songs as they 
   await mockApi(page);
   const home = structuredClone(responses["/api/admin/ui/home"]) as { stats: Record<string, unknown> };
   home.stats = { ...home.stats, linkedPlaylists: 1, pausedPlaylists: 1, playableTracks: 0, unresolvedTracks: 0 };
-  await page.route("**/api/admin/ui/home", route => route.fulfill({ json: home }));
+  await page.route("**/api/admin/ui/home*", route => route.fulfill({ json: home }));
   await page.goto("#/");
   const library = page.locator(".setup-tile").filter({ has: page.getByRole("heading", { name: "Library" }) });
   await expect(library).toContainText("Paused");

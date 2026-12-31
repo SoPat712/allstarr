@@ -10,7 +10,7 @@ const notice = (page: Page) => page.getByRole("region", { name: "Apps built for 
 async function openHome(page: Page, failSave = false) {
   await mockApi(page);
   const writes: unknown[] = [];
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({ json: { ...(responses["/api/admin/ui/home"] as object), appsTurnedAway: true } }),
   );
   await page.route("**/api/admin/config", route => {

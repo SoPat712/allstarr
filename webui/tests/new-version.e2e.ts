@@ -41,7 +41,7 @@ async function mockVersions(
     return route.fulfill({ json: answer() });
   });
   // Home gets the same facts with its overview.
-  await page.route("**/api/admin/ui/home", route => {
+  await page.route("**/api/admin/ui/home*", route => {
     state.homes++;
     return route.fulfill({
       json: {

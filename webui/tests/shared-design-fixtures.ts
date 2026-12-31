@@ -839,7 +839,7 @@ export async function settingsFixture(page: Page, libraryFailure = false) {
 
 export async function homeFixture(page: Page, admin: boolean) {
   await mockForYou(page, { admin });
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({
       json: {
         schema: { providers: [{ id: "catalog", name: "Music service" }], activeBackend: "Jellyfin" },

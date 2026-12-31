@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using allstarr.Core.ManagedFiles;
+using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -16,18 +17,18 @@ internal static class HomeCounts
         (int LastDay, int Today) Scrobbles, TopArtistRow? TopArtist);
 
     public static async Task<JobSummary> ReadJobSummaryAsync(IDbContextFactory<AllstarrDbContext> factory,
-        Guid? owner, CancellationToken cancellationToken)
+        Guid? owner, DateTimeOffset dayStart, CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var jobs = db.Jobs.AsNoTracking();
         if (owner.HasValue) jobs = jobs.Where(item => item.OwnerUserId == owner.Value);
         var active = await jobs.CountAsync(item => item.State == DurableJobState.Pending ||
             item.State == DurableJobState.Running || item.State == DurableJobState.RetryScheduled, cancellationToken);
-        return new(active, await ReadJobCountsAsync(jobs, DateTimeOffset.UtcNow, cancellationToken));
+        return new(active, await ReadJobCountsAsync(jobs, dayStart, DateTimeOffset.UtcNow, cancellationToken));
     }
 
     public static async Task<ListeningSummary> ReadListeningSummaryAsync(IDbContextFactory<AllstarrDbContext> factory,
-        Guid? owner, CancellationToken cancellationToken)
+        Guid? owner, DateTimeOffset dayStart, CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var listens = db.ListeningEvents.AsNoTracking();
@@ -53,18 +54,23 @@ internal static class HomeCounts
             .GroupBy(item => item.Artist).Select(group => new { Name = group.Key, Listens = group.Count() })
             .OrderByDescending(item => item.Listens).ThenBy(item => item.Name).FirstOrDefaultAsync(cancellationToken);
         return new(counts?.Completed ?? 0, counts?.CurrentWeek ?? 0, counts?.PreviousWeek ?? 0,
-            await ReadScrobbleCountsAsync(deliveries, now, cancellationToken),
+            await ReadScrobbleCountsAsync(deliveries, dayStart, now, cancellationToken),
             artist == null ? null : new(artist.Name, artist.Listens));
     }
 
+    /// <summary>When the viewer's day began. Without a time zone the server knows, that is midnight UTC.</summary>
+    public static DateTimeOffset DayStart(DateTimeOffset now, string? timeZoneId)
+    {
+        var zone = PersonalMixService.Zone(timeZoneId);
+        return ListeningStatsService.Boundary(TimeZoneInfo.ConvertTime(now, zone).Date, zone);
+    }
+
     public static async Task<(int LastDay, int Today)> ReadScrobbleCountsAsync(
-        IQueryable<PlaybackDeliveryCheckpointEntity> deliveries, DateTimeOffset now, CancellationToken cancellationToken = default)
+        IQueryable<PlaybackDeliveryCheckpointEntity> deliveries, DateTimeOffset dayStart, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var lastDay = now.AddHours(-24);
-        var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var dayEnd = dayStart.AddDays(1);
         var counts = await deliveries.Where(item => item.Kind == PlaybackScrobbleDeliveryKind.Completed &&
-            item.UpdatedAt >= lastDay && item.UpdatedAt < dayEnd &&
+            item.UpdatedAt >= lastDay && item.UpdatedAt <= now &&
             (item.State == ScopedPlaybackScrobbleOutcome.Delivered ||
              item.State == ScopedPlaybackScrobbleOutcome.Ignored &&
              item.ProviderCode != "listen-incomplete" && item.ProviderCode != "listen-not-completed" && item.ProviderCode != "dismissed"))
@@ -75,16 +81,14 @@ internal static class HomeCounts
     }
 
     public static async Task<(int WaitingJobs, int CompletedJobsToday, int FailedJobsToday)> ReadJobCountsAsync(
-        IQueryable<DurableJobRecord> jobs, DateTimeOffset now, CancellationToken cancellationToken = default)
+        IQueryable<DurableJobRecord> jobs, DateTimeOffset dayStart, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
-        var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var dayEnd = dayStart.AddDays(1);
         var waiting = await jobs.CountAsync(item => item.State == DurableJobState.Pending ||
             item.State == DurableJobState.RetryScheduled, cancellationToken);
         var completed = await jobs.CountAsync(item => item.State == DurableJobState.Succeeded &&
-            item.CompletedAt >= dayStart && item.CompletedAt < dayEnd, cancellationToken);
+            item.CompletedAt >= dayStart && item.CompletedAt <= now, cancellationToken);
         var failed = await jobs.CountAsync(item => item.State == DurableJobState.Failed &&
-            item.CompletedAt >= dayStart && item.CompletedAt < dayEnd, cancellationToken);
+            item.CompletedAt >= dayStart && item.CompletedAt <= now, cancellationToken);
         return (waiting, completed, failed);
     }
 

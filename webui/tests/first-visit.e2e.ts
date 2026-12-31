@@ -71,7 +71,7 @@ async function firstVisit(
     if (body?.action === "reset" || body?.action === "show") server.closed = false;
     return route.fulfill({ json: answer() });
   });
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({
       json: {
         schema: { providers: [], configSections: [] },

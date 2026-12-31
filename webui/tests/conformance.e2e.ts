@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
 
 test("Home keeps the fallback explanation visible with many failing sources", async ({ page }) => {
   await homeFixture(page, true);
-  await page.route("**/api/admin/ui/home", route =>
+  await page.route("**/api/admin/ui/home*", route =>
     route.fulfill({
       json: {
         schema: {
