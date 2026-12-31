@@ -73,6 +73,13 @@ public sealed class PersistenceGuardSafeJsonTests
         Assert.Throws<ArgumentException>(() =>
             PersistenceGuard.ValidateSafeJson($$"""{"note":"{{value}}"}""", "payload"));
 
+    [Theory]
+    [InlineData("""{"access\u0054oken":"fixture"}""")]
+    [InlineData("""{"note":"\u0064ata:audio/flac;base64,AAAA"}""")]
+    [InlineData("""{"note":"https://media.example.com/a.flac?X-Amz-Signature\u003Dabc"}""")]
+    public void EscapingANameOrValueDoesNotHideIt(string json) =>
+        Assert.Throws<ArgumentException>(() => PersistenceGuard.ValidateSafeJson(json, "payload"));
+
     [Fact]
     public void ALongBase64RunIsRefusedWhateverTheName() =>
         Assert.Throws<ArgumentException>(() =>

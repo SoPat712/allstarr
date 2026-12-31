@@ -1,4 +1,7 @@
 using allstarr.Providers.Spotify;
+using System.Buffers;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Identity;
@@ -890,13 +893,13 @@ internal static class PersistenceGuard
         if (value.ValueKind == JsonValueKind.Object)
             foreach (var property in value.EnumerateObject())
             {
-                if (IsForbiddenName(property.Name))
+                if (IsForbiddenName(property))
                     throw new ArgumentException("Credentials and media payloads may not be persisted.", name);
                 Walk(property.Value, name);
             }
         else if (value.ValueKind == JsonValueKind.Array)
             foreach (var item in value.EnumerateArray()) Walk(item, name);
-        else if (value.ValueKind == JsonValueKind.String)
+        else if (value.ValueKind == JsonValueKind.String && MayBeRefused(value))
         {
             var text = value.GetString();
             if (text?.StartsWith("data:audio", StringComparison.OrdinalIgnoreCase) == true ||
@@ -906,7 +909,25 @@ internal static class PersistenceGuard
         }
     }
 
+    // A stored search has thousands of names and values, and reading each as a string cost more than judging it.
+    private static bool IsForbiddenName(JsonProperty property)
+    {
+        var written = JsonMarshal.GetRawUtf8PropertyName(property);
+        Span<char> name = stackalloc char[64];
+        return Ascii.ToUtf16(written, name, out var length) == OperationStatus.Done &&
+            JudgedNames.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(name[..length], out var judged) ? judged : IsForbiddenName(property.Name);
+    }
+
+    // Every signed address has a "=", audio starts with "data:" or is long, and an escaped value has to be read first.
+    private static bool MayBeRefused(JsonElement value)
+    {
+        var written = JsonMarshal.GetRawUtf8Value(value)[1..^1];
+        return written.Length >= EncodedBlobLength || written is [(byte)'d' or (byte)'D', ..] || written.ContainsAny((byte)'=', (byte)'\\');
+    }
+
+    private const int EncodedBlobLength = 4096;
+
     // A long unbroken run of base64 characters is an encoded file whatever its property is called.
     private static bool IsEncodedBlob(string? text) =>
-        text is { Length: >= 4096 } && text.All(character => char.IsAsciiLetterOrDigit(character) || character is '+' or '/' or '=' or '-' or '_');
+        text is { Length: >= EncodedBlobLength } && text.All(character => char.IsAsciiLetterOrDigit(character) || character is '+' or '/' or '=' or '-' or '_');
 }
