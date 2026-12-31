@@ -76,7 +76,7 @@
           ...(capability === "lyrics"
             ? [
                 {
-                  label: "How good they are",
+                  label: "Quality",
                   counted: qualityCounts,
                   note: "Still measuring",
                   points: parts.quality,
