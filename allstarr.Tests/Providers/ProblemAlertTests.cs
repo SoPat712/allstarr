@@ -720,7 +720,11 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         await using var db = await _factory.CreateDbContextAsync();
         Assert.Empty(await db.NotificationDeliveries.ToArrayAsync());
         var id = await _service.TestAsync(Session(_owner), channel.Id, default);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.TestAsync(Session(_owner), channel.Id, default));
+        var controller = new ProblemAlertsController(_service, new(_factory, _service, _clock.Object)) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_owner);
+        var tooSoon = Assert.IsType<ObjectResult>(await controller.Test(channel.Id, null, default));
+        Assert.Equal(429, tooSoon.StatusCode);
+        Assert.Contains("Wait one minute", JsonSerializer.Serialize(tooSoon.Value));
         Assert.Equal("test", (await db.NotificationDeliveries.SingleAsync(item => item.Id == id)).Event);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.TestAsync(Session(_other), channel.Id, default));
     }

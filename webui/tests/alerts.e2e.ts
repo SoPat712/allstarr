@@ -112,7 +112,7 @@ async function mockAlerts(page: Page, administrator = true) {
       if (path.endsWith("/test")) {
         expect(method).toBe("POST");
         state.tests++;
-        if (state.fail === "test") return reply(route, { error: "Wait one minute before sending another test." }, 409);
+        if (state.fail === "test") return reply(route, { error: "Wait one minute before sending another test." }, 429);
         state.deliveries = [
           {
             id: "queued-test",

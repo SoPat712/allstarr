@@ -192,7 +192,7 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
         try { return Ok(await action(user)); }
         catch (UnauthorizedAccessException) { return StatusCode(403); }
         catch (KeyNotFoundException) { return NotFound(); }
-        catch (ArgumentException) { return BadRequest(new { error = "The mix request is invalid." }); }
+        catch (ArgumentException error) { return BadRequest(new { error = error.Message }); }
         catch (InvalidOperationException error) when (error.Message.StartsWith("Wait 15", StringComparison.Ordinal))
         { return StatusCode(429, new { error = error.Message }); }
     }

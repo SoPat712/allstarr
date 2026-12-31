@@ -74,6 +74,8 @@ public sealed class ProblemAlertsController(ProblemAlertService alerts, Listener
         try { return await action(session); }
         catch (UnauthorizedAccessException) { return StatusCode(403, new { error = "The alert settings are unavailable." }); }
         catch (ArgumentException exception) { return BadRequest(new { error = exception.Message }); }
+        catch (InvalidOperationException exception) when (exception.Message.StartsWith("Wait one minute", StringComparison.Ordinal))
+        { return StatusCode(429, new { error = exception.Message }); }
         catch (InvalidOperationException) { return Conflict(new { error = "Alert settings changed or the action is temporarily unavailable. Reload before retrying." }); }
     }
 }

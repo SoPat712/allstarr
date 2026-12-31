@@ -501,6 +501,15 @@ public sealed partial class PersonalMixServiceTests
         Assert.IsType<BadRequestObjectResult>(await Controller(owner, true).External(new(source, kind, period), default));
     }
 
+    [Fact]
+    public async Task ExternalCreation_WithoutAnAccountSaysSo()
+    {
+        await Seed();
+        publish = true;
+        var refused = Assert.IsType<BadRequestObjectResult>(await Controller(owner, true).External(new("lastfm", "loved", null), default));
+        Assert.Contains("Connect your personal source account first.", System.Text.Json.JsonSerializer.Serialize(refused.Value));
+    }
+
     [Theory]
     [InlineData("lastfm", "top", "7day", "top:7day:50", false)]
     [InlineData("lastfm", "top", "7day", "top:7day:50", true)]
