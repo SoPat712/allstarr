@@ -123,12 +123,7 @@ public sealed class TrackRematchAllService(
     private async Task<(Guid OwnerUserId, TrackRematchScope Scope, int Outdated)?> FindRolloutAsync(AllstarrDbContext db, CancellationToken cancellationToken)
     {
         var cutoff = clock.UtcNow;
-        if (await db.Jobs.AsNoTracking().AnyAsync(item =>
-                item.Type == TrackRematchJobHandler.Type &&
-                item.IdempotencyKey.StartsWith("track-rematch-all:algorithm:") &&
-                (item.State == DurableJobState.Pending || item.State == DurableJobState.Running ||
-                 item.State == DurableJobState.RetryScheduled), cancellationToken))
-            return null;
+        if (await HasRolloutJobAsync(db, cancellationToken)) return null;
         var owners = await db.ExternalMetadataSnapshots.AsNoTracking()
             .Where(item => item.ResourceKind == "track")
             .Select(item => item.OwnerUserId)
@@ -151,6 +146,19 @@ public sealed class TrackRematchAllService(
         }
         return null;
     }
+
+    internal async Task<bool> IsRollingOutAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        return await HasRolloutJobAsync(db, cancellationToken);
+    }
+
+    private static Task<bool> HasRolloutJobAsync(AllstarrDbContext db, CancellationToken cancellationToken) =>
+        db.Jobs.AsNoTracking().AnyAsync(item =>
+            item.Type == TrackRematchJobHandler.Type &&
+            item.IdempotencyKey.StartsWith("track-rematch-all:algorithm:") &&
+            (item.State == DurableJobState.Pending || item.State == DurableJobState.Running ||
+             item.State == DurableJobState.RetryScheduled), cancellationToken);
 
     internal async Task<TrackRematchWork> ReadWorkAsync(
         TrackRematchAllJobPayload payload,
@@ -731,6 +739,10 @@ public sealed class TrackMatchAlgorithmRolloutService(
     PlaylistMatchPublication? publications = null,
     TimeProvider? timeProvider = null) : BackgroundService
 {
+    // Only an update leaves older matches behind, and a look reads every match there is: about 1 GB for 50,000 songs.
+    // The later looks are for the few that come back, such as those of an account that was switched off.
+    private static readonly TimeSpan WhileRollingOut = TimeSpan.FromMinutes(10), OnceCurrent = TimeSpan.FromHours(6);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var publishOnStartup = true;
@@ -741,9 +753,12 @@ public sealed class TrackMatchAlgorithmRolloutService(
                 await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
                 continue;
             }
+            var wait = WhileRollingOut;
             try
             {
+                var rollingOut = await rematches.IsRollingOutAsync(stoppingToken);
                 var queued = await rematches.QueueAlgorithmUpgradesAsync(stoppingToken);
+                if (!rollingOut && queued == 0) wait = OnceCurrent;
                 if (publishOnStartup && publications != null) await publications.QueueAsync(stoppingToken);
                 publishOnStartup = false;
                 if (queued > 0)
@@ -761,7 +776,7 @@ public sealed class TrackMatchAlgorithmRolloutService(
                     "Matching algorithm rollout scan failed ({FailureKind})",
                     exception.GetType().Name);
             }
-            await Task.Delay(TimeSpan.FromMinutes(10), timeProvider ?? TimeProvider.System, stoppingToken);
+            await Task.Delay(wait, timeProvider ?? TimeProvider.System, stoppingToken);
         }
     }
 }

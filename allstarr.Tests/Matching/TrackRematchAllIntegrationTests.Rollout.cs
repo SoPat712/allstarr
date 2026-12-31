@@ -149,7 +149,7 @@ public sealed partial class TrackRematchAllIntegrationTests
                 await db.SaveChangesAsync();
             }
             timers.Advance(TimeSpan.FromMinutes(10));
-            Assert.Equal(TimeSpan.FromMinutes(10), await timers.NextTimerAsync());
+            Assert.Equal(TimeSpan.FromHours(6), await timers.NextTimerAsync());
             Assert.Equal(0, await new TrackRematchAllService(factory, Queue(factory, clock), clock).QueueAlgorithmUpgradesAsync());
             await using var final = factory.CreateDbContext();
             Assert.Equal(3, await final.Jobs.CountAsync());
