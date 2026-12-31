@@ -51,12 +51,6 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
     private static string? CoverReference(VirtualPlaylistReadModel playlist) => playlist.MixCover is { } cover
         ? $"{playlist.ProtocolId}-cover-{cover.Generation}" : playlist.ArtworkReferenceKey;
 
-    public async Task<string?> GetTargetPlaylistIdAsync(ProtocolExecutionContext context, string id, CancellationToken cancellationToken)
-    {
-        var playlist = await playlists.ReadAsync(context, id, cancellationToken);
-        return playlist?.Mode is PlaylistLinkMode.Materialized or PlaylistLinkMode.Hybrid ? playlist.TargetPlaylistId : null;
-    }
-
     public Task<PlaylistMutationRoute?> ResolveMutationAsync(
         ProtocolExecutionContext context,
         string id,
@@ -84,11 +78,17 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
         return merged == null ? nativeResponse : nativeResponse with { Body = merged };
     }
 
-    public async Task<IActionResult?> ReadAsync(
-        ProtocolExecutionContext context, string id, string format, CancellationToken cancellationToken)
+    /// <summary>
+    /// The playlist as an app reads it, or null when there is none. One that is kept in the media server goes to
+    /// <paramref name="writable"/> with its id there, which answers when the listener added streamed songs to it.
+    /// </summary>
+    public async Task<IActionResult?> ReadAsync(ProtocolExecutionContext context, string id, string format, CancellationToken cancellationToken,
+        Func<string, Task<IActionResult?>>? writable = null)
     {
         var playlist = await playlists.ReadAsync(context, id, cancellationToken);
         if (playlist == null) return null;
+        if (writable != null && playlist is { Mode: PlaylistLinkMode.Materialized or PlaylistLinkMode.Hybrid, TargetPlaylistId: { } target } &&
+            await writable(target) is { } changed) return changed;
         playlist = await ProjectAsync(playlist, context);
         var tracks = playlist.Tracks.ToArray();
         if (format.Equals("json", StringComparison.OrdinalIgnoreCase))

@@ -99,6 +99,14 @@ public partial class SubsonicController
             : _relayProtocolAdapter.CreateResult(response, $"application/{format}");
     }
 
+    private async Task<IActionResult> ReadVirtualPlaylistAsync(string id, string format, SubsonicRequestParameters parameters) =>
+        await _virtualPlaylistProtocolAdapter.ReadAsync(CurrentProtocolContext, id, format, HttpContext.RequestAborted, async target =>
+        {
+            if (await WritablePlaylists.ReadAsync(CurrentProtocolContext, target, HttpContext.RequestAborted) is not { } membership) return null;
+            var native = await ReadWritableNativePlaylistAsync(target, parameters);
+            return _relayProtocolAdapter.CreateResult(MergeWritablePlaylist(native, membership), $"application/{format}");
+        }) ?? _responseBuilder.CreateError(format, 70, "Playlist not found");
+
     private Task<SubsonicProxyResponse> ReadWritableNativePlaylistAsync(string id, SubsonicRequestParameters parameters)
     {
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

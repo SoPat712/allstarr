@@ -784,16 +784,7 @@ public partial class SubsonicController : ControllerBase
 
         if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(id))
         {
-            var targetId = await _virtualPlaylistProtocolAdapter.GetTargetPlaylistIdAsync(CurrentProtocolContext, id, HttpContext.RequestAborted);
-            var membership = targetId == null ? null : await WritablePlaylists.ReadAsync(CurrentProtocolContext, targetId, HttpContext.RequestAborted);
-            if (membership != null)
-            {
-                var native = await ReadWritableNativePlaylistAsync(targetId!, parameters);
-                return _relayProtocolAdapter.CreateResult(MergeWritablePlaylist(native, membership), $"application/{format}");
-            }
-            return await _virtualPlaylistProtocolAdapter.ReadAsync(
-                       CurrentProtocolContext, id, format, HttpContext.RequestAborted)
-                   ?? _responseBuilder.CreateError(format, 70, "Playlist not found");
+            return await ReadVirtualPlaylistAsync(id, format, parameters);
         }
 
         if (PlaylistIdHelper.IsExternalPlaylist(id))
@@ -967,16 +958,7 @@ public partial class SubsonicController : ControllerBase
         var format = parameters.GetValueOrDefault("f", "xml");
         if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(id))
         {
-            var targetId = await _virtualPlaylistProtocolAdapter.GetTargetPlaylistIdAsync(CurrentProtocolContext, id, HttpContext.RequestAborted);
-            var membership = targetId == null ? null : await WritablePlaylists.ReadAsync(CurrentProtocolContext, targetId, HttpContext.RequestAborted);
-            if (membership != null)
-            {
-                var native = await ReadWritableNativePlaylistAsync(targetId!, parameters);
-                return _relayProtocolAdapter.CreateResult(MergeWritablePlaylist(native, membership), $"application/{format}");
-            }
-            return await _virtualPlaylistProtocolAdapter.ReadAsync(
-                       CurrentProtocolContext, id, format, HttpContext.RequestAborted)
-                   ?? _responseBuilder.CreateError(format, 70, "Playlist not found");
+            return await ReadVirtualPlaylistAsync(id, format, parameters);
         }
 
         var endpoint = Request.Path.Value?.TrimStart('/') ?? "rest/getPlaylist";
