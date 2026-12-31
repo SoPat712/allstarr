@@ -61,7 +61,8 @@ public sealed partial class PlaylistOrchestrationService
         else if (now >= pending.ConfirmAfter)
             return;
         var sourceName = link.SourceProviderId == "lastfm" ? "Last.fm" : "The playlist source";
-        var message = $"{sourceName} returned an empty list, so the previous songs were kept. The next scheduled refresh will check again.";
+        var message = $"{sourceName} returned an empty list, so the previous songs were kept. " +
+            (link.ScheduleId.HasValue ? "The next scheduled update will check again." : "It has no schedule, so choose Update now tomorrow to check again.");
         db.AuditEvents.Add(new AuditEventRecord
         {
             Id = Guid.CreateVersion7(),
@@ -118,7 +119,7 @@ public sealed partial class PlaylistOrchestrationService
             CreatedAt = _clock.UtcNow,
             DetailsJson = JsonSerializer.Serialize(new
             {
-                message = "Empty playlist confirmation was reset by a nonempty or unsuccessful source read.",
+                message = "The last check of the source didn't come back empty, so the playlist keeps its songs.",
                 providerId = link.SourceProviderId,
                 playlistLinkId = link.Id.ToString("N")
             })

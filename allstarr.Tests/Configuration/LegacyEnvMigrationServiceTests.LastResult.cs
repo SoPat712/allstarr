@@ -41,7 +41,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var appliedPlaylist = Assert.Single(applied.PlaylistResults);
         Assert.Equal(("Discover Weekly", "linked_paused", false), (playlist.Name, playlist.Outcome, playlist.Enabled));
         Assert.Equal(appliedPlaylist.Reason, playlist.Reason);
-        Assert.Contains("Reconnect Spotify", playlist.Reason, StringComparison.Ordinal);
+        Assert.Contains("Sign in to Spotify again", playlist.Reason, StringComparison.Ordinal);
         Assert.Empty(last.MediaNotices);
     }
 

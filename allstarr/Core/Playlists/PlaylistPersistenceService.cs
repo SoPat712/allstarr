@@ -208,7 +208,7 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             if (existing.DestinationMode != (input.TargetPlaylistId == null ? PlaylistDestinationMode.New : PlaylistDestinationMode.Existing) ||
                 existing.ImportMode != input.ImportMode || existing.TrackRetention != input.TrackRetention ||
                 (input.TargetPlaylistId != null && !string.Equals(existing.TargetPlaylistId, input.TargetPlaylistId, StringComparison.Ordinal)))
-                throw new ArgumentException("This source playlist is already imported with different settings. Edit its destination or storage settings, or remove its link before importing with different behavior.", nameof(input));
+                throw new ArgumentException("This playlist is already under Library → Playlists with other settings. You can change it there.");
             return existing;
         }
         var record = new PlaylistLinkRecord

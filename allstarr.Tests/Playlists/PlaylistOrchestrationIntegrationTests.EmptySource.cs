@@ -33,7 +33,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
         var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => _service.RunAsync(Context(), new(_link, 2)));
 
-        Assert.Equal("The playlist source returned an empty list, so the previous songs were kept. The next scheduled refresh will check again.", failure.Message);
+        Assert.Equal("The playlist source returned an empty list, so the previous songs were kept. It has no schedule, so choose Update now tomorrow to check again.", failure.Message);
         Assert.Equal(writes, _target.WriteCalls);
         await AssertPublishedSourceAsync(previous.SnapshotId, 1);
         await using var db = await _factory.CreateDbContextAsync();

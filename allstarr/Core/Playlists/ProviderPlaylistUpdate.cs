@@ -676,7 +676,7 @@ public sealed class ProviderPlaylistUpdateService(
             {
                 ProviderErrorKind.RateLimited => "The source service asked Allstarr to try again later.",
                 ProviderErrorKind.Unauthorized or ProviderErrorKind.AccountNeedsReauthentication =>
-                    "Reconnect the selected source account before trying again.",
+                    "The source account's sign-in has ended. Sign in again under Sources → Accounts, then try again.",
                 ProviderErrorKind.Forbidden => "The selected source account cannot change this playlist.",
                 ProviderErrorKind.NotSupported => "The source service cannot replace this playlist.",
                 _ => "The source playlist could not be updated safely."

@@ -117,9 +117,9 @@ public sealed partial class TrackMatchCommandService
             item => item.Id == externalSnapshotId,
             cancellationToken);
         if (snapshot == null)
-            return new(false, TrackMatchCommandFailure.NotFound, "Track snapshot was not found");
+            return new(false, TrackMatchCommandFailure.NotFound, "This song isn't in the list any more. Reload the page.");
         if (!actor.IsAdministrator && snapshot.OwnerUserId != actor.UserId)
-            return new(false, TrackMatchCommandFailure.Forbidden, "Track snapshot is outside your account");
+            return new(false, TrackMatchCommandFailure.Forbidden, "This song belongs to another listener's list.");
         if (snapshot.ResourceKind != "track" || snapshot.ProviderId == "allstarr")
             return new(false, TrackMatchCommandFailure.Invalid, "A track snapshot is required");
         // Work in the background runs as the song's owner, so their music services are compared as on a request of theirs;
@@ -325,7 +325,9 @@ public sealed partial class TrackMatchCommandService
                 (song.Playable.SearchIncomplete || !song.Decision.Candidates.Any(candidate => !candidate.IsLocal) &&
                     StoredProviderEvidence(previous.CandidateResultsJson).Length > 0)
                 ? new(false, TrackMatchCommandFailure.ServicesUnavailable,
-                    "Some music services didn't answer, so the current match was kept. Try again in a minute.")
+                    song.Playable.SearchIncomplete
+                        ? "Some music services didn't answer, so the current match was kept. Try again in a minute."
+                        : "No music service found this song this time, so the current match was kept.")
                 : null;
         }
         // When no service was asked, a match to a service copy cannot be judged, so it stays rather than looking unmatched.
@@ -512,7 +514,7 @@ public sealed partial class TrackMatchCommandService
             await db.SaveChangesAsync(cancellationToken);
         }
         return new(false, TrackMatchCommandFailure.LocalLibraryUnavailable,
-            "The local library is temporarily unavailable. The existing local match was kept; retry after the library refresh succeeds.");
+            "Your media server isn't answering, so the current match was kept. Try again once it does.");
     }
 
     private async Task<bool> LocalLibraryAvailableAsync(

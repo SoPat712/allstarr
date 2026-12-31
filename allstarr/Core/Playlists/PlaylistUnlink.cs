@@ -72,7 +72,7 @@ internal static class PlaylistUnlink
     {
         var link = await db.PlaylistLinks.SingleAsync(item => item.Id == linkId, cancellationToken);
         if (input.ImportMode != link.ImportMode)
-            throw new ArgumentException("This source playlist was imported with different settings before. Import it the same way to link it again.", nameof(input));
+            throw new ArgumentException("This source playlist was imported with different settings before. Import it the same way to link it again.");
         var state = Read(marker);
         link.TargetPlaylistId = state.TargetPlaylistId;
         if (input.TargetPlaylistId == null || string.Equals(input.TargetPlaylistId, state.TargetPlaylistId, StringComparison.Ordinal))

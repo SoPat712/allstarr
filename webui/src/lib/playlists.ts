@@ -358,8 +358,8 @@ export function playlistLinkHelp(publicServices: string[]) {
   const names = [...new Set(publicServices.filter(Boolean))];
   const listed = names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return listed
-    ? `Playlist and album links from ${listed} work, and so do links from the services you've connected. A bare ListenBrainz playlist ID works too.`
-    : "Playlist and album links from the services you've connected work. A bare ListenBrainz playlist ID works too.";
+    ? `Playlist links from ${listed} work, and so do links from the services you've connected. A bare ListenBrainz playlist ID works too.`
+    : "Playlist links from the services you've connected work. A bare ListenBrainz playlist ID works too.";
 }
 
 // Why a first sync stopped, in words someone can act on; an unknown code is shown as it is.

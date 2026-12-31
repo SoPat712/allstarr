@@ -92,7 +92,14 @@ public sealed class PlaylistUrlResolver(
                     context.Policy, context.OperationId, context.CorrelationId, context.Deadline, context.CancellationToken);
             if (resource != null) return new(source, resource, context, context.Account?.AccountId);
             var resolved = await handler!.ResolveUrlAsync(context, uri.AbsoluteUri);
-            if (!resolved.IsSuccess) return NoSource();
+            if (resolved.Error is { } error) return error.Kind switch
+            {
+                ProviderErrorKind.RateLimited or ProviderErrorKind.TransientFailure => new(source, ErrorCode: error.Code,
+                    Error: $"{source.DisplayName} didn't answer, so this link couldn't be read. Try again in a minute."),
+                ProviderErrorKind.Unauthorized or ProviderErrorKind.AccountNeedsReauthentication => new(source, ErrorCode: error.Code,
+                    Error: $"{source.DisplayName} doesn't accept the saved sign-in any more. Sign in again under Sources → Accounts."),
+                _ => NoSource()
+            };
             var value = resolved.RequireValue();
             if (value.ProviderId != source.Id || value.ResourceKind is not (ProviderResourceKind.Playlist or ProviderResourceKind.Album or ProviderResourceKind.Track))
                 return NoSource();

@@ -22,7 +22,7 @@ public sealed partial class LegacyEnvMigrationService
     private const string SyncWasOff =
         "Spotify playlist sync was off in version 2, so this playlist was added paused. Resume it in Playlists when you want it to sync.";
     private const string SpotifyNotConnected =
-        "The Spotify account did not pass its connection check, so this playlist was added paused. Reconnect Spotify in Sources → Accounts, then resume the playlist.";
+        "The Spotify account did not pass its connection check, so this playlist was added paused. Sign in to Spotify again under Sources → Accounts, then resume the playlist.";
     private const string PluginNotice =
         "If the Jellyfin \"Spotify Import\" plugin is still installed and scheduled, it and Allstarr would both write to the same playlists. Turn the plugin's schedule off in Jellyfin.";
 

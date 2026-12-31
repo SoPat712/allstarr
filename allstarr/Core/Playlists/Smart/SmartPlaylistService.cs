@@ -183,7 +183,7 @@ public sealed partial class SmartPlaylistService(IDbContextFactory<AllstarrDbCon
             var all = await LoadAllAsync(db, user, token);
             var (current, version) = all.SingleOrDefault(item => item.Playlist.Id == id) is { Playlist: not null } found ? found : throw new KeyNotFoundException();
             if (expectedRevision != null && expectedRevision != current.Revision)
-                throw new SmartPlaylistConflictException("This smart playlist was changed elsewhere. Reload it and save again.");
+                throw new SmartPlaylistConflictException("This smart playlist was changed somewhere else since you opened it. Copy what you need, then reload the page to edit the new version.");
             var updated = Define(current, request, all.Select(item => item.Playlist));
             if (!await SaveAsync(db, user, updated, version, token)) throw new SmartPlaylistConflictException("This smart playlist changed while saving. Save again.");
             await EnsureSchedulesAsync(db, user, token);

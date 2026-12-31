@@ -30,9 +30,9 @@ public sealed partial class TrackMatchCommandService
         var snapshot = await db.ExternalMetadataSnapshots.SingleOrDefaultAsync(
             item => item.Id == externalSnapshotId, cancellationToken);
         if (snapshot == null)
-            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.NotFound, "Track snapshot was not found");
+            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.NotFound, "This song isn't in the list any more. Reload the page.");
         if (!actor.IsAdministrator && snapshot.OwnerUserId != actor.UserId)
-            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.Forbidden, "Track snapshot is outside your account");
+            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.Forbidden, "This song belongs to another listener's list.");
 
         if (snapshot.ResourceKind != "track" || snapshot.ProviderId == "allstarr")
             return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.Invalid, "A track snapshot is required");
@@ -47,7 +47,7 @@ public sealed partial class TrackMatchCommandService
             var localQuery = (await AccessibleTracksAsync(db, actor, cancellationToken))
                 .Where(item => item.BackendInstanceId == snapshot.BackendInstanceId);
             if (!command.LibraryTrackId.HasValue)
-                return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.Invalid, "LibraryTrackId or BackendItemId is required for a local match");
+                return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.Invalid, "Choose a song from your library to match it with.");
             var localTrack = await localQuery.SingleOrDefaultAsync(item => item.Id == command.LibraryTrackId.Value, cancellationToken);
             if (localTrack == null)
                 return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.NotFound, "Local track was not found");

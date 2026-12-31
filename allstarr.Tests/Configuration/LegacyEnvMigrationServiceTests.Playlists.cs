@@ -34,7 +34,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         Assert.Equal("linked_paused", outcome.Outcome);
         Assert.False(outcome.Enabled);
         Assert.Equal(!spotifyAnswers, outcome.Reason!.Contains(
-            "Reconnect Spotify in Sources → Accounts, then resume the playlist", StringComparison.Ordinal));
+            "Sign in to Spotify again under Sources → Accounts, then resume the playlist", StringComparison.Ordinal));
         Assert.Equal(!syncWasOn, outcome.Reason.Contains("off in version 2", StringComparison.Ordinal));
         await using var db = await _factory.CreateDbContextAsync();
         var link = await db.PlaylistLinks.SingleAsync();

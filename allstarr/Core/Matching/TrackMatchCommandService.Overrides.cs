@@ -165,9 +165,9 @@ public sealed partial class TrackMatchCommandService
             item.Id == externalSnapshotId,
             cancellationToken);
         if (snapshot == null)
-            return new(false, TrackMatchCommandFailure.NotFound, "Track snapshot was not found");
+            return new(false, TrackMatchCommandFailure.NotFound, "This song isn't in the list any more. Reload the page.");
         if (!actor.IsAdministrator && snapshot.OwnerUserId != actor.UserId)
-            return new(false, TrackMatchCommandFailure.Forbidden, "Track snapshot is outside your account");
+            return new(false, TrackMatchCommandFailure.Forbidden, "This song belongs to another listener's list.");
 
         if (snapshot.ResourceKind != "track" || snapshot.ProviderId == "allstarr")
             return new(false, TrackMatchCommandFailure.Invalid, "A track snapshot is required");
@@ -184,7 +184,7 @@ public sealed partial class TrackMatchCommandService
         var record = await ManualTrackOverrides.ForSource(db, snapshot).SingleOrDefaultAsync(item =>
             item.Id == authorityId && item.OwnerUserId == ownerId, cancellationToken);
         if (record == null)
-            return new(false, TrackMatchCommandFailure.NotFound, "Manual decision was not found in this scope");
+            return new(false, TrackMatchCommandFailure.NotFound, "This choice was already undone. Reload the page.");
         var actualKind = record.Decision == ManualOverrideDecision.Reject
             ? ManualTrackAuthorityKind.Rejection
             : record.TargetProviderId != null ? ManualTrackAuthorityKind.ProviderMatch : ManualTrackAuthorityKind.LocalMatch;

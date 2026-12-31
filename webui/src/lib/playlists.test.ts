@@ -367,10 +367,10 @@ describe("service mix links", () => {
 describe("pasted playlist links", () => {
   it("names the services that read public playlists instead of only ListenBrainz", () => {
     expect(playlistLinkHelp(["Spotify", "Apple Music", "ListenBrainz"])).toBe(
-      "Playlist and album links from Spotify, Apple Music and ListenBrainz work, and so do links from the services you've connected. A bare ListenBrainz playlist ID works too.",
+      "Playlist links from Spotify, Apple Music and ListenBrainz work, and so do links from the services you've connected. A bare ListenBrainz playlist ID works too.",
     );
     expect(playlistLinkHelp([])).toBe(
-      "Playlist and album links from the services you've connected work. A bare ListenBrainz playlist ID works too.",
+      "Playlist links from the services you've connected work. A bare ListenBrainz playlist ID works too.",
     );
   });
 });
