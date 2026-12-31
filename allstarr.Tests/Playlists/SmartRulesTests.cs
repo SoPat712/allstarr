@@ -97,6 +97,18 @@ public sealed class SmartRulesTests
         Assert.False(Matches(rules, Song(artist: "Chet Baker")));
     }
 
+    [Theory]
+    [InlineData("Drake feat. Rihanna", "Drake", true)]
+    [InlineData("Drake feat. Rihanna", "rihanna", true)]
+    [InlineData("Drake feat. Rihanna", "Drake feat. Rihanna", true)]
+    [InlineData("Earth, Wind & Fire", "Earth, Wind & Fire", true)]
+    [InlineData("Drake Bell", "Drake", false)]
+    public void AnArtistRuleCountsTheSongsTheyAreAGuestOn(string credit, string artist, bool counts)
+    {
+        Assert.Equal(counts, Matches($$$"""{"all":[{"is":{"artist":"{{{artist}}}"}}]}""", Song(artist: credit)));
+        Assert.Equal(!counts, Matches($$$"""{"all":[{"isNot":{"artist":"{{{artist}}}"}}]}""", Song(artist: credit)));
+    }
+
     [Fact]
     public void PlaylistRulesUseTheNamedPlaylistsSongs()
     {

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Playlists.Smart;
 
@@ -37,6 +38,8 @@ public static class SmartRuleEvaluator
         }
         return SmartRules.Field(condition.Field)!.Type switch
         {
+            SmartFieldType.Text when condition.Field == "artist" && condition.Operator is "is" or "isNot" =>
+                IsBy(condition.Text!, song.Song) == (condition.Operator == "is"),
             SmartFieldType.Text => Text(condition, TextOf(condition.Field, song)),
             SmartFieldType.Tags => Tags(condition, condition.Field == "genre" ? song.Genres : song.Versions),
             SmartFieldType.Number => Number(condition, NumberOf(condition.Field, song)),
@@ -46,6 +49,10 @@ public static class SmartRuleEvaluator
             _ => false
         };
     }
+
+    // A song counts for every artist it credits, guests included, and for a band whose name reads like two of them.
+    private static bool IsBy(string artist, Song song) => song.Artists.Append(song.Artist).Concat(FuzzyMatcher.SplitCredits(song.Artist))
+        .Any(name => artist.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     private static string? TextOf(string field, SmartSong song) => field switch
     {
