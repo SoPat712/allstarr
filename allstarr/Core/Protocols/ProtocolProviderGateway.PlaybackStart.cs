@@ -128,14 +128,15 @@ public sealed partial class ProtocolProviderGateway
     }
 
     /// <summary>
-    /// Notes a source skipped because this song failed there moments ago. A source that lacks the song stays "not found";
-    /// any other failure pauses the song there until the wait it asked for has passed.
+    /// Notes a source skipped because this song failed there moments ago. A source that lacks the song stays "not found",
+    /// and one whose file can't be played, such as a preview, stays "unplayable", since waiting helps with neither. Any
+    /// other failure pauses the song there until the wait it asked for has passed.
     /// </summary>
     private void NoteCooldown(ProtocolExecutionContext protocol, ProviderExecutionContext context, ProviderExternalResourceId track,
         ProviderAudioQuality quality, ProviderError? failure = null)
     {
         if (outcomes == null || (failure ?? outcomes.GetPlaybackCooldownFailure(context, track, quality)) is not { } error) return;
-        if (error.Kind == ProviderErrorKind.NotFound) NoteAttempt(protocol, context.ProviderId, error);
+        if (error.Kind is ProviderErrorKind.NotFound or ProviderErrorKind.IncompatibleMedia) NoteAttempt(protocol, context.ProviderId, error);
         else NoteAttempt(protocol, context.ProviderId, error, paused: true,
             wait: outcomes.GetPlaybackCooldownRemaining(context, track, quality) ?? error.RetryAfter);
     }

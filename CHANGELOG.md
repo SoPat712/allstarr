@@ -90,6 +90,7 @@
 - Lyrics that run more than a second ahead of the music, or behind it, lose to ones that don't. Some were made for another edit of the song with the same length, so Allstarr compares when each line is sung across your sources and goes with most of them.
 - Lyrics with a word starred out completely (`****`) count as censored, so a version that spells it out comes first. Only half-starred words did before.
 - A lyrics source's score under **Sources** goes mostly by what it sends now: word timing, whether it runs in time, and singers and backing vocals when another source has them. Before, a quick source with plain lyrics could come out on top. It takes about half a day to measure, and then **Sort by score** uses it.
+- Picking a source that only has a preview of a song says so every time. Allstarr told apps the source was paused from the second try on, which they show as busy.
 - Allstarr reads much less from your disk when nobody is using it. Every ten minutes it went through every match it had ever made, about 1 GB for 50,000 songs, looking for ones from an older version. After an update it still does; once everything is up to date it looks every six hours.
 - Instrumentals leave **No lyrics** under **Library → Lyrics and covers**. Allstarr goes by the title, or by a lyrics source that says a song has no words. A search there still finds them, in case the source is wrong.
 - Scrobbles name the right MusicBrainz recording for songs in your library. If Jellyfin knew both of a song's MusicBrainz ids, Allstarr sent the one for its place on an album.

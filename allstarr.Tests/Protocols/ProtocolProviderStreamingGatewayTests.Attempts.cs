@@ -52,6 +52,27 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task ASourceWithOnlyAPreviewIsNamedUnplayableOnEveryPlay(bool startPreference)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var preview = Capability("deezer", ProviderOutcome<ProviderStreamLease>.Failure(new(ProviderErrorKind.IncompatibleMedia)));
+        var (gateway, _) = FailoverGateway(preview, Streaming("qobuz", (_, _) => Task.FromResult(AudioResponse())),
+            outcomes: new ProviderRuntimeHealth(clock: new PlaybackHealthClock(clock.GetUtcNow())), clock: clock);
+        for (var play = 0; play < 2; play++)
+        {
+            using var timing = new PlaybackStartTimings(clock);
+            timing.Enter(); timing.Enable();
+            using var response = (await gateway.OpenStreamAsync(startPreference ? StartPreferenceContext("Balanced", clock) : ClientContext(),
+                "deezer", "source-track", ProviderAudioQuality.Any, null))!.Response;
+            var attempt = Assert.Single(timing.Snapshot("completed").Attempts!);
+            Assert.Equal(("deezer", "unplayable", (int?)null), (attempt.Provider, attempt.Outcome, attempt.RetryAfterSeconds));
+        }
+        preview.Verify(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task PlaybackAttemptsKeepTheSourcesThatFailedBeforeOneServed(bool startPreference)
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
