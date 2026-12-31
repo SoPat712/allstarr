@@ -129,7 +129,7 @@ public sealed partial class MusixmatchLyricsCapabilityAdapterTests
         var result = await adapter.FetchLyricsAsync(Context(), LyricsRequest());
 
         Assert.Equal(ProviderErrorKind.AccountNeedsReauthentication, result.Error?.Kind);
-        Assert.Contains("Reconnect", result.Error?.SafeMessage);
+        Assert.Contains("Sign in again under Sources", result.Error?.SafeMessage);
         Assert.Equal("legacy-desktop-token", ParseQuery(Assert.Single(handler.RequestUris))["usertoken"]);
     }
 
