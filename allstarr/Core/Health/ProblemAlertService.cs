@@ -8,6 +8,7 @@ using allstarr.Core.Notifications;
 using allstarr.Core.Operations;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Admin;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,7 +36,8 @@ public sealed record ProblemAlertMessage(int Version, Guid DeliveryId, Guid? Inc
     string Kind, string Severity, string Message, string Action, DateTimeOffset OccurredAt, ProblemAlertDetail? Detail = null);
 
 public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> factory, EncryptedSecretStore secrets,
-    DurableJobQueue jobs, IPlatformClock clock, BackendSelectionAuthority backend, IdentityOptions identity)
+    DurableJobQueue jobs, IPlatformClock clock, BackendSelectionAuthority backend, IdentityOptions identity,
+    IProviderRegistry? registry = null)
 {
     public const string DeliveryJobType = "problem-alert.delivery";
     public const string DestinationPurpose = "problem-alert-destination";
@@ -281,6 +283,7 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         var rows = await db.ProblemIncidents.AsNoTracking().Where(item => item.ScopeKey.StartsWith(scope) && item.Transition > 0 &&
             (item.OwnerUserId == user.Id || item.OwnerUserId == null && user.IsAdmin))
             .OrderByDescending(item => item.LastObservedAt).Take(100).ToArrayAsync(token);
+        var names = await SourceNamesAsync(db, rows.Select(item => item.Resource).ToArray(), token);
         return rows.Select(item => (object)new
         {
             item.Id,
@@ -291,7 +294,7 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             item.ResolvedAt,
             item.LastObservedAt,
             item.Revision,
-            resource = item.Resource,
+            resource = names.GetValueOrDefault(item.Resource),
             detail = JsonSerializer.Deserialize<ProblemAlertDetail>(item.DetailJson, Json),
             message = Message(item.Kind, item.State),
             action = Action(item.Kind)
@@ -633,19 +636,40 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
     internal static Dictionary<string, bool> ReadEvents(NotificationChannelRecord channel) =>
         JsonSerializer.Deserialize<Dictionary<string, bool>>(channel.EventsJson, Json) ?? new(StringComparer.Ordinal);
 
+    // An incident keeps the id of an account or a source; people know it by its name.
+    internal async Task<Dictionary<string, string>> SourceNamesAsync(AllstarrDbContext db, IReadOnlyCollection<string> resources, CancellationToken token)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var ids = new List<Guid>();
+        foreach (var resource in resources)
+            if (Guid.TryParseExact(resource, "N", out var id)) ids.Add(id);
+            else if (ProviderAccountNames.DefaultName(resource, registry) is { } name) names[resource] = name;
+        foreach (var account in await db.ProviderAccounts.AsNoTracking().Where(item => ids.Contains(item.Id)).ToArrayAsync(token))
+        {
+            var name = ProviderAccountNames.DefaultName(account.ProviderId, registry) ?? account.ProviderId;
+            names[account.Id.ToString("N")] = ProviderAccountNames.CustomLabel(account, registry) is { } label && label != name ? $"{name} ({label})" : name;
+        }
+        return names;
+    }
+
     internal static string Action(string kind) => kind switch
     {
-        "provider-login" => "Reconnect the affected source in Sources.",
-        "source-failure" => "Review source health in Sources.",
-        "disk-space" => "Review available capacity in Storage settings.",
-        "health-check" => "Review Health check results.",
-        _ => "Review notification delivery in alert settings."
+        "provider-login" => "Sign in again under Sources → Accounts.",
+        "source-failure" => "Open Sources to see why.",
+        "disk-space" => "Free up some space on it.",
+        "health-check" => "See Settings → Health for the results.",
+        _ => "Manage these under Settings → Alerts."
     };
-    internal static string Message(string kind, string state) => state == "resolved" ? "The problem has resolved." : kind switch
+    internal static string Message(string kind, string state, string? source = null) => state == "resolved" ? kind switch
     {
-        "provider-login" => "A source login needs to be reconnected.",
-        "source-failure" => "A source is repeatedly failing or automatically paused.",
-        "disk-space" => "A writable filesystem is nearly full.",
+        "disk-space" => "The drive Allstarr writes to has enough space again.",
+        "health-check" => "Allstarr's health check passes again.",
+        _ => $"{source ?? "The source"} works again."
+    } : kind switch
+    {
+        "provider-login" => $"{source ?? "A source"} needs you to sign in again.",
+        "source-failure" => $"{source ?? "A source"} keeps failing, or was paused because of it.",
+        "disk-space" => "A drive Allstarr writes to is nearly full.",
         "health-check" => "An Allstarr health check is failing.",
         _ => "This is a test notification from Allstarr."
     };

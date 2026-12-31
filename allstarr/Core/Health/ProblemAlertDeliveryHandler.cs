@@ -36,7 +36,7 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
                 return await FailAsync(db, row, "alert_destination_unavailable", "The notification destination is unavailable.", token);
             return await CancelAsync(db, row, token);
         }
-        var text = goodNews ? listener == null ? null : await listener.RenderAsync(db, row, token) : ProblemText(row);
+        var text = goodNews ? listener == null ? null : await listener.RenderAsync(db, row, token) : await ProblemTextAsync(db, row, token);
         if (text == null) return await CancelAsync(db, row, token);
         row.Attempt = context.Claim.AttemptNumber;
         row.Status = "sending";
@@ -158,13 +158,15 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
         return DurableJobCompletion.Failure(code, error);
     }
 
-    private static NotificationText ProblemText(NotificationDeliveryRecord row)
+    private async Task<NotificationText> ProblemTextAsync(AllstarrDbContext db, NotificationDeliveryRecord row, CancellationToken token)
     {
+        var resource = await db.ProblemIncidents.Where(item => item.Id == row.IncidentId).Select(item => item.Resource).SingleOrDefaultAsync(token);
+        var source = resource == null ? null : (await alerts.SourceNamesAsync(db, [resource], token)).GetValueOrDefault(resource);
         var message = new ProblemAlertMessage(1, row.Id, row.IncidentId, row.Event, row.Kind, row.Severity,
-            ProblemAlertService.Message(row.Kind, row.Event), ProblemAlertService.Action(row.Kind), row.CreatedAt,
+            ProblemAlertService.Message(row.Kind, row.Event, source), ProblemAlertService.Action(row.Kind), row.CreatedAt,
             JsonSerializer.Deserialize<ProblemAlertDetail>(row.DetailJson, ProblemAlertService.Json));
-        var details = message.Detail?.FreeBytes is { } free ? $" Free bytes: {free}. Roots: {string.Join(", ", message.Detail.Roots ?? [])}." :
+        var details = message.Detail?.FreeBytes is { } free ? $" {free / 1073741824d:0.0} GB left on {string.Join(", ", message.Detail.Roots ?? [])}." :
             message.Detail?.HealthSteps is { Length: > 0 } steps ? $" Failed checks: {string.Join(", ", steps)}." : "";
-        return new("Allstarr problem alert", $"Allstarr: {message.Event} ({message.Severity})\n{message.Message}{details}\n{message.Action}", null, message);
+        return new("Allstarr problem alert", $"{message.Message}{details}{(row.Event == "resolved" ? "" : $"\n{message.Action}")}", null, message);
     }
 }

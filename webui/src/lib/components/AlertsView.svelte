@@ -99,6 +99,7 @@
   const thresholds = $derived(thresholdsFromDraft(draft));
   const permittedHosts = $derived(parsePermittedHosts(hosts));
   const openIncidents = $derived(incidents.filter(incident => incident.state === "open"));
+  const aboutSource = (kind: string) => kind.includes("source") || kind === "provider-login";
   const incidentGroups = $derived.by(() => {
     const groups = new Map<string, AlertIncident[]>();
     for (const incident of openIncidents) {
@@ -431,7 +432,7 @@
     {#each incidentGroups as group (group[0].id)}
       <GroupedRow
         count={group.length}
-        summary={group[0].kind.includes("source")
+        summary={aboutSource(group[0].kind)
           ? group.length === 1
             ? "source needs a look"
             : "sources need a look"
@@ -443,9 +444,17 @@
         {#snippet action()}<Button
             variant="outline"
             size="sm"
-            href={group[0].kind.includes("source") ? "#/sources" : "#/settings/health"}
+            href={aboutSource(group[0].kind)
+              ? "#/sources"
+              : group[0].kind === "disk-space"
+                ? "#/settings/storage"
+                : "#/settings/health"}
           >
-            {group[0].kind.includes("source") ? "Review sources" : "Review health"}
+            {aboutSource(group[0].kind)
+              ? "Review sources"
+              : group[0].kind === "disk-space"
+                ? "Review storage"
+                : "Review health"}
           </Button>{/snippet}
         {#snippet members()}{#each group as incident (incident.id)}<ItemRow
               title={incident.resource || incident.message}

@@ -76,7 +76,7 @@ public sealed class ProblemAlertsController(ProblemAlertService alerts, Listener
         catch (ArgumentException exception) { return BadRequest(new { error = exception.Message }); }
         catch (InvalidOperationException exception) when (exception.Message.StartsWith("Wait one minute", StringComparison.Ordinal))
         { return StatusCode(429, new { error = exception.Message }); }
-        catch (InvalidOperationException) { return Conflict(new { error = "Alert settings changed or the action is temporarily unavailable. Reload before retrying." }); }
+        catch (InvalidOperationException) { return Conflict(new { error = "These settings were changed somewhere else. Reload the page, then try again." }); }
     }
 }
 

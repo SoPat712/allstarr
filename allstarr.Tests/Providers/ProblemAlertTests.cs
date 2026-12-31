@@ -386,7 +386,29 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         var recovery = await _jobs.ClaimNextAsync("delivery", [ProblemAlertService.DeliveryJobType]);
         await handler.ExecuteAsync(new(recovery!, services), default);
         Assert.Single(transport.Keys);
-        Assert.Contains("resolved", transport.Bodies[0]);
+        Assert.Contains("again", transport.Bodies[0]);
+    }
+
+    [Fact]
+    public async Task AnAlertNamesItsSourceInsteadOfAnId()
+    {
+        var account = new ProviderAccountRecord { Id = Guid.CreateVersion7(), OwnerUserId = _owner, ProviderId = "qobuz", DisplayName = "Qobuz", Enabled = true };
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.ProviderAccounts.Add(account);
+            await db.SaveChangesAsync();
+        }
+        await Channel(_owner);
+        await _service.ObserveAsync(new("provider-login", account.Id.ToString("N"), _owner, true, "warning", _now), default);
+        var transport = new Transport { Status = HttpStatusCode.NoContent };
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient("problem-alerts")).Returns(() => new HttpClient(transport, false));
+        var handler = new ProblemAlertDeliveryHandler(_factory, _secrets, clients.Object, _service, _clock.Object);
+        using var services = new ServiceCollection().BuildServiceProvider();
+
+        await handler.ExecuteAsync(new((await _jobs.ClaimNextAsync("delivery", [ProblemAlertService.DeliveryJobType]))!, services), default);
+
+        Assert.StartsWith("Qobuz needs you to sign in again.", Assert.Single(transport.Bodies), StringComparison.Ordinal);
     }
 
     [Fact]
