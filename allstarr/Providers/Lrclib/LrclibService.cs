@@ -2,6 +2,8 @@ using allstarr.Core.Caching;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Music;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using allstarr.Models.Lyrics;
@@ -17,6 +19,7 @@ public class LrclibService
     private readonly IApplicationCache _cache;
     private readonly ILogger<LrclibService> _logger;
     private readonly TimeSpan _lyricsTtl;
+    internal const string CachePrefix = "lrclib:automatic:v3:";
     private const string BaseUrl = "https://lrclib.net/api";
     private const double MinimumSearchScore = 60;
     // Services give the length of the same recording up to a few seconds apart.
@@ -47,7 +50,7 @@ public class LrclibService
         }
 
         var song = new RequestedSong(trackName, artistNames, string.Join(", ", artistNames), albumName, durationSeconds);
-        var cacheKey = "lrclib:automatic:v2:" + CacheKeyBuilder.BuildLyricsKey(song.ArtistName, trackName, albumName, durationSeconds);
+        var cacheKey = CachePrefix + CacheKeyBuilder.BuildLyricsKey(song.ArtistName, trackName, albumName, durationSeconds);
         if (ReadCached(await LyricsAwait.CompleteAsync(_cache.GetStringAsync(cacheKey), completion, token)) is { } cached)
             return cached;
         if (completion == LyricsCompletionMode.CacheOnly)
@@ -121,6 +124,7 @@ public class LrclibService
             .Where(result => LyricsCandidateMatcher.Matches(song.Title, song.Artists, song.Album, result.TrackName, result.ArtistName, result.AlbumName))
             .Select(result => (Response: result, Score: Score(song, result)))
             .OrderByDescending(candidate => candidate.Score)
+            .ThenByDescending(candidate => candidate.Response.HasWordSync)
             .ToList();
         var accepted = ranked.Where(candidate => candidate.Score >= MinimumSearchScore).ToList();
         if (accepted.Count == 0)
@@ -132,13 +136,11 @@ public class LrclibService
         var (best, bestScore) = accepted[0];
         _logger.LogDebug("Found lyrics via search for {Artist} - {Track} (ID: {Id}, score: {Score:F1}, synced: {HasSynced})",
             song.ArtistName, song.Title, best.Id, bestScore, !string.IsNullOrEmpty(best.SyncedLyrics));
-        var lyrics = ToLyricsInfo(best, song);
-        lyrics.Versions = accepted
+        return WithVersions(accepted
             .Select(candidate => ToLyricsInfo(candidate.Response, song))
             .DistinctBy(version => LyricsVersions.SourceId("lrclib", version.Metadata))
             .Take(5)
-            .ToArray();
-        return lyrics;
+            .ToArray());
     }
 
     private double Score(RequestedSong song, LrclibResponse result)
@@ -178,9 +180,14 @@ public class LrclibService
                 lyrics.TrackName ?? song.Title, lyrics.ArtistName ?? song.ArtistName, lyrics.AlbumName))
             return null;
 
-        var result = ToLyricsInfo(lyrics, song);
-        result.Versions = [ToLyricsInfo(lyrics, song)];
-        return result;
+        return WithVersions([ToLyricsInfo(lyrics, song)]);
+    }
+
+    private static LyricsInfo WithVersions(IReadOnlyList<LyricsInfo> versions)
+    {
+        var best = versions[0].Copy();
+        best.Versions = versions;
+        return best;
     }
 
     private static int CountArtists(string artistString)
@@ -234,20 +241,27 @@ public class LrclibService
     private static bool IsAnotherEdit(RequestedSong song, LrclibResponse result) =>
         song.DurationSeconds > 0 && result.Duration is > 0 && Math.Abs(result.Duration.Value - song.DurationSeconds) > SameEditSeconds;
 
-    private static LyricsInfo ToLyricsInfo(LrclibResponse lyrics, RequestedSong song) => new()
+    private static LyricsInfo ToLyricsInfo(LrclibResponse lyrics, RequestedSong song)
     {
-        Id = lyrics.Id,
-        TrackName = lyrics.TrackName ?? song.Title,
-        ArtistName = lyrics.ArtistName ?? song.ArtistName,
-        AlbumName = lyrics.AlbumName ?? song.Album,
-        Duration = lyrics.Duration.HasValue ? (int)Math.Round(lyrics.Duration.Value) : song.DurationSeconds,
-        Instrumental = lyrics.Instrumental,
-        PlainLyrics = lyrics.PlainLyrics,
         // The words of a radio edit are right for the album version too, but its times aren't.
-        SyncedLyrics = IsAnotherEdit(song, lyrics) && !string.IsNullOrEmpty(lyrics.PlainLyrics) ? null : lyrics.SyncedLyrics,
-        Metadata = new(lyrics.Id > 0 ? lyrics.Id.ToString(CultureInfo.InvariantCulture) : null, lyrics.TrackName, lyrics.ArtistName,
-            lyrics.AlbumName, lyrics.Duration.HasValue ? (long)Math.Round(lyrics.Duration.Value * 1000) : null)
-    };
+        var wrongTimes = IsAnotherEdit(song, lyrics) && !string.IsNullOrEmpty(lyrics.PlainLyrics);
+        var words = !wrongTimes && lyrics is { HasWordSync: true, Lyricsfile: { } file } ? Lyricsfile.ReadLines(file) : null;
+        return new()
+        {
+            Id = lyrics.Id,
+            TrackName = lyrics.TrackName ?? song.Title,
+            ArtistName = lyrics.ArtistName ?? song.ArtistName,
+            AlbumName = lyrics.AlbumName ?? song.Album,
+            Duration = lyrics.Duration.HasValue ? (int)Math.Round(lyrics.Duration.Value) : song.DurationSeconds,
+            Instrumental = lyrics.Instrumental,
+            PlainLyrics = lyrics.PlainLyrics,
+            SyncedLyrics = wrongTimes ? null : lyrics.SyncedLyrics,
+            TimedLines = words,
+            Revision = words == null ? null : "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(lyrics.Lyricsfile!))),
+            Metadata = new(lyrics.Id > 0 ? lyrics.Id.ToString(CultureInfo.InvariantCulture) : null, lyrics.TrackName, lyrics.ArtistName,
+                lyrics.AlbumName, lyrics.Duration.HasValue ? (long)Math.Round(lyrics.Duration.Value * 1000) : null)
+        };
+    }
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -266,5 +280,7 @@ public class LrclibService
         public bool Instrumental { get; set; }
         public string? PlainLyrics { get; set; }
         public string? SyncedLyrics { get; set; }
+        public bool HasWordSync { get; set; }
+        public string? Lyricsfile { get; set; }
     }
 }

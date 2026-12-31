@@ -1,3 +1,4 @@
+using allstarr.Providers.Lrclib;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -148,7 +149,7 @@ internal static class StoredItemLyrics
     {
         try
         {
-            var cached = await cache.GetStringAsync("lrclib:automatic:v2:" + CacheKeyBuilder.BuildLyricsKey(
+            var cached = await cache.GetStringAsync(LrclibService.CachePrefix + CacheKeyBuilder.BuildLyricsKey(
                 string.Join(", ", Artists(lookup)), lookup.Title, lookup.Album, lookup.Duration ?? 0));
             var info = cached == null ? null : JsonSerializer.Deserialize<LyricsInfo>(cached, ClientApiContract.JsonOptions);
             if (info != null) info.Duration = lookup.Duration ?? 0;

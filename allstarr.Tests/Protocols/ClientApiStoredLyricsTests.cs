@@ -1,3 +1,4 @@
+using allstarr.Providers.Lrclib;
 using allstarr.Core.Caching;
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -59,7 +60,7 @@ public sealed class ClientApiStoredLyricsTests
     {
         var cache = new TestMemoryApplicationCache();
         var song = new Song { Title = "Track", Artist = "Artist", ExplicitContentLyrics = 3 };
-        await cache.SetStringAsync("lrclib:automatic:v2:" + CacheKeyBuilder.BuildLyricsKey("Artist", "Track", "", 0),
+        await cache.SetStringAsync(LrclibService.CachePrefix + CacheKeyBuilder.BuildLyricsKey("Artist", "Track", "", 0),
             JsonSerializer.Serialize(new LyricsInfo { PlainLyrics = "Unverified words" }));
         var policy = new EffectiveProviderPolicySnapshot(ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty
             .Add(ProviderCapabilityKind.Lyrics, ["lrclib"]), ImmutableHashSet<string>.Empty, "lossless", .07)

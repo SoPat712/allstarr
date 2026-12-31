@@ -1,5 +1,6 @@
 using allstarr.Providers.Lrclib;
 using allstarr.Core.Caching;
+using allstarr.Core.Music;
 using System.Net;
 using System.Text.Json;
 using allstarr.Core.Providers.Lyrics;
@@ -193,6 +194,56 @@ public class LrclibServiceTests
     }
 
     [Fact]
+    public async Task WordTimesComeFromTheLyricsfile()
+    {
+        const string lyricsfile = """
+            version: '1.0'
+            metadata:
+              title: Track
+              artist: Artist
+              instrumental: false
+            lines:
+            - text: Hello again, you
+              start_ms: 1000
+              end_ms: 3000
+              words:
+              - text: 'Hello '
+                start_ms: 1000
+              - text: 'again, '
+                start_ms: 1400
+                end_ms: 2100
+              - text: you
+                start_ms: 2200
+            - text: Goodbye
+              start_ms: 3000
+            """;
+        SetupSearch(JsonSerializer.Serialize(new object[]
+        {
+            new { id = 1, trackName = "Track", artistName = "Artist", duration = 180, syncedLyrics = "[00:01.00]Hello again, you" },
+            new { id = 2, trackName = "Track", artistName = "Artist", duration = 180, syncedLyrics = "[00:01.00]Hello again, you", hasWordSync = true, lyricsfile }
+        }));
+
+        var result = await ReadAsync(CreateService(), "Track", "Artist", "Album");
+
+        Assert.Equal(2, result!.Id);
+        var rich = RichLyricsMapper.Map(result)!;
+        Assert.Equal("word", rich.Format);
+        Assert.Equal([(1000L, (long?)1400L, "Hello "), (1400L, 2100L, "again, "), (2200L, 3000L, "you")],
+            rich.Lines[0].Words.Select(word => (word.StartMs, word.EndMs, word.Text)));
+    }
+
+    [Fact]
+    public async Task ABrokenLyricsfileLeavesTheLineTimes()
+    {
+        SetupSearch("""[{"id":1,"trackName":"Track","artistName":"Artist","duration":180,"syncedLyrics":"[00:01.00]Hello","hasWordSync":true,"lyricsfile":"lines: [text: 'open"}]""");
+
+        var result = await ReadAsync(CreateService(), "Track", "Artist", "Album");
+
+        Assert.Equal("[00:01.00]Hello", result!.SyncedLyrics);
+        Assert.Null(result.TimedLines);
+    }
+
+    [Fact]
     public async Task GetLyricsAsync_CachesAllVersionsWithTheSharedLyricsTtl()
     {
         var values = new Dictionary<string, string>();
@@ -213,7 +264,7 @@ public class LrclibServiceTests
         _handler.Protected().Verify("SendAsync", Times.Once(),
             ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>());
         _mockCache.Verify(cache => cache.SetStringAsync(
-            "lrclib:automatic:v2:" + CacheKeyBuilder.BuildLyricsKey("Artist", "Track", "Album", 180),
+            LrclibService.CachePrefix + CacheKeyBuilder.BuildLyricsKey("Artist", "Track", "Album", 180),
             It.IsAny<string>(), new CacheSettings().LyricsTTL), Times.Once());
     }
 
@@ -287,7 +338,7 @@ public class LrclibServiceTests
         Assert.All(requestedUris, uri => Assert.Contains("track_name=Mapped", uri.Query, StringComparison.Ordinal));
         Assert.Equal("complete lyrics", result?.PlainLyrics);
         _mockCache.Verify(cache => cache.SetStringAsync(
-            "lrclib:automatic:v2:" + cacheKey,
+            LrclibService.CachePrefix + cacheKey,
             It.Is<string>(value => IsCompleteLyricsJson(value)),
             new CacheSettings().LyricsTTL), Times.Once());
     }

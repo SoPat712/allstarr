@@ -20,7 +20,7 @@ Allstarr looks for lyrics in one order for the whole household, which you set in
 | 12 | QQ Music Lyrics | Nothing |
 | 13 | Kugou Lyrics | Nothing |
 | 14 | LRCMux | Nothing |
-| 15 | LRCLib | Nothing |
+| 15 | LRCLib | Nothing; word times where a song has them, line times otherwise |
 | 16 | Unison | Nothing |
 | 17 | Genius | Nothing; plain lyrics only |
 | 18 | SpicyLyrics | A free server key, connected in Sources → Accounts, and a known Spotify track |

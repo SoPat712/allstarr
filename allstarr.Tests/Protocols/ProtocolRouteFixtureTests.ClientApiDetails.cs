@@ -1,3 +1,4 @@
+using allstarr.Providers.Lrclib;
 using allstarr.Core.Caching;
 using System.Net;
 using System.Text.Json;
@@ -174,7 +175,7 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
         var recording = await SeedClientDetailsAsync(factory, "listener", "cached", personal: false);
         var cache = factory.Services.GetRequiredService<IApplicationCache>();
-        var key = "lrclib:automatic:v2:" + CacheKeyBuilder.BuildLyricsKey("Stored artist", "Stored song", "", 0);
+        var key = LrclibService.CachePrefix + CacheKeyBuilder.BuildLyricsKey("Stored artist", "Stored song", "", 0);
         if (source == "lrclib") await cache.SetStringAsync(key,
             JsonSerializer.Serialize(new allstarr.Models.Lyrics.LyricsInfo { Source = source, PlainLyrics = "Stored words" }, ClientApiContract.JsonOptions));
         else

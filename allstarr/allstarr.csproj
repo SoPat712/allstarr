@@ -45,6 +45,7 @@
         <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.150.1" />
         <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
         <PackageReference Include="TagLibSharp" Version="2.3.0" />
+        <PackageReference Include="YamlDotNet" Version="18.1.2" />
     </ItemGroup>
 
     <!-- The build generates documentation only so it can report unused usings (see Directory.Build.props). The

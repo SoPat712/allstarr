@@ -64,7 +64,7 @@ public static class ApplicationCachePolicyRegistry
         if (CacheKeyBuilder.IsMediaAssetPayloadKey(key) ||
             StartsWithAny(key, "media:descriptor:v5:", "playlist:artwork-descriptor:v1:", "artwork:image:v1:"))
             category = ApplicationCacheCategory.Artwork;
-        if (StartsWithAny(key, "lyrics:v2:", "lyrics:v3:", "lyrics:v4:", "lyrics:v5:", "lyrics:translation:v3:", "lrclib:automatic:v2:", "lyrics:miss:v1:"))
+        if (StartsWithAny(key, "lyrics:v2:", "lyrics:v3:", "lyrics:v4:", "lyrics:v5:", "lyrics:translation:v3:", "lrclib:automatic:v2:", "lrclib:automatic:v3:", "lyrics:miss:v1:"))
             category = ApplicationCacheCategory.Lyrics;
         if (StartsWithAny(
                 key,

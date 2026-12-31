@@ -1,3 +1,4 @@
+using allstarr.Providers.Lrclib;
 using allstarr.Core.Caching;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
@@ -14,7 +15,7 @@ internal sealed class ObservedLyricsCache(IApplicationCache cache, Action<string
     {
         observe(key);
         var value = await cache.GetStringAsync(key);
-        if (value != null && key.StartsWith("lrclib:automatic:v2:", StringComparison.Ordinal))
+        if (value != null && key.StartsWith(LrclibService.CachePrefix, StringComparison.Ordinal))
         {
             try
             {

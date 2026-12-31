@@ -45,7 +45,7 @@ public sealed class FileMediaApplicationCacheTests : IAsyncLifetime
     [InlineData("lyrics:v3:lyricsplus:fixture")]
     [InlineData("lyrics:v3:musixmatch:fixture")]
     [InlineData("lyrics:v4:musixmatch:fixture")]
-    [InlineData("lrclib:automatic:v2:lyrics:v2:fixture")]
+    [InlineData("lrclib:automatic:v3:lyrics:v2:fixture")]
     [InlineData("lyrics:miss:v1:fixture")]
     public void NewLyricsNamespacesKeepTheMediaTier(string key)
     {
