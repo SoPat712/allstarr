@@ -48,7 +48,9 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
 
     internal readonly record struct AudioSample(string Provider, string Codec, int? BitDepth, int? SampleRate, int? Bitrate);
 
-    internal readonly record struct SongCheck(string Provider, string Capability, string Song, bool Found, DateTimeOffset At);
+    internal readonly record struct SongCheck(string Provider, string Capability, string Song, bool Found, DateTimeOffset At, double? Quality = null);
+
+    private sealed record SongsAnswered(int Found, int Tried, double? Quality);
 
     internal readonly record struct RealPlay(string Provider, bool Succeeded, bool Cached, long StartMilliseconds);
 
@@ -107,7 +109,7 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
         try
         {
             if (JsonSerializer.Deserialize<ProviderCoverageResult>(json) is { } result)
-                songs.Add(new(result.Provider, result.Capability, result.Song, result.Found, result.At));
+                songs.Add(new(result.Provider, result.Capability, result.Song, result.Found, result.At, result.Quality));
         }
         catch (JsonException) { }
     }
@@ -243,7 +245,8 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
             .ToDictionary(group => group.Key, group =>
             {
                 var latest = group.GroupBy(song => song.Song).Select(song => song.MaxBy(item => item.At)).ToArray();
-                return (Found: latest.Count(song => song.Found), Tried: latest.Length);
+                var quality = latest.Select(song => song.Quality).OfType<double>().ToArray();
+                return new SongsAnswered(latest.Count(song => song.Found), latest.Length, quality.Length >= MinimumSongs ? quality.Average() : null);
             });
         var real = plays.GroupBy(play => play.Provider, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group =>
@@ -259,8 +262,7 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
                 var sourceSamples = audio.GetValueOrDefault(provider.Key) ?? [];
                 var quality = Quality(sourceSamples);
                 (double Earned, int Ceiling)? qualityValue = quality == null ? null : QualityValue(quality, sourceSamples, target);
-                (int Found, int Tried)? Songs(string capability) =>
-                    found.TryGetValue((provider.Key.ToLowerInvariant(), capability), out var result) ? result : null;
+                SongsAnswered? Songs(string capability) => found.GetValueOrDefault((provider.Key.ToLowerInvariant(), capability));
                 var plays = real.GetValueOrDefault(provider.Key);
                 // A source that plays audio is rated on playing it. Its other features are rated separately below.
                 var streaming = rows.Where(check => check.Capability == "streaming").ToArray();
@@ -275,7 +277,8 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
                         {
                             "streaming" => Parts(capability, now, qualityValue, true, Songs("streaming"), plays),
                             "download" => Parts(capability, now, qualityValue, false, Songs("streaming")),
-                            "lyrics" => Parts(capability, now, null, true, Songs("lyrics")),
+                            "lyrics" => Parts(capability, now, Songs("lyrics")?.Quality is { } sent ? (sent, 100) : null, true, Songs("lyrics"),
+                                lyrics: true),
                             _ => Parts(capability, now)
                         };
                         return new ProviderCapabilityScore(group.Key, Score(capabilityParts), Uptime(capability), capability.Length,
@@ -301,7 +304,7 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
     // download, so its time doesn't count. Playing and downloading also earn a share for the quality delivered, with a
     // ceiling for lossy sources however dependable they are.
     private static ProviderScoreParts? Parts(IReadOnlyCollection<Check> rows, DateTimeOffset now, (double Earned, int Ceiling)? quality = null,
-        bool speedCounts = true, (int Found, int Tried)? songs = null, RealPlayStats? plays = null)
+        bool speedCounts = true, SongsAnswered? songs = null, RealPlayStats? plays = null, bool lyrics = false)
     {
         if (rows.Count < MinimumChecks) return null;
         var recent = now.AddDays(-7);
@@ -324,6 +327,8 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
         var songsCount = songs is { Tried: >= MinimumSongs };
         var (reliabilityShare, speedShare, qualityShare, coverageShare) = (speedCounts, quality != null, songsCount) switch
         {
+            // Any source answers quickly enough for lyrics, so what it sends counts most.
+            (true, true, true) when lyrics => (30, 10, 40, 20),
             (true, true, true) => (40, 15, 25, 20),
             (true, true, false) => (50, 20, 30, 0),
             (true, false, true) => (60, 15, 0, 25),
@@ -334,7 +339,7 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
             (false, false, false) => (100, 0, 0, 0)
         };
         var qualityEarned = quality?.Earned ?? 0;
-        var coverageEarned = songsCount ? (double)songs!.Value.Found / songs.Value.Tried : 0;
+        var coverageEarned = songsCount ? (double)songs!.Found / songs.Tried : 0;
         var total = (int)Math.Round(reliabilityShare * reliability + speedShare * speed + qualityShare * qualityEarned + coverageShare * coverageEarned);
         var speedPoints = (int)Math.Round(speedShare * speed);
         var qualityPoints = (int)Math.Round(qualityShare * qualityEarned);

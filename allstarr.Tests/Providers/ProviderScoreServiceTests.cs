@@ -232,6 +232,18 @@ public sealed class ProviderScoreServiceTests
         Assert.Equal(6, lyrics.Parts!.Coverage);
     }
 
+    [Fact]
+    public void WhatALyricsSourceSendsCountsMostOnceEnoughSongsWereCompared()
+    {
+        int? Score(int compared, double quality) => Assert.Single(Assert.Single(Scores(
+            Enumerable.Range(0, 25).Select(day => Row("l", day, true, 200, "lyrics")),
+            songs: Songs("l", "lyrics", 25, 0).Select((song, index) => index < compared ? song with { Quality = quality } : song))).Capabilities).Score;
+
+        Assert.Equal(100, Score(19, 0.5));
+        Assert.Equal(80, Score(20, 0.5));
+        Assert.Equal(100, Score(20, 1));
+    }
+
     private static IEnumerable<ProviderScoreService.RealPlay> Plays(string provider, int completed, int failed, long start = 3000, bool cached = false) =>
         Enumerable.Range(0, completed).Select(_ => new ProviderScoreService.RealPlay(provider, true, cached, start))
             .Concat(Enumerable.Range(0, failed).Select(_ => new ProviderScoreService.RealPlay(provider, false, cached, start)));

@@ -2,15 +2,21 @@ using allstarr.Core.ListeningHistory;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
+using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
+using allstarr.Models.Lyrics;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Providers;
 
-public sealed record ProviderCoverageResult(string Provider, string Capability, string Song, bool Found, DateTimeOffset At);
+public sealed record ProviderCoverageResult(string Provider, string Capability, string Song, bool Found, DateTimeOffset At)
+{
+    /// <summary>For lyrics: how good the source's best version is, 0 to 1, beside what the others sent for the same song.</summary>
+    public double? Quality { get; init; }
+}
 
 /// <summary>Asks each source for a rotating sample of the household's most-played songs, so its score can say whether it has them.</summary>
 public sealed class ProviderCoverageRunner(
@@ -128,13 +134,19 @@ public sealed class ProviderCoverageRunner(
                 song = song with { DurationSeconds = (int)Math.Round(length / 1000d) };
             // Several lyrics sources tell songs apart by their length and answer "no lyrics" at once without it, so a
             // song whose length isn't known says nothing about lyrics.
-            if (song.DurationSeconds is > 0)
+            if (song.DurationSeconds is > 0 and var seconds)
+            {
+                var sent = new Dictionary<string, LyricsInfo?>(StringComparer.OrdinalIgnoreCase);
                 foreach (var provider in askLyrics)
                 {
-                    var found = await HasLyricsAsync(Context(), provider, recording, key, song, token);
-                    Note($"{provider}/lyrics", key, found != null);
-                    if (found is { } has) results.Add(new(provider, "lyrics", key, has, time.GetUtcNow()));
+                    var (answered, found) = await AskLyricsAsync(Context(), provider, recording, key, song, token);
+                    Note($"{provider}/lyrics", key, answered);
+                    if (answered) sent[provider] = found;
                 }
+                var quality = CompareLyrics(sent, seconds);
+                results.AddRange(sent.Select(item => new ProviderCoverageResult(item.Key, "lyrics", key, item.Value != null, time.GetUtcNow())
+                { Quality = quality.TryGetValue(item.Key, out var known) ? known : null }));
+            }
             await SaveAsync(results, token);
         }
         var cutoff = time.GetUtcNow() - RetainFor;
@@ -147,24 +159,43 @@ public sealed class ProviderCoverageRunner(
     // A source that can't answer says nothing about what it has, and its reliability score already reflects the failure.
     // Most lyrics sources find a song by its title and artist, and are asked that way, as a lyrics request asks them. One
     // that reads by its own id can only be asked about a song Allstarr has linked to it.
-    private async Task<bool?> HasLyricsAsync(ProtocolExecutionContext context, string provider, Guid? recording, string key, PoolSong song,
-        CancellationToken token)
+    private async Task<(bool Answered, LyricsInfo? Lyrics)> AskLyricsAsync(ProtocolExecutionContext context, string provider, Guid? recording,
+        string key, PoolSong song, CancellationToken token)
     {
         try
         {
+            ProviderLyricsResult? result;
             if (ProtocolLyricsResolver.SearchLookupId(provider, key) is { } searched)
-                return await providers.GetLyricsAsync(context, provider, searched, null, song.Title, [song.Artist], song.Album,
-                    song.DurationSeconds, song.Isrc).WaitAsync(Patience, token) != null;
-            if (recording is not { } known) return null;
-            return await providers.GetRecordingLyricsAsync(context, provider, known, null, song.Title, [song.Artist], song.Album,
-                song.DurationSeconds, isrc: song.Isrc).WaitAsync(Patience, token) != null;
+                result = await providers.GetLyricsAsync(context, provider, searched, null, song.Title, [song.Artist], song.Album,
+                    song.DurationSeconds, song.Isrc).WaitAsync(Patience, token);
+            else if (recording is { } known)
+                result = await providers.GetRecordingLyricsAsync(context, provider, known, null, song.Title, [song.Artist], song.Album,
+                    song.DurationSeconds, isrc: song.Isrc).WaitAsync(Patience, token);
+            else return (false, null);
+            return (true, result == null ? null : LyricsVersions.Map(result, provider, song.DurationSeconds));
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
             // Only the kind of failure: a message could name an address or an account.
             logger?.LogDebug("Song check could not ask {Provider} for lyrics ({Failure})", provider, error.GetType().Name);
-            return null;
+            return (false, null);
         }
+    }
+
+    // A version loses something for singers and backing vocals only when another source has them, since most songs have
+    // none to show.
+    internal static IReadOnlyDictionary<string, double> CompareLyrics(IReadOnlyDictionary<string, LyricsInfo?> sent, int seconds)
+    {
+        var versions = sent.Where(item => item.Value != null).SelectMany(item => LyricsVersions.Candidates(item.Key, item.Value)
+            .Select(version => new ProtocolLyricsCandidate(item.Key, version)));
+        var best = ProtocolLyricsResolver.Assess(versions, new() { Duration = seconds }).Where(item => item.Assessment != null)
+            .GroupBy(item => item.SourceId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(source => source.Key, source => source.Max(item => item.Assessment)!, StringComparer.OrdinalIgnoreCase);
+        var singers = best.Values.Any(score => score.HasSecondVoice);
+        var backing = best.Values.Any(score => score.HasBackingVocals);
+        return best.ToDictionary(source => source.Key, source => Math.Round(Math.Max(0, source.Value.Score -
+            (singers && !source.Value.HasSecondVoice ? 0.1 : 0) - (backing && !source.Value.HasBackingVocals ? 0.1 : 0)), 3),
+            StringComparer.OrdinalIgnoreCase);
     }
 
     private async Task SaveAsync(IReadOnlyList<ProviderCoverageResult> results, CancellationToken token)

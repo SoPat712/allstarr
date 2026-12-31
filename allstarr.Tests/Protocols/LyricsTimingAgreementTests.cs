@@ -1,5 +1,6 @@
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
+using allstarr.Core.Providers;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
 using allstarr.Providers.Contracts;
@@ -30,6 +31,24 @@ public sealed class LyricsTimingAgreementTests
         Assert.DoesNotContain(Assess(("lrcmux", 600, true), ("lrclib", 0, false), ("spotify", 0, false)), Marked);
 
         static bool Marked(ProtocolLyricsCandidate item) => item.Assessment!.Reasons.Contains("timing_differs");
+    }
+
+    [Fact]
+    public void ASourcesLyricsAreJudgedBesideWhatTheOthersSentForTheSong()
+    {
+        var sent = new Dictionary<string, LyricsInfo?>
+        {
+            ["lrcred"] = Sung("lrcred", 0, true, backing: true),
+            ["lrcmux"] = Sung("lrcmux", 0, true),
+            ["lrclib"] = Sung("lrclib", 0, false),
+            ["qqlyrics"] = Sung("qqlyrics", 2500, true),
+            ["genius"] = null
+        };
+
+        var quality = ProviderCoverageRunner.CompareLyrics(sent, 120);
+
+        Assert.Equal([("lrclib", 0.6), ("lrcmux", 0.9), ("lrcred", 1.0), ("qqlyrics", 0.55)],
+            quality.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => (item.Key, item.Value)));
     }
 
     private static IReadOnlyList<ProtocolLyricsCandidate> Assess(params (string Source, int Late, bool Words)[] versions) =>

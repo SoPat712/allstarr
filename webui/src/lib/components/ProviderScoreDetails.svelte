@@ -73,7 +73,19 @@
                 },
               ]
             : []),
-          ...(score.quality || qualityCounts
+          ...(capability === "lyrics"
+            ? [
+                {
+                  label: "How good they are",
+                  counted: qualityCounts,
+                  note: "Still measuring",
+                  points: parts.quality,
+                  outOf: parts.qualityOutOf,
+                  detail: "Timing, singers and backing vocals, next to other sources",
+                },
+              ]
+            : []),
+          ...(capability !== "lyrics" && (score.quality || qualityCounts)
             ? [
                 {
                   label: "Quality",
