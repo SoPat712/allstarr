@@ -86,8 +86,7 @@ public sealed class LyricsRefreshService(LyricsRefreshStore store, IDbContextFac
                         var candidates = await lyrics.FindAllAsync(context, song, state.CanonicalRecordingId.ToString("N"),
                             new ProtocolLyricsSources { OnlySourceId = source, ReadOnly = true });
                         var ranked = ProtocolLyricsResolver.Assess(candidates, song, snapshot.DurationMs)
-                            .Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Ranked)
-                            .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
+                            .Where(candidate => candidate.Assessment != null).MaxBy(candidate => candidate.Assessment);
                         if (LyricsQuality.Better(ranked?.Assessment, best?.Assessment)) best = ranked;
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
@@ -98,8 +97,7 @@ public sealed class LyricsRefreshService(LyricsRefreshStore store, IDbContextFac
                     var cached = await lyrics.FindAllAsync(context, song, state.CanonicalRecordingId.ToString("N"),
                         new ProtocolLyricsSources { CacheOnly = true, ReadOnly = true });
                     var ranked = ProtocolLyricsResolver.Assess(cached, song, snapshot.DurationMs)
-                        .Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Ranked)
-                        .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
+                        .Where(candidate => candidate.Assessment != null).MaxBy(candidate => candidate.Assessment);
                     if (LyricsQuality.Better(ranked?.Assessment, best?.Assessment)) best = ranked;
                 }
                 checkedSongs++;

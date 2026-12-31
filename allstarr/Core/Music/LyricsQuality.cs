@@ -3,12 +3,24 @@ using allstarr.Models.Lyrics;
 
 namespace allstarr.Core.Music;
 
-internal sealed record LyricsScore(double Score, IReadOnlyList<string> Reasons, int LineCount = 0)
+internal sealed record LyricsScore(double Score, IReadOnlyList<string> Reasons, int LineCount = 0) : IComparable<LyricsScore>
 {
+    // The lines say who sings them, for more than one singer. Apps put a duet's voices on two sides.
+    internal bool HasSecondVoice { get; init; }
     // The small lift a source gets when listeners often pick it (see LyricsPickShares). It only orders versions
     // against each other and is never stored with a payload's score.
     internal double PickBonus { get; init; }
     internal double Ranked => Score + PickBonus;
+
+    // Orders versions of the same song's lyrics, the better one last.
+    public int CompareTo(LyricsScore? other)
+    {
+        if (other == null) return 1;
+        var order = Score.CompareTo(other.Score);
+        if (order == 0) order = HasSecondVoice.CompareTo(other.HasSecondVoice);
+        if (order == 0) order = PickBonus.CompareTo(other.PickBonus);
+        return order == 0 ? LineCount.CompareTo(other.LineCount) : order;
+    }
 }
 
 internal static class LyricsQuality
@@ -59,11 +71,11 @@ internal static class LyricsQuality
             reasons.Add("censored_words");
         }
         reasons.Add("non_empty_lines");
-        return new(Math.Clamp(score, 0, 1), reasons, lines.Length);
+        return new(Math.Clamp(score, 0, 1), reasons, lines.Length)
+        { HasSecondVoice = lines.Select(line => line.Voice).OfType<string>().Distinct().Skip(1).Any() };
     }
 
-    internal static bool Better(LyricsScore? candidate, LyricsScore? current) => candidate != null &&
-        (current == null || candidate.Ranked > current.Ranked || candidate.Ranked == current.Ranked && candidate.LineCount > current.LineCount);
+    internal static bool Better(LyricsScore? candidate, LyricsScore? current) => candidate != null && candidate.CompareTo(current) > 0;
 
     // A version that is already marked down (out of time, run together, censored) or has no lyrics gets no lift, and
     // the lift stays below the smallest step between clean versions (0.05), so it never lifts a version past a better

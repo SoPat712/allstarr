@@ -332,8 +332,7 @@ public sealed partial class ProtocolLyricsResolver
     }
 
     private static ProtocolLyricsCandidate? Best(IEnumerable<ProtocolLyricsCandidate> candidates) =>
-        candidates.Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Ranked)
-            .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
+        candidates.Where(candidate => candidate.Assessment != null).MaxBy(candidate => candidate.Assessment);
 
     private static ProtocolLyricsCandidate? BestVersion(string provider, LyricsInfo? lyrics, Song song, long? recordingDurationMs,
         LyricsPickShares picks) => Best(LyricsVersions.Candidates(provider, lyrics).Select(version =>

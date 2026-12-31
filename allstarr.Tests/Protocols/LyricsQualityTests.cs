@@ -1,6 +1,7 @@
 using allstarr.Core.Music;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
+using allstarr.Providers.Contracts;
 
 namespace allstarr.Tests;
 
@@ -62,6 +63,25 @@ public sealed class LyricsQualityTests
         Assert.Equal(2, longCopy.LineCount);
         Assert.True(LyricsQuality.Better(longCopy, shortCopy));
         Assert.Contains("non_empty_lines", longCopy.Reasons);
+    }
+
+    [Fact]
+    public void ASecondSingerCountsBeforeListenerPicksAndLinesButAfterTiming()
+    {
+        var song = new Song { Duration = 120 };
+        var duet = Score(true, "v1", "v2");
+        var longer = LyricsQuality.WithPickBonus(Score(true, null, null, null), LyricsPickShares.MaximumBonus);
+        Assert.True(LyricsQuality.Better(duet, longer));
+        Assert.False(LyricsQuality.Better(longer, duet));
+        Assert.False(LyricsQuality.Better(Score(true, "v1", "v1"), Score(true, null, null)));
+        Assert.True(LyricsQuality.Better(longer, Score(false, "v1", "v2")));
+
+        LyricsScore Score(bool words, params string?[] voices) => LyricsQuality.Evaluate(new LyricsInfo
+        {
+            SyncedLyrics = "[01:40]Two words",
+            TimedLines = voices.Select((voice, index) => new ProviderLyricsTimedLine("Two words", TimeSpan.FromSeconds(100 + index), TimeSpan.FromSeconds(1),
+                words ? [new("Two ", TimeSpan.FromSeconds(100 + index)), new("words", TimeSpan.FromSeconds(100.5 + index))] : null, voice: voice)).ToArray()
+        }, song)!;
     }
 
     [Theory]

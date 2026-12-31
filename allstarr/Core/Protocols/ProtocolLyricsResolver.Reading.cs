@@ -261,9 +261,8 @@ public sealed partial class ProtocolLyricsResolver
             if (!LyricsQuality.CanImprove(id, rank, best?.Assessment?.Ranked ?? -1, bestRank, song, durationMs, picks.Bonus(id))) continue;
             var lyrics = localResults.TryGetValue(id, out var local) ? local : await ReadOneAsync(request, id);
             var candidate = BestVersion(id, lyrics, song, durationMs, picks);
-            var score = candidate?.Assessment?.Ranked ?? -1;
-            if (LyricsQuality.Better(candidate?.Assessment, best?.Assessment) || score >= 0 && score == best?.Assessment?.Ranked &&
-                candidate?.Assessment?.LineCount == best?.Assessment?.LineCount && rank < bestRank) (best, bestRank) = (candidate, rank);
+            var against = candidate?.Assessment?.CompareTo(best?.Assessment) ?? -1;
+            if (against > 0 || against == 0 && rank < bestRank) (best, bestRank) = (candidate, rank);
         }
         if (best?.Lyrics != null) best.Lyrics.Source = best.SourceId;
         return best;

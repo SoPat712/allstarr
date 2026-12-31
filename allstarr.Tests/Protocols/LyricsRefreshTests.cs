@@ -132,6 +132,24 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
         Assert.Contains("duration_fits", row.Reason);
     }
 
+    // LRCMux sends word timing without singers, and replaced versions of duets that had them.
+    [Fact]
+    public async Task ADuetKeepsItsSingersWhenAnotherSourceHasTheSameTimingWithoutThem()
+    {
+        await store.ObserveAsync(Context, Song, Sung("lrcred", "v1", "v2"), 120_000);
+        await store.ObserveAsync(Context, Song, Sung("lrcmux", null, null, null), 120_000);
+        Assert.Equal("lrcred", (await store.CurrentAsync(owner, recording, default))!.Lyrics!.Source);
+
+        static LyricsInfo Sung(string source, params string?[] voices)
+        {
+            var lyrics = Lyrics("word");
+            var line = lyrics.TimedLines![0];
+            lyrics.Source = source;
+            lyrics.TimedLines = voices.Select(voice => new ProviderLyricsTimedLine(line.Text, line.Start, line.Duration, line.Segments, voice: voice)).ToArray();
+            return lyrics;
+        }
+    }
+
     [Fact]
     public async Task PersonalPinsDoNotBlockAnotherListenersAutomaticUpgrade()
     {
