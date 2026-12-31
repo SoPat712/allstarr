@@ -64,7 +64,7 @@ public static class ApplicationCachePolicyRegistry
         if (CacheKeyBuilder.IsMediaAssetPayloadKey(key) ||
             StartsWithAny(key, "media:descriptor:v5:", "playlist:artwork-descriptor:v1:", "artwork:image:v1:"))
             category = ApplicationCacheCategory.Artwork;
-        if (StartsWithAny(key, "lyrics:v2:", "lyrics:v3:", "lyrics:v4:", "lyrics:v5:", "lyrics:id:v2:", "lyrics:translation:v3:", "lrclib:automatic:v2:", "lyrics:miss:v1:"))
+        if (StartsWithAny(key, "lyrics:v2:", "lyrics:v3:", "lyrics:v4:", "lyrics:v5:", "lyrics:translation:v3:", "lrclib:automatic:v2:", "lyrics:miss:v1:"))
             category = ApplicationCacheCategory.Lyrics;
         if (StartsWithAny(
                 key,
@@ -75,12 +75,10 @@ public static class ApplicationCachePolicyRegistry
                 "playback:availability:",
                 "item-details:unknown-song:"))
             category = ApplicationCacheCategory.NegativeResult;
-        if (StartsWithAny(key, "playback:signal:dedupe:v1:", "playback:signal:dedupe:v2:", "playback:listed:v1:"))
+        if (StartsWithAny(key, "playback:signal:dedupe:v2:", "playback:listed:v1:"))
             category = ApplicationCacheCategory.Coordination;
         if (StartsWithAny(
                 key,
-                "metadata:album:v1:",
-                "metadata:artist:v1:",
                 "musicbrainz:",
                 "playback:metadata:v1:"))
             category = ApplicationCacheCategory.CanonicalMetadata;
@@ -94,8 +92,6 @@ public static class ApplicationCachePolicyRegistry
             category = ApplicationCacheCategory.ProviderResponse;
         if (StartsWithAny(
                 key,
-                "odesli:tidal-to-spotify:v2:",
-                "odesli:url-to-spotify:v2:",
                 "odesli:translate:v2:",
                 "cross-links:v2:",
                 "search-link:v1:",
@@ -108,7 +104,6 @@ public static class ApplicationCachePolicyRegistry
                 "jellyfin:catalog-type:",
                 "protocol:metadata:v1:",
                 "protocol:metadata:v2:",
-                "jellyfin:item-type:v1:",
                 "jellyfin:item-type:v2:",
                 "backend:libraries:v1:",
                 "playback:route:available:v1:"))
