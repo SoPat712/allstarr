@@ -195,6 +195,12 @@
       "where": "Extension compatibility runtime, signed sessions and the platform link resolver"
     },
     {
+      "name": "Mornye",
+      "license": "LGPL-3.0",
+      "url": "https://github.com/mornyeapp/Mornye",
+      "where": "The sign-in that extensions of one service share"
+    },
+    {
       "name": "QQMusicDecoder",
       "license": "MIT",
       "url": "https://github.com/WXRIW/QQMusicDecoder",
@@ -203,38 +209,270 @@
   ],
   "services": [
     {
-      "name": "MusicBrainz",
-      "license": "CC0-1.0 (core data); CC BY-NC-SA 3.0 (supplementary data)",
-      "url": "https://musicbrainz.org/doc/About/Data_License",
-      "where": "Recording, release and label identification, MusicBrainz tags on added songs, genres and label releases. Data from MusicBrainz, provided by the MetaBrainz Foundation"
+      "title": "Lyrics",
+      "items": [
+        {
+          "name": "LRCLIB",
+          "license": "No license stated for its data; lyrics belong to their rights holders",
+          "url": "https://lrclib.net",
+          "where": "Lyrics with line and word times. Allstarr identifies itself to LRCLIB as its documentation asks"
+        },
+        {
+          "name": "lrc.red",
+          "license": "Its own terms",
+          "url": "https://lrc.red",
+          "where": "Lyrics with word times"
+        },
+        {
+          "name": "LyricsPlus",
+          "license": "Apache-2.0 (code)",
+          "url": "https://github.com/ibratabian17/LyricsPlus",
+          "where": "Lyrics with word times, from its public servers or your own"
+        },
+        {
+          "name": "Musixmatch",
+          "license": "Its own terms",
+          "url": "https://www.musixmatch.com",
+          "where": "Lyrics with line and word times"
+        },
+        {
+          "name": "AMLL TTML DB",
+          "license": "CC0-1.0",
+          "url": "https://github.com/amll-dev/amll-ttml-db",
+          "where": "Lyrics with word times, timed by its community"
+        },
+        {
+          "name": "Zarz-LRC",
+          "license": "Its own terms",
+          "url": "https://api.zarz.moe",
+          "where": "Apple Music's lyrics with word times"
+        },
+        {
+          "name": "Paxsenix",
+          "license": "Its own terms",
+          "url": "https://lyrics.paxsenix.org",
+          "where": "Apple Music's lyrics with word times"
+        },
+        {
+          "name": "NetEase Cloud Music",
+          "license": "Its own terms",
+          "url": "https://music.163.com",
+          "where": "Lyrics with word times"
+        },
+        {
+          "name": "QQ Music",
+          "license": "Its own terms",
+          "url": "https://y.qq.com",
+          "where": "Lyrics with word times"
+        },
+        {
+          "name": "Kugou",
+          "license": "Its own terms",
+          "url": "https://www.kugou.com",
+          "where": "Lyrics with word times"
+        },
+        {
+          "name": "lrcmux",
+          "license": "MIT (code)",
+          "url": "https://lrcmux.dev",
+          "where": "Lyrics with word times, collected from several services"
+        },
+        {
+          "name": "Unison",
+          "license": "Unison Community License 1.0",
+          "url": "https://unison.betterlyrics.org",
+          "where": "Lyrics from Unison, written and timed by its community"
+        },
+        {
+          "name": "Genius",
+          "license": "Its own terms",
+          "url": "https://genius.com",
+          "where": "Lyrics without times, through the public Genius worker by samidy"
+        },
+        {
+          "name": "Spicy Lyrics",
+          "license": "Its own terms",
+          "url": "https://spicylyrics.org",
+          "where": "Lyrics with word times, with a free key"
+        },
+        {
+          "name": "Google Translate",
+          "license": "Its own terms",
+          "url": "https://translate.google.com",
+          "where": "Translated and romanized lyrics, when somebody asks for them"
+        },
+        {
+          "name": "MyMemory",
+          "license": "Its own terms",
+          "url": "https://mymemory.translated.net",
+          "where": "Translated lyrics, when somebody asks for them"
+        }
+      ]
     },
     {
-      "name": "ListenBrainz",
-      "license": "Its own terms; data published by the MetaBrainz Foundation",
-      "url": "https://listenbrainz.org",
-      "where": "Scrobbling, playlists and similar-song suggestions. Data from ListenBrainz, provided by the MetaBrainz Foundation"
+      "title": "Music",
+      "items": [
+        {
+          "name": "Spotify",
+          "license": "Its own terms",
+          "url": "https://www.spotify.com",
+          "where": "Playlists, liked songs, lyrics and song details through your own account"
+        },
+        {
+          "name": "Apple Music",
+          "license": "Its own terms",
+          "url": "https://music.apple.com",
+          "where": "The public catalog, charts and covers; lyrics, playlists and downloads through your own account"
+        },
+        {
+          "name": "Deezer",
+          "license": "Its own terms",
+          "url": "https://www.deezer.com",
+          "where": "The public catalog, charts and similar songs; playing and downloads through your own account"
+        },
+        {
+          "name": "Qobuz",
+          "license": "Its own terms",
+          "url": "https://www.qobuz.com",
+          "where": "The catalog; playing and downloads through your own account"
+        },
+        {
+          "name": "Tidal",
+          "license": "Its own terms",
+          "url": "https://tidal.com",
+          "where": "The catalog and your own playlists"
+        },
+        {
+          "name": "Monochrome",
+          "license": "Its own terms",
+          "url": "https://monochrome.st",
+          "where": "Search and playing"
+        },
+        {
+          "name": "ArtistGrid",
+          "license": "Its own terms",
+          "url": "https://artistgrid.cx",
+          "where": "Its trackers of unreleased songs, and the file hosts they link to"
+        }
+      ]
     },
     {
-      "name": "Last.fm",
-      "license": "Last.fm API terms of service",
-      "url": "https://www.last.fm/api/tos",
-      "where": "Scrobbling, loved and top tracks, similar songs and tag charts. Data provided by Last.fm"
-    },
-    {
-      "name": "LRCLIB",
-      "license": "No license stated for its data; lyrics belong to their rights holders",
-      "url": "https://lrclib.net",
-      "where": "Synced lyrics. Allstarr identifies itself to LRCLIB as its documentation asks"
-    },
-    {
-      "name": "Other lyrics, catalog and link services",
-      "license": "Their own terms",
-      "url": "docs/operations/lyrics.md",
-      "where": "Lyrics sources, the public Apple Music and Deezer catalogs and charts, and song.link when turned on. Allstarr calls them from your server; it doesn't store or republish their catalogs",
-      "relative": true
+      "title": "Song details, links and listening",
+      "items": [
+        {
+          "name": "MusicBrainz",
+          "license": "CC0-1.0 (core data); CC BY-NC-SA 3.0 (supplementary data)",
+          "url": "https://musicbrainz.org/doc/About/Data_License",
+          "where": "Recording, release and label identification, MusicBrainz tags on added songs, genres and label releases. Data from MusicBrainz, provided by the MetaBrainz Foundation"
+        },
+        {
+          "name": "VideoLAN's MusicBrainz mirror",
+          "license": "CC0-1.0 (core data); CC BY-NC-SA 3.0 (supplementary data)",
+          "url": "https://mb.videolan.org",
+          "where": "The same MusicBrainz data, asked beside musicbrainz.org to keep the load on both low"
+        },
+        {
+          "name": "ListenBrainz",
+          "license": "Its own terms; data published by the MetaBrainz Foundation",
+          "url": "https://listenbrainz.org",
+          "where": "Scrobbling, playlists and similar-song suggestions. Data from ListenBrainz, provided by the MetaBrainz Foundation"
+        },
+        {
+          "name": "Last.fm",
+          "license": "Last.fm API terms of service",
+          "url": "https://www.last.fm/api/tos",
+          "where": "Scrobbling, loved and top tracks, similar songs and tag charts. Data provided by Last.fm"
+        },
+        {
+          "name": "AudioMuse-AI",
+          "license": "AGPL-3.0",
+          "url": "https://github.com/NeptuneHub/AudioMuse-AI",
+          "where": "Mixes and similar songs from how your music sounds, when you connect your own copy"
+        },
+        {
+          "name": "song.link (Odesli)",
+          "license": "Its own terms",
+          "url": "https://odesli.co",
+          "where": "The same song on other services, when turned on"
+        },
+        {
+          "name": "UniTune",
+          "license": "Its own terms",
+          "url": "https://unitune.art",
+          "where": "The same song on other services, when turned on"
+        },
+        {
+          "name": "MusicLink",
+          "license": "Its own terms",
+          "url": "https://musiclink.one",
+          "where": "The same song on other services, with your own key"
+        },
+        {
+          "name": "SongPort",
+          "license": "Its own terms",
+          "url": "https://songport.link",
+          "where": "The same song on other services, with your own key"
+        },
+        {
+          "name": "Telegram",
+          "license": "Its own terms",
+          "url": "https://telegram.org",
+          "where": "Alerts, when you send them there"
+        },
+        {
+          "name": "GitHub",
+          "license": "Its own terms",
+          "url": "https://github.com",
+          "where": "The check for a new version, and extensions you add"
+        }
+      ]
     }
   ],
   "flagNotes": {
     "pyplayready": "It comes in as a dependency of gamdl, which the optional Apple gateway uses. The Allstarr project doesn't publish that image: `./allstarr.sh enable apple` builds it on your machine, so the package is downloaded from its own project at build time and never distributed by Allstarr. Its non-commercial, no-derivatives terms still apply to the copy on your machine"
-  }
+  },
+  "projects": [
+    {
+      "name": "Jellyfin",
+      "url": "https://jellyfin.org",
+      "license": "GPL-2.0",
+      "where": "A media server Allstarr runs in front of"
+    },
+    {
+      "name": "Navidrome",
+      "url": "https://www.navidrome.org",
+      "license": "GPL-3.0",
+      "where": "A media server Allstarr runs in front of"
+    },
+    {
+      "name": "OpenSubsonic",
+      "url": "https://opensubsonic.netlify.app",
+      "license": "Apache-2.0",
+      "where": "The API that Subsonic apps speak"
+    },
+    {
+      "name": "octo-fiestarr",
+      "url": "https://github.com/bransoned/octo-fiestarr",
+      "license": "GPL-3.0",
+      "where": "The fork of Octo-Fiesta that Allstarr began as"
+    },
+    {
+      "name": "Jellyfin Spotify Import",
+      "url": "https://github.com/Viperinius/jellyfin-plugin-spotify-import",
+      "license": "GPL-3.0",
+      "where": "Showed how playlists can be imported"
+    },
+    {
+      "name": "Multi-Scrobbler",
+      "url": "https://github.com/FoxxMD/multi-scrobbler",
+      "license": "MIT",
+      "where": "Showed how scrobbles can be delivered reliably"
+    },
+    {
+      "name": "Music Assistant",
+      "url": "https://github.com/music-assistant/server",
+      "license": "Apache-2.0",
+      "where": "Showed how several music sources can act as one library"
+    }
+  ]
 }

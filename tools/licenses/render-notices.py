@@ -1,4 +1,5 @@
-"""Writes THIRD-PARTY-NOTICES.md from the package lists generate-notices.sh collects and from curated.json.
+"""Writes THIRD-PARTY-NOTICES.md and the dashboard's Credits page (webui/src/lib/credits.json) from the package lists
+generate-notices.sh collects and from curated.json.
 
 .NET packages come from the restore's project.assets.json: every package that puts a runtime or native file into
 the published application, with its license read from the package's own .nuspec. npm and Python packages arrive as
@@ -26,6 +27,8 @@ NOTES = {
     "OFL-1.1": "Fonts under the OFL are separate works the program displays; the OFL does not apply to the program.",
     "Apache-2.0": "Apache-2.0 is compatible with GPL-3.0 (not with GPL-2.0-only).",
 }
+OWN_TERMS = "Its own terms"
+SIDECARS = {"apple-gateway": "Apple gateway packages", "session-verifier": "Sign-in helper packages"}
 
 
 def compatible(expression: str) -> bool:
@@ -107,6 +110,22 @@ def curated_table(rows: list[dict], version: bool = True) -> list[str]:
     return lines
 
 
+def credits(curated: dict, nuget: list[dict], webui: list[dict], python: dict[str, list[dict]]) -> list[dict]:
+    def rows(items: list[dict]) -> list[dict]:
+        return [{key: row[source].replace("`", "") for key, source in
+                 (("name", "name"), ("url", "url"), ("version", "version"), ("license", "license"), ("about", "where"))
+                 if row.get(source) and row[source] not in ("-", OWN_TERMS)} for row in items]
+
+    components = curated["fonts"] + curated["icons"] + curated["embedded"] + curated["images"] + curated["system"] + curated["builtByUser"]
+    groups = [{"title": group["title"], "kind": "service", "items": rows(group["items"])} for group in curated["services"]]
+    groups.append({"title": "Projects behind Allstarr", "kind": "project", "items": rows(curated["adapted"] + curated["projects"])})
+    groups.append({"title": "Fonts, images and system software", "kind": "software", "items": rows(components)})
+    groups.append({"title": "Server packages", "kind": "software", "items": rows(nuget)})
+    groups.append({"title": "Dashboard packages", "kind": "software", "items": rows(webui)})
+    groups += [{"title": SIDECARS.get(label, label), "kind": "software", "items": rows(items)} for label, items in python.items()]
+    return groups
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets", type=Path, required=True)
@@ -116,6 +135,7 @@ def main() -> None:
     parser.add_argument("--python", action="append", default=[], help="label=path to a JSON lines file")
     parser.add_argument("--curated", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--credits", type=Path, required=True)
     args = parser.parse_args()
 
     curated = json.loads(args.curated.read_text())
@@ -243,9 +263,18 @@ def main() -> None:
     w("## Data and services")
     w("")
     w("Allstarr asks these services for data from your own server, under each service's terms. It doesn't include or")
-    w("republish their data.")
+    w("republish their data. Extensions you add bring their own services.")
     w("")
-    out.extend(curated_table(curated["services"], version=False))
+    for group in curated["services"]:
+        w(f"### {group['title']}")
+        w("")
+        out.extend(curated_table(group["items"], version=False))
+        w("")
+    w("## Projects Allstarr builds on")
+    w("")
+    w("No code of these is in Allstarr, except octo-fiestarr's, which Allstarr began as.")
+    w("")
+    out.extend(curated_table(curated["projects"], version=False))
     w("")
     w("## Refreshing this file")
     w("")
@@ -253,6 +282,7 @@ def main() -> None:
     w("Dockerfile's base image or system packages, or a font. Components the package managers can't list (fonts, images,")
     w("system packages, embedded code, adapted code and services) live in `tools/licenses/curated.json`.")
     args.out.write_text("\n".join(out).rstrip() + "\n")
+    args.credits.write_text(json.dumps(credits(curated, nuget, webui, python), indent=2, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

@@ -91,6 +91,8 @@ export function settingsSummary(
           ? "Song links on"
           : "Song links off"
         : "Song links and extensions";
+    case "credits":
+      return "Services, projects and licenses";
     default:
       return "";
   }

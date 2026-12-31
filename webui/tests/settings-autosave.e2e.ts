@@ -106,6 +106,7 @@ const pages = [
   "setup",
   "appearance",
   "listening",
+  "credits",
 ];
 const headings: Record<string, string> = {
   quality: "Sound quality",
@@ -123,7 +124,19 @@ const headings: Record<string, string> = {
   setup: "Setup guide",
   appearance: "Appearance",
   listening: "Listening",
+  credits: "Credits",
 };
+test("Credits close the settings list and name every service and package", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/#/settings");
+  const categories = page.getByRole("navigation", { name: "Settings categories", exact: true });
+  await categories.getByRole("link").last().click();
+  await expect(page.getByRole("heading", { name: "Credits", level: 2, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "LRCLIB", exact: true })).toHaveAttribute("href", "https://lrclib.net");
+  await page.getByText(/^Server packages \(\d+\)$/).click();
+  await expect(page.getByRole("link", { name: "YamlDotNet", exact: true })).toBeVisible();
+});
+
 for (const [width, theme] of [
   [1280, "light"],
   [1280, "dark"],

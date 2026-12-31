@@ -26,6 +26,7 @@
     ChevronRight,
     HardDrive,
     Headphones,
+    HeartHandshake,
     HeartPulse,
     History,
     Library,
@@ -170,6 +171,12 @@
       scope: "server",
       description: 'Rarely changed. Settings marked "Restarts Allstarr" restart it when saved.',
     },
+    credits: {
+      label: "Credits",
+      icon: HeartHandshake,
+      scope: null,
+      description: "Allstarr is built on a lot of other people's work. Here's all of it.",
+    },
   } as const;
   const scopeLabels = { you: "Just you", everyone: "Everyone", server: "This server" } as const;
   type PageId = keyof typeof allPages;
@@ -179,8 +186,12 @@
           { label: "You", ids: ["listening", "appearance"] },
           { label: "Everyone", ids: ["quality", "sources", "library", "apps", "mixes", "history", "people", "alerts"] },
           { label: "This server", ids: ["storage", "backups", "health", "setup", "advanced"] },
+          { label: "About", ids: ["credits"] },
         ]
-      : [{ label: "You", ids: ["listening", "appearance", "adding", "alerts"] }],
+      : [
+          { label: "You", ids: ["listening", "appearance", "adding", "alerts"] },
+          { label: "About", ids: ["credits"] },
+        ],
   );
   const pageIds = $derived<PageId[]>(groups.flatMap(item => item.ids));
   // Earlier addresses keep working and open the page that holds those settings now.
@@ -618,9 +629,9 @@
             ? undefined
             : activePage.description}
       >
-        {#snippet status()}<span class="settings-scope" data-scope={activePage.scope}>
-            {scopeLabels[activePage.scope]}
-          </span>{/snippet}
+        {#snippet status()}{#if activePage.scope}<span class="settings-scope" data-scope={activePage.scope}>
+              {scopeLabels[activePage.scope]}
+            </span>{/if}{/snippet}
       </PageHeader>
       {#if loading}<RowsSkeleton count={5} />
       {:else if !schema || error}<ErrorState
@@ -891,6 +902,12 @@
             {#if onboardingState}<Guide
                 state={onboardingState}
                 onChanged={onSetupChanged}
+        {:else if active === "credits"}
+          {#await import("./CreditsPage.svelte")}<RowsSkeleton />{:then { default: Credits }}<Credits
+            />{:catch}<ErrorState
+              title="This settings page could not be opened"
+              onretry={() => window.location.reload()}
+            />{/await}
                 embedded={onboardingState.completed}
               />{:else}<Button variant="outline" onclick={() => onOpenSetup()}>Open setup guide</Button>{/if}
           {:catch}<ErrorState

@@ -454,6 +454,10 @@ The setup checklist, and the import of your Allstarr 2 settings. When everything
 - **Challenge solver URL** points to your own FlareSolverr or Byparr service, for example `http://flaresolverr:8191`, for sources behind Cloudflare checks. **Test** checks it. **Solver timeout** defaults to 60 seconds.
 - **Music server** shows the media-server type. The deployment sets it.
 
+**Credits**
+
+Every service Allstarr asks, the projects it learned from or took code from, and every package inside it, each with a link and its license. Listeners see this page too.
+
 The full list of what lives where, and what you can still set from Docker, is in [configuration](operations/configuration.md).
 
 ### Adding to your library

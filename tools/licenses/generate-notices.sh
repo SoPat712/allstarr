@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Regenerates THIRD-PARTY-NOTICES.md at the repository root from the packages Allstarr ships.
+# Regenerates THIRD-PARTY-NOTICES.md and the dashboard's Credits page from the packages Allstarr ships.
 #
 #   tools/licenses/generate-notices.sh
 #
 # Needs the .NET SDK, Node 22+ and uv (https://docs.astral.sh/uv/). It restores the application's NuGet packages,
 # builds the dashboard once to see which npm packages its bundle holds, and installs each sidecar's locked Python
 # runtime dependencies into a throwaway virtual environment to read their metadata. Nothing is installed globally,
-# and only THIRD-PARTY-NOTICES.md changes in the checkout. Fonts, images, system packages, embedded and adapted code
+# and only THIRD-PARTY-NOTICES.md and webui/src/lib/credits.json change in the checkout. Fonts, images, system packages, embedded and adapted code
 # and services come from tools/licenses/curated.json.
 set -euo pipefail
 
@@ -50,5 +50,6 @@ python3 -I "$here/render-notices.py" \
   --webui-manifest "$root/webui/package.json" \
   "${python_args[@]}" \
   --curated "$here/curated.json" \
-  --out "$root/THIRD-PARTY-NOTICES.md"
-echo "Wrote THIRD-PARTY-NOTICES.md" >&2
+  --out "$root/THIRD-PARTY-NOTICES.md" \
+  --credits "$root/webui/src/lib/credits.json"
+echo "Wrote THIRD-PARTY-NOTICES.md and webui/src/lib/credits.json" >&2

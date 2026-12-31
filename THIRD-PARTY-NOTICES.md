@@ -17,9 +17,9 @@ Packages, fonts and embedded components, counted once each:
 
 | License | Count |
 | --- | --- |
-| MIT | 80 |
+| MIT | 83 |
+| Apache-2.0 | 14 |
 | BSD-3-Clause | 14 |
-| Apache-2.0 | 13 |
 | OFL-1.1 | 3 |
 | BSD-2-Clause | 2 |
 | GPL-2.0-or-later | 2 |
@@ -111,6 +111,7 @@ come with Entity Framework Core's design-time package, which the project copies 
 | [System.Composition.TypedParts](https://dot.net/) | 9.0.0 | MIT |
 | [System.IdentityModel.Tokens.Jwt](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.19.2 | MIT |
 | [TagLibSharp](https://github.com/mono/taglib-sharp) | 2.3.0 | LGPL-2.1-only |
+| [YamlDotNet](https://github.com/aaubry/YamlDotNet/wiki) | 18.1.2 | MIT |
 
 ## Dashboard packages
 
@@ -124,7 +125,7 @@ Vite, TypeScript and the test runners are not shipped and are not listed.
 | [@floating-ui/dom](https://floating-ui.com) | 1.8.0 | MIT |
 | [@floating-ui/utils](https://floating-ui.com) | 0.2.12 | MIT |
 | [@lucide/svelte](https://lucide.dev) | 1.31.0 (asks `^1.31.0`) | ISC |
-| [@sveltejs/kit](https://svelte.dev) | 2.70.2 (asks `^2.70.2`) | MIT |
+| [@sveltejs/kit](https://svelte.dev) | 2.70.4 (asks `^2.70.2`) | MIT |
 | [bits-ui](https://github.com/huntabyte/bits-ui) | 2.18.1 (asks `^2.18.1`) | MIT |
 | [clsx](https://github.com/lukeed/clsx) | 2.1.1 | MIT |
 | [inline-style-parser](https://github.com/remarkablemark/inline-style-parser) | 0.2.7 | MIT |
@@ -191,11 +192,12 @@ package's metadata and license file.
 | [aiohappyeyeballs](https://github.com/aio-libs/aiohappyeyeballs) | 2.7.1 | PSF-2.0 |
 | [aiohttp](https://github.com/aio-libs/aiohttp) | 3.14.4 | Apache-2.0 AND MIT |
 | [aiosignal](https://github.com/aio-libs/aiosignal) | 1.4.0 | Apache-2.0 |
+| [annotated-doc](https://github.com/fastapi/annotated-doc) | 0.0.7 | MIT |
 | [annotated-types](https://github.com/annotated-types/annotated-types) | 0.7.0 | MIT |
 | [anyio](https://github.com/agronholm/anyio) | 4.14.2 | MIT |
 | [async-lru](https://github.com/aio-libs/async-lru) | 2.3.0 | MIT |
 | [attrs](https://github.com/python-attrs/attrs) | 26.1.0 | MIT |
-| [certifi](https://github.com/certifi/python-certifi) | 2026.6.17 | MPL-2.0 |
+| [certifi](https://github.com/certifi/python-certifi) | 2026.11.20 | MPL-2.0 |
 | [cffi](https://github.com/python-cffi/cffi) | 2.1.1 | MIT-0 |
 | [charset-normalizer](https://github.com/jawah/charset_normalizer) | 3.4.9 | MIT |
 | [click](https://github.com/pallets/click/) | 8.4.2 | BSD-3-Clause |
@@ -204,7 +206,7 @@ package's metadata and license file.
 | [cryptography](https://github.com/pyca/cryptography/) | 45.0.7 | Apache-2.0 OR BSD-3-Clause |
 | [dataclass-click](https://pypi.org/project/dataclass-click/) | 1.0.4 | BSD-3-Clause |
 | [ECPy](https://github.com/cslashm/ECPy) | 1.2.5 | Apache-2.0 |
-| [fastapi](https://github.com/fastapi/fastapi) | 0.116.1 | MIT |
+| [fastapi](https://github.com/fastapi/fastapi) | 0.170.8 | MIT |
 | [frozenlist](https://github.com/aio-libs/frozenlist) | 1.8.0 | Apache-2.0 |
 | [gamdl](https://github.com/glomatico/gamdl) | 3.9.1 | MIT |
 | [h11](https://github.com/python-hyper/h11) | 0.16.0 | MIT |
@@ -216,8 +218,9 @@ package's metadata and license file.
 | [m3u8](https://github.com/globocom/m3u8) | 6.0.0 | MIT |
 | [multidict](https://github.com/aio-libs/multidict) | 6.9.1 | Apache-2.0 |
 | [mutagen](https://github.com/quodlibet/mutagen) | 1.48.1 | GPL-2.0-or-later |
+| [opentelemetry-api](https://github.com/open-telemetry/opentelemetry-python) | 1.46.2 | Apache-2.0 |
 | [pfzy](https://github.com/kazhala/pfzy) | 0.3.4 | MIT |
-| [pillow](https://github.com/python-pillow/Pillow) | 12.3.0 | MIT-CMU |
+| [pillow](https://github.com/python-pillow/Pillow) | 13.0.0 | MIT-CMU |
 | [platformdirs](https://github.com/tox-dev/platformdirs) | 4.12.4 | MIT |
 | [prompt_toolkit](https://github.com/prompt-toolkit/python-prompt-toolkit) | 3.0.52 | BSD-3-Clause |
 | [propcache](https://github.com/aio-libs/propcache) | 0.5.4 | Apache-2.0 |
@@ -231,12 +234,12 @@ package's metadata and license file.
 | [pywidevine](https://github.com/devine-dl/pywidevine) | 1.9.0 | GPL-3.0-only |
 | [PyYAML](https://github.com/yaml/pyyaml) | 6.0.3 | MIT |
 | [requests](https://github.com/psf/requests) | 2.34.2 | Apache-2.0 |
-| [starlette](https://github.com/encode/starlette) | 0.47.3 | BSD-3-Clause |
+| [starlette](https://github.com/Kludex/starlette) | 1.11.2 | BSD-3-Clause |
 | [structlog](https://github.com/hynek/structlog) | 26.1.0 | MIT OR Apache-2.0 |
 | [typing-inspection](https://github.com/pydantic/typing-inspection) | 0.4.2 | MIT |
 | [typing_extensions](https://github.com/python/typing_extensions) | 4.16.0 | PSF-2.0 |
 | [Unidecode](https://pypi.org/project/Unidecode/) | 1.4.0 | GPL-2.0-or-later |
-| [urllib3](https://github.com/urllib3/urllib3) | 2.7.0 | MIT |
+| [urllib3](https://github.com/urllib3/urllib3) | 2.8.1 | MIT |
 | [uvicorn](https://github.com/encode/uvicorn) | 0.35.0 | BSD-3-Clause |
 | [wcwidth](https://github.com/jquast/wcwidth) | 0.8.2 | MIT |
 | [yarl](https://github.com/aio-libs/yarl) | 1.25.1 | Apache-2.0 |
@@ -279,15 +282,70 @@ and license notices are in the [reference ledger](docs/architecture/reference-pr
 ## Data and services
 
 Allstarr asks these services for data from your own server, under each service's terms. It doesn't include or
-republish their data.
+republish their data. Extensions you add bring their own services.
+
+### Lyrics
+
+| Project | License | What Allstarr uses |
+| --- | --- | --- |
+| [LRCLIB](https://lrclib.net) | No license stated for its data; lyrics belong to their rights holders | Lyrics with line and word times. Allstarr identifies itself to LRCLIB as its documentation asks |
+| [lrc.red](https://lrc.red) | Its own terms | Lyrics with word times |
+| [LyricsPlus](https://github.com/ibratabian17/LyricsPlus) | Apache-2.0 (code) | Lyrics with word times, from its public servers or your own |
+| [Musixmatch](https://www.musixmatch.com) | Its own terms | Lyrics with line and word times |
+| [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db) | CC0-1.0 | Lyrics with word times, timed by its community |
+| [Zarz-LRC](https://api.zarz.moe) | Its own terms | Apple Music's lyrics with word times |
+| [Paxsenix](https://lyrics.paxsenix.org) | Its own terms | Apple Music's lyrics with word times |
+| [NetEase Cloud Music](https://music.163.com) | Its own terms | Lyrics with word times |
+| [QQ Music](https://y.qq.com) | Its own terms | Lyrics with word times |
+| [Kugou](https://www.kugou.com) | Its own terms | Lyrics with word times |
+| [lrcmux](https://lrcmux.dev) | MIT (code) | Lyrics with word times, collected from several services |
+| [Unison](https://unison.betterlyrics.org) | Unison Community License 1.0 | Lyrics from Unison, written and timed by its community |
+| [Genius](https://genius.com) | Its own terms | Lyrics without times, through the public Genius worker by samidy |
+| [Spicy Lyrics](https://spicylyrics.org) | Its own terms | Lyrics with word times, with a free key |
+| [Google Translate](https://translate.google.com) | Its own terms | Translated and romanized lyrics, when somebody asks for them |
+| [MyMemory](https://mymemory.translated.net) | Its own terms | Translated lyrics, when somebody asks for them |
+
+### Music
+
+| Project | License | What Allstarr uses |
+| --- | --- | --- |
+| [Spotify](https://www.spotify.com) | Its own terms | Playlists, liked songs, lyrics and song details through your own account |
+| [Apple Music](https://music.apple.com) | Its own terms | The public catalog, charts and covers; lyrics, playlists and downloads through your own account |
+| [Deezer](https://www.deezer.com) | Its own terms | The public catalog, charts and similar songs; playing and downloads through your own account |
+| [Qobuz](https://www.qobuz.com) | Its own terms | The catalog; playing and downloads through your own account |
+| [Tidal](https://tidal.com) | Its own terms | The catalog and your own playlists |
+| [Monochrome](https://monochrome.st) | Its own terms | Search and playing |
+| [ArtistGrid](https://artistgrid.cx) | Its own terms | Its trackers of unreleased songs, and the file hosts they link to |
+
+### Song details, links and listening
 
 | Project | License | What Allstarr uses |
 | --- | --- | --- |
 | [MusicBrainz](https://musicbrainz.org/doc/About/Data_License) | CC0-1.0 (core data); CC BY-NC-SA 3.0 (supplementary data) | Recording, release and label identification, MusicBrainz tags on added songs, genres and label releases. Data from MusicBrainz, provided by the MetaBrainz Foundation |
+| [VideoLAN's MusicBrainz mirror](https://mb.videolan.org) | CC0-1.0 (core data); CC BY-NC-SA 3.0 (supplementary data) | The same MusicBrainz data, asked beside musicbrainz.org to keep the load on both low |
 | [ListenBrainz](https://listenbrainz.org) | Its own terms; data published by the MetaBrainz Foundation | Scrobbling, playlists and similar-song suggestions. Data from ListenBrainz, provided by the MetaBrainz Foundation |
 | [Last.fm](https://www.last.fm/api/tos) | Last.fm API terms of service | Scrobbling, loved and top tracks, similar songs and tag charts. Data provided by Last.fm |
-| [LRCLIB](https://lrclib.net) | No license stated for its data; lyrics belong to their rights holders | Synced lyrics. Allstarr identifies itself to LRCLIB as its documentation asks |
-| [Other lyrics, catalog and link services](docs/operations/lyrics.md) | Their own terms | Lyrics sources, the public Apple Music and Deezer catalogs and charts, and song.link when turned on. Allstarr calls them from your server; it doesn't store or republish their catalogs |
+| [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI) | AGPL-3.0 | Mixes and similar songs from how your music sounds, when you connect your own copy |
+| [song.link (Odesli)](https://odesli.co) | Its own terms | The same song on other services, when turned on |
+| [UniTune](https://unitune.art) | Its own terms | The same song on other services, when turned on |
+| [MusicLink](https://musiclink.one) | Its own terms | The same song on other services, with your own key |
+| [SongPort](https://songport.link) | Its own terms | The same song on other services, with your own key |
+| [Telegram](https://telegram.org) | Its own terms | Alerts, when you send them there |
+| [GitHub](https://github.com) | Its own terms | The check for a new version, and extensions you add |
+
+## Projects Allstarr builds on
+
+No code of these is in Allstarr, except octo-fiestarr's, which Allstarr began as.
+
+| Project | License | What Allstarr uses |
+| --- | --- | --- |
+| [Jellyfin](https://jellyfin.org) | GPL-2.0 | A media server Allstarr runs in front of |
+| [Navidrome](https://www.navidrome.org) | GPL-3.0 | A media server Allstarr runs in front of |
+| [OpenSubsonic](https://opensubsonic.netlify.app) | Apache-2.0 | The API that Subsonic apps speak |
+| [octo-fiestarr](https://github.com/bransoned/octo-fiestarr) | GPL-3.0 | The fork of Octo-Fiesta that Allstarr began as |
+| [Jellyfin Spotify Import](https://github.com/Viperinius/jellyfin-plugin-spotify-import) | GPL-3.0 | Showed how playlists can be imported |
+| [Multi-Scrobbler](https://github.com/FoxxMD/multi-scrobbler) | MIT | Showed how scrobbles can be delivered reliably |
+| [Music Assistant](https://github.com/music-assistant/server) | Apache-2.0 | Showed how several music sources can act as one library |
 
 ## Refreshing this file
 

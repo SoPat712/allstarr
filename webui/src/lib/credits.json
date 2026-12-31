@@ -1,0 +1,1229 @@
+[
+  {
+    "title": "Lyrics",
+    "kind": "service",
+    "items": [
+      {
+        "name": "LRCLIB",
+        "url": "https://lrclib.net",
+        "license": "No license stated for its data; lyrics belong to their rights holders",
+        "about": "Lyrics with line and word times. Allstarr identifies itself to LRCLIB as its documentation asks"
+      },
+      {
+        "name": "lrc.red",
+        "url": "https://lrc.red",
+        "about": "Lyrics with word times"
+      },
+      {
+        "name": "LyricsPlus",
+        "url": "https://github.com/ibratabian17/LyricsPlus",
+        "license": "Apache-2.0 (code)",
+        "about": "Lyrics with word times, from its public servers or your own"
+      },
+      {
+        "name": "Musixmatch",
+        "url": "https://www.musixmatch.com",
+        "about": "Lyrics with line and word times"
+      },
+      {
+        "name": "AMLL TTML DB",
+        "url": "https://github.com/amll-dev/amll-ttml-db",
+        "license": "CC0-1.0",
+        "about": "Lyrics with word times, timed by its community"
+      },
+      {
+        "name": "Zarz-LRC",
+        "url": "https://api.zarz.moe",
+        "about": "Apple Music's lyrics with word times"
+      },
+      {
+        "name": "Paxsenix",
+        "url": "https://lyrics.paxsenix.org",
+        "about": "Apple Music's lyrics with word times"
+      },
+      {
+        "name": "NetEase Cloud Music",
+        "url": "https://music.163.com",
+        "about": "Lyrics with word times"
+      },
+      {
+        "name": "QQ Music",
+        "url": "https://y.qq.com",
+        "about": "Lyrics with word times"
+      },
+      {
+        "name": "Kugou",
+        "url": "https://www.kugou.com",
+        "about": "Lyrics with word times"
+      },
+      {
+        "name": "lrcmux",
+        "url": "https://lrcmux.dev",
+        "license": "MIT (code)",
+        "about": "Lyrics with word times, collected from several services"
+      },
+      {
+        "name": "Unison",
+        "url": "https://unison.betterlyrics.org",
+        "license": "Unison Community License 1.0",
+        "about": "Lyrics from Unison, written and timed by its community"
+      },
+      {
+        "name": "Genius",
+        "url": "https://genius.com",
+        "about": "Lyrics without times, through the public Genius worker by samidy"
+      },
+      {
+        "name": "Spicy Lyrics",
+        "url": "https://spicylyrics.org",
+        "about": "Lyrics with word times, with a free key"
+      },
+      {
+        "name": "Google Translate",
+        "url": "https://translate.google.com",
+        "about": "Translated and romanized lyrics, when somebody asks for them"
+      },
+      {
+        "name": "MyMemory",
+        "url": "https://mymemory.translated.net",
+        "about": "Translated lyrics, when somebody asks for them"
+      }
+    ]
+  },
+  {
+    "title": "Music",
+    "kind": "service",
+    "items": [
+      {
+        "name": "Spotify",
+        "url": "https://www.spotify.com",
+        "about": "Playlists, liked songs, lyrics and song details through your own account"
+      },
+      {
+        "name": "Apple Music",
+        "url": "https://music.apple.com",
+        "about": "The public catalog, charts and covers; lyrics, playlists and downloads through your own account"
+      },
+      {
+        "name": "Deezer",
+        "url": "https://www.deezer.com",
+        "about": "The public catalog, charts and similar songs; playing and downloads through your own account"
+      },
+      {
+        "name": "Qobuz",
+        "url": "https://www.qobuz.com",
+        "about": "The catalog; playing and downloads through your own account"
+      },
+      {
+        "name": "Tidal",
+        "url": "https://tidal.com",
+        "about": "The catalog and your own playlists"
+      },
+      {
+        "name": "Monochrome",
+        "url": "https://monochrome.st",
+        "about": "Search and playing"
+      },
+      {
+        "name": "ArtistGrid",
+        "url": "https://artistgrid.cx",
+        "about": "Its trackers of unreleased songs, and the file hosts they link to"
+      }
+    ]
+  },
+  {
+    "title": "Song details, links and listening",
+    "kind": "service",
+    "items": [
+      {
+        "name": "MusicBrainz",
+        "url": "https://musicbrainz.org/doc/About/Data_License",
+        "license": "CC0-1.0 (core data); CC BY-NC-SA 3.0 (supplementary data)",
+        "about": "Recording, release and label identification, MusicBrainz tags on added songs, genres and label releases. Data from MusicBrainz, provided by the MetaBrainz Foundation"
+      },
+      {
+        "name": "VideoLAN's MusicBrainz mirror",
+        "url": "https://mb.videolan.org",
+        "license": "CC0-1.0 (core data); CC BY-NC-SA 3.0 (supplementary data)",
+        "about": "The same MusicBrainz data, asked beside musicbrainz.org to keep the load on both low"
+      },
+      {
+        "name": "ListenBrainz",
+        "url": "https://listenbrainz.org",
+        "license": "Its own terms; data published by the MetaBrainz Foundation",
+        "about": "Scrobbling, playlists and similar-song suggestions. Data from ListenBrainz, provided by the MetaBrainz Foundation"
+      },
+      {
+        "name": "Last.fm",
+        "url": "https://www.last.fm/api/tos",
+        "license": "Last.fm API terms of service",
+        "about": "Scrobbling, loved and top tracks, similar songs and tag charts. Data provided by Last.fm"
+      },
+      {
+        "name": "AudioMuse-AI",
+        "url": "https://github.com/NeptuneHub/AudioMuse-AI",
+        "license": "AGPL-3.0",
+        "about": "Mixes and similar songs from how your music sounds, when you connect your own copy"
+      },
+      {
+        "name": "song.link (Odesli)",
+        "url": "https://odesli.co",
+        "about": "The same song on other services, when turned on"
+      },
+      {
+        "name": "UniTune",
+        "url": "https://unitune.art",
+        "about": "The same song on other services, when turned on"
+      },
+      {
+        "name": "MusicLink",
+        "url": "https://musiclink.one",
+        "about": "The same song on other services, with your own key"
+      },
+      {
+        "name": "SongPort",
+        "url": "https://songport.link",
+        "about": "The same song on other services, with your own key"
+      },
+      {
+        "name": "Telegram",
+        "url": "https://telegram.org",
+        "about": "Alerts, when you send them there"
+      },
+      {
+        "name": "GitHub",
+        "url": "https://github.com",
+        "about": "The check for a new version, and extensions you add"
+      }
+    ]
+  },
+  {
+    "title": "Projects behind Allstarr",
+    "kind": "project",
+    "items": [
+      {
+        "name": "Octo-Fiesta",
+        "url": "https://github.com/V1ck3s/octo-fiesta",
+        "license": "GPL-3.0",
+        "about": "Deezer media handling, the built-in Tidal source and track-label normalization. Allstarr grew out of this project by way of the octo-fiestarr fork"
+      },
+      {
+        "name": "hifi and hifi-api",
+        "url": "https://github.com/binimum/hifi-api",
+        "license": "MIT",
+        "about": "Tidal catalog endpoints"
+      },
+      {
+        "name": "SpotiFLAC-Mobile",
+        "url": "https://github.com/zarzet/SpotiFLAC-Mobile",
+        "license": "MIT",
+        "about": "Extension compatibility runtime, signed sessions and the platform link resolver"
+      },
+      {
+        "name": "Mornye",
+        "url": "https://github.com/mornyeapp/Mornye",
+        "license": "LGPL-3.0",
+        "about": "The sign-in that extensions of one service share"
+      },
+      {
+        "name": "QQMusicDecoder",
+        "url": "https://github.com/WXRIW/QQMusicDecoder",
+        "license": "MIT",
+        "about": "The QRC lyrics cipher"
+      },
+      {
+        "name": "Jellyfin",
+        "url": "https://jellyfin.org",
+        "license": "GPL-2.0",
+        "about": "A media server Allstarr runs in front of"
+      },
+      {
+        "name": "Navidrome",
+        "url": "https://www.navidrome.org",
+        "license": "GPL-3.0",
+        "about": "A media server Allstarr runs in front of"
+      },
+      {
+        "name": "OpenSubsonic",
+        "url": "https://opensubsonic.netlify.app",
+        "license": "Apache-2.0",
+        "about": "The API that Subsonic apps speak"
+      },
+      {
+        "name": "octo-fiestarr",
+        "url": "https://github.com/bransoned/octo-fiestarr",
+        "license": "GPL-3.0",
+        "about": "The fork of Octo-Fiesta that Allstarr began as"
+      },
+      {
+        "name": "Jellyfin Spotify Import",
+        "url": "https://github.com/Viperinius/jellyfin-plugin-spotify-import",
+        "license": "GPL-3.0",
+        "about": "Showed how playlists can be imported"
+      },
+      {
+        "name": "Multi-Scrobbler",
+        "url": "https://github.com/FoxxMD/multi-scrobbler",
+        "license": "MIT",
+        "about": "Showed how scrobbles can be delivered reliably"
+      },
+      {
+        "name": "Music Assistant",
+        "url": "https://github.com/music-assistant/server",
+        "license": "Apache-2.0",
+        "about": "Showed how several music sources can act as one library"
+      }
+    ]
+  },
+  {
+    "title": "Fonts, images and system software",
+    "kind": "software",
+    "items": [
+      {
+        "name": "Roboto",
+        "url": "https://github.com/googlefonts/roboto-classic",
+        "version": "3.015 (Latin subset)",
+        "license": "OFL-1.1",
+        "about": "Dashboard and website text; webui/src/lib/fonts/roboto-latin.woff2, website/assets/fonts/roboto-latin.woff2, license beside each file"
+      },
+      {
+        "name": "Roboto Flex",
+        "url": "https://github.com/googlefonts/roboto-flex",
+        "version": "3.200 (Latin subset)",
+        "license": "OFL-1.1",
+        "about": "Dashboard headings; webui/src/lib/fonts/roboto-flex-latin.woff2, license beside the file"
+      },
+      {
+        "name": "Inter",
+        "url": "https://github.com/rsms/inter",
+        "version": "4.001",
+        "license": "OFL-1.1",
+        "about": "Letters drawn on the fallback cover of a source that has no artwork; allstarr/wwwroot/fonts/inter-cover.ttf, license in allstarr/wwwroot/licenses/fonts/"
+      },
+      {
+        "name": "Lucide icons",
+        "url": "https://lucide.dev",
+        "version": "from @lucide/svelte (Dashboard packages)",
+        "license": "ISC",
+        "about": "Every icon in the dashboard, bundled from @lucide/svelte"
+      },
+      {
+        "name": "Service and source marks",
+        "url": "allstarr/wwwroot/images/providers/brands/NOTICE.md",
+        "license": "Trademarks of their owners; some marks CC BY-SA 4.0, MIT, Apache-2.0 or AGPL-3.0",
+        "about": "Logos that show which service a song comes from. Each mark's source and terms are in its notice; trademarks are used only to name the service"
+      },
+      {
+        "name": "Songbird screenshots",
+        "url": "allstarr/wwwroot/images/songbird/credits.txt",
+        "license": "Covers CC-BY-4.0 and CC0-1.0",
+        "about": "The pictures of Songbird in the setup guide. The credits link to the list of every cover's musician, license and page"
+      },
+      {
+        "name": ".NET and ASP.NET Core runtime",
+        "url": "https://github.com/dotnet/dotnet",
+        "version": "10.0.16",
+        "license": "MIT",
+        "about": "From the mcr.microsoft.com/dotnet/aspnet base image"
+      },
+      {
+        "name": "SQLite",
+        "url": "https://sqlite.org/copyright.html",
+        "version": "bundled by SQLitePCLRaw.lib.e_sqlite3",
+        "license": "LicenseRef-Public-Domain",
+        "about": "The database engine, compiled into the e_sqlite3 native library"
+      },
+      {
+        "name": "Skia",
+        "url": "https://skia.org",
+        "version": "bundled by SkiaSharp native assets",
+        "license": "BSD-3-Clause",
+        "about": "Image drawing for covers; SkiaSharp's own third-party notices list Skia's dependencies"
+      },
+      {
+        "name": "Swagger UI",
+        "url": "https://github.com/swagger-api/swagger-ui",
+        "version": "bundled by Swashbuckle.AspNetCore.SwaggerUI",
+        "license": "Apache-2.0",
+        "about": "The API explorer page on the dashboard port"
+      },
+      {
+        "name": "mcr.microsoft.com/dotnet/aspnet",
+        "url": "https://github.com/dotnet/dotnet-docker",
+        "version": "10.0.16 (Ubuntu 24.04)",
+        "license": "MIT (image); Ubuntu packages under their own licenses",
+        "about": "Base of the allstarr image"
+      },
+      {
+        "name": "python",
+        "url": "https://github.com/docker-library/python",
+        "version": "3.12.16-slim-bookworm (Debian 12)",
+        "license": "PSF-2.0 (Python); Debian packages under their own licenses",
+        "about": "Base of the session-verifier and apple-gateway images"
+      },
+      {
+        "name": "node",
+        "url": "https://github.com/nodejs/docker-node",
+        "version": "22.23.1-alpine3.23",
+        "license": "MIT",
+        "about": "Build stage only: builds the dashboard; nothing from it is in the final image"
+      },
+      {
+        "name": "mcr.microsoft.com/dotnet/sdk",
+        "url": "https://github.com/dotnet/dotnet-docker",
+        "version": "10.0.405",
+        "license": "MIT",
+        "about": "Build stage only: compiles Allstarr; nothing from it is in the final image"
+      },
+      {
+        "name": "FFmpeg",
+        "url": "https://ffmpeg.org/legal.html",
+        "version": "Ubuntu 24.04 package",
+        "license": "GPL-2.0-or-later",
+        "about": "allstarr image: audio checks and conversion. Distribution builds enable FFmpeg's GPL parts, so the package as a whole is GPL-2.0-or-later"
+      },
+      {
+        "name": "curl",
+        "url": "https://curl.se/docs/copyright.html",
+        "version": "Ubuntu 24.04 package",
+        "license": "curl",
+        "about": "allstarr image: the container health check"
+      },
+      {
+        "name": "ca-certificates",
+        "url": "https://salsa.debian.org/debian/ca-certificates",
+        "version": "Ubuntu 24.04 and Debian 12 packages",
+        "license": "MPL-2.0 AND GPL-2.0-or-later",
+        "about": "All images: trusted certificate authorities (the Mozilla list is MPL-2.0, the package scripts GPL-2.0-or-later)"
+      },
+      {
+        "name": "FFmpeg",
+        "url": "https://ffmpeg.org/legal.html",
+        "version": "Debian 12 package",
+        "license": "GPL-2.0-or-later",
+        "about": "apple-gateway image: remuxing downloaded songs"
+      },
+      {
+        "name": "FLAC",
+        "url": "https://xiph.org/flac/license.html",
+        "version": "Debian 12 package",
+        "license": "BSD-3-Clause AND GPL-2.0-or-later",
+        "about": "apple-gateway image: the library is BSD-3-Clause, the command-line tools GPL-2.0-or-later"
+      },
+      {
+        "name": "Chromium",
+        "url": "https://www.chromium.org/",
+        "version": "Debian 12 package",
+        "license": "BSD-3-Clause AND others",
+        "about": "session-verifier image: the private browser that completes sign-in checks; Debian's package lists its many bundled licenses"
+      },
+      {
+        "name": "Xvfb",
+        "url": "https://gitlab.freedesktop.org/xorg/xserver",
+        "version": "Debian 12 package",
+        "license": "MIT",
+        "about": "session-verifier image: a virtual display for the browser"
+      },
+      {
+        "name": "tini",
+        "url": "https://github.com/krallin/tini",
+        "version": "Debian 12 package",
+        "license": "MIT",
+        "about": "session-verifier image: the container's init process"
+      },
+      {
+        "name": "wrapper-v2",
+        "url": "https://github.com/glomatico/wrapper-v2",
+        "version": "0.0.2 (tools/apple-provider/source-lock.json)",
+        "license": "Not distributed by Allstarr; see the project",
+        "about": "Optional Apple download service. ./allstarr.sh enable apple builds it on your machine, with the Apple Music package you supply, from the revision pinned in the lock file; Allstarr ships neither"
+      }
+    ]
+  },
+  {
+    "title": "Server packages",
+    "kind": "software",
+    "items": [
+      {
+        "name": "Acornima",
+        "url": "https://github.com/adams85/acornima",
+        "version": "1.9.3",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "BouncyCastle.Cryptography",
+        "url": "https://www.bouncycastle.org/stable/nuget/csharp/website",
+        "version": "2.6.2",
+        "license": "MIT"
+      },
+      {
+        "name": "Cronos",
+        "url": "https://github.com/HangfireIO/Cronos",
+        "version": "0.11.1",
+        "license": "MIT"
+      },
+      {
+        "name": "Humanizer.Core",
+        "url": "https://github.com/Humanizr/Humanizer",
+        "version": "2.14.1",
+        "license": "MIT"
+      },
+      {
+        "name": "Jint",
+        "url": "https://github.com/sebastienros/jint",
+        "version": "4.19.0",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "name": "Microsoft.AspNetCore.Authentication.OpenIdConnect",
+        "url": "https://asp.net/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.AspNetCore.OpenApi",
+        "url": "https://asp.net/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.Bcl.Cryptography",
+        "url": "https://dot.net/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.Build.Framework",
+        "url": "http://go.microsoft.com/fwlink/?LinkId=624683",
+        "version": "18.0.2",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.CodeAnalysis.Common",
+        "url": "https://github.com/dotnet/roslyn",
+        "version": "5.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.CodeAnalysis.CSharp",
+        "url": "https://github.com/dotnet/roslyn",
+        "version": "5.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.CodeAnalysis.CSharp.Workspaces",
+        "url": "https://github.com/dotnet/roslyn",
+        "version": "5.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.CodeAnalysis.Workspaces.Common",
+        "url": "https://github.com/dotnet/roslyn",
+        "version": "5.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.CodeAnalysis.Workspaces.MSBuild",
+        "url": "https://github.com/dotnet/roslyn",
+        "version": "5.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.Data.Sqlite.Core",
+        "url": "https://docs.microsoft.com/dotnet/standard/data/sqlite/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.EntityFrameworkCore",
+        "url": "https://docs.microsoft.com/ef/core/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.EntityFrameworkCore.Abstractions",
+        "url": "https://docs.microsoft.com/ef/core/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.EntityFrameworkCore.Design",
+        "url": "https://docs.microsoft.com/ef/core/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.EntityFrameworkCore.Relational",
+        "url": "https://docs.microsoft.com/ef/core/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.EntityFrameworkCore.Sqlite.Core",
+        "url": "https://docs.microsoft.com/ef/core/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.Extensions.DependencyModel",
+        "url": "https://dot.net/",
+        "version": "10.0.16",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.IdentityModel.Abstractions",
+        "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+        "version": "8.19.2",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.IdentityModel.JsonWebTokens",
+        "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+        "version": "8.19.2",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.IdentityModel.Logging",
+        "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+        "version": "8.19.2",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.IdentityModel.Protocols",
+        "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+        "version": "8.19.2",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.IdentityModel.Protocols.OpenIdConnect",
+        "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+        "version": "8.19.2",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.IdentityModel.Tokens",
+        "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+        "version": "8.19.2",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.OpenApi",
+        "url": "https://github.com/Microsoft/OpenAPI.NET",
+        "version": "2.13.0",
+        "license": "MIT"
+      },
+      {
+        "name": "Microsoft.VisualStudio.SolutionPersistence",
+        "url": "https://github.com/microsoft/vs-solutionpersistence",
+        "version": "1.0.52",
+        "license": "MIT"
+      },
+      {
+        "name": "Mono.TextTemplating",
+        "url": "https://github.com/mono/t4",
+        "version": "3.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "Newtonsoft.Json",
+        "url": "https://www.newtonsoft.com/json",
+        "version": "13.0.4",
+        "license": "MIT"
+      },
+      {
+        "name": "Otp.NET",
+        "url": "https://github.com/kspearrin/Otp.NET",
+        "version": "1.4.1",
+        "license": "MIT"
+      },
+      {
+        "name": "SkiaSharp",
+        "url": "https://go.microsoft.com/fwlink/?linkid=868515",
+        "version": "4.150.1",
+        "license": "MIT"
+      },
+      {
+        "name": "SkiaSharp.NativeAssets.Linux.NoDependencies",
+        "url": "https://go.microsoft.com/fwlink/?linkid=868515",
+        "version": "4.150.1",
+        "license": "MIT"
+      },
+      {
+        "name": "SkiaSharp.NativeAssets.macOS",
+        "url": "https://go.microsoft.com/fwlink/?linkid=868515",
+        "version": "4.150.1",
+        "license": "MIT"
+      },
+      {
+        "name": "SkiaSharp.NativeAssets.Win32",
+        "url": "https://go.microsoft.com/fwlink/?linkid=868515",
+        "version": "4.150.1",
+        "license": "MIT"
+      },
+      {
+        "name": "SQLitePCLRaw.bundle_e_sqlite3",
+        "url": "https://www.nuget.org/packages/SQLitePCLRaw.bundle_e_sqlite3/2.1.14",
+        "version": "2.1.14",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "SQLitePCLRaw.core",
+        "url": "https://www.nuget.org/packages/SQLitePCLRaw.core/2.1.14",
+        "version": "2.1.14",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "SQLitePCLRaw.lib.e_sqlite3",
+        "url": "https://www.nuget.org/packages/SQLitePCLRaw.lib.e_sqlite3/2.1.14",
+        "version": "2.1.14",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "SQLitePCLRaw.provider.e_sqlite3",
+        "url": "https://www.nuget.org/packages/SQLitePCLRaw.provider.e_sqlite3/2.1.14",
+        "version": "2.1.14",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "Swashbuckle.AspNetCore.Swagger",
+        "url": "https://github.com/domaindrivendev/Swashbuckle.AspNetCore",
+        "version": "10.2.3",
+        "license": "MIT"
+      },
+      {
+        "name": "Swashbuckle.AspNetCore.SwaggerGen",
+        "url": "https://github.com/domaindrivendev/Swashbuckle.AspNetCore",
+        "version": "10.2.3",
+        "license": "MIT"
+      },
+      {
+        "name": "Swashbuckle.AspNetCore.SwaggerUI",
+        "url": "https://github.com/domaindrivendev/Swashbuckle.AspNetCore",
+        "version": "10.2.3",
+        "license": "MIT"
+      },
+      {
+        "name": "System.CodeDom",
+        "url": "https://dot.net/",
+        "version": "6.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "System.Composition.AttributedModel",
+        "url": "https://dot.net/",
+        "version": "9.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "System.Composition.Convention",
+        "url": "https://dot.net/",
+        "version": "9.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "System.Composition.Hosting",
+        "url": "https://dot.net/",
+        "version": "9.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "System.Composition.Runtime",
+        "url": "https://dot.net/",
+        "version": "9.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "System.Composition.TypedParts",
+        "url": "https://dot.net/",
+        "version": "9.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "System.IdentityModel.Tokens.Jwt",
+        "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+        "version": "8.19.2",
+        "license": "MIT"
+      },
+      {
+        "name": "TagLibSharp",
+        "url": "https://github.com/mono/taglib-sharp",
+        "version": "2.3.0",
+        "license": "LGPL-2.1-only"
+      },
+      {
+        "name": "YamlDotNet",
+        "url": "https://github.com/aaubry/YamlDotNet/wiki",
+        "version": "18.1.2",
+        "license": "MIT"
+      }
+    ]
+  },
+  {
+    "title": "Dashboard packages",
+    "kind": "software",
+    "items": [
+      {
+        "name": "@floating-ui/core",
+        "url": "https://floating-ui.com",
+        "version": "1.8.0",
+        "license": "MIT"
+      },
+      {
+        "name": "@floating-ui/dom",
+        "url": "https://floating-ui.com",
+        "version": "1.8.0",
+        "license": "MIT"
+      },
+      {
+        "name": "@floating-ui/utils",
+        "url": "https://floating-ui.com",
+        "version": "0.2.12",
+        "license": "MIT"
+      },
+      {
+        "name": "@lucide/svelte",
+        "url": "https://lucide.dev",
+        "version": "1.31.0",
+        "license": "ISC"
+      },
+      {
+        "name": "@sveltejs/kit",
+        "url": "https://svelte.dev",
+        "version": "2.70.4",
+        "license": "MIT"
+      },
+      {
+        "name": "bits-ui",
+        "url": "https://github.com/huntabyte/bits-ui",
+        "version": "2.18.1",
+        "license": "MIT"
+      },
+      {
+        "name": "clsx",
+        "url": "https://github.com/lukeed/clsx",
+        "version": "2.1.1",
+        "license": "MIT"
+      },
+      {
+        "name": "inline-style-parser",
+        "url": "https://github.com/remarkablemark/inline-style-parser",
+        "version": "0.2.7",
+        "license": "MIT"
+      },
+      {
+        "name": "runed",
+        "url": "https://github.com/svecosystem/runed",
+        "version": "0.35.1",
+        "license": "MIT"
+      },
+      {
+        "name": "style-to-object",
+        "url": "https://github.com/remarkablemark/style-to-object",
+        "version": "1.0.14",
+        "license": "MIT"
+      },
+      {
+        "name": "svelte",
+        "url": "https://svelte.dev",
+        "version": "5.56.8",
+        "license": "MIT"
+      },
+      {
+        "name": "svelte-toolbelt",
+        "url": "https://www.npmjs.com/package/svelte-toolbelt",
+        "version": "0.10.6",
+        "license": "MIT"
+      },
+      {
+        "name": "tabbable",
+        "url": "https://github.com/focus-trap/tabbable#readme",
+        "version": "6.5.0",
+        "license": "MIT"
+      },
+      {
+        "name": "tailwind-variants",
+        "url": "https://github.com/heroui-inc/tailwind-variants",
+        "version": "3.3.1",
+        "license": "MIT"
+      },
+      {
+        "name": "tailwindcss",
+        "url": "https://tailwindcss.com",
+        "version": "4.3.3",
+        "license": "MIT"
+      }
+    ]
+  },
+  {
+    "title": "Apple gateway packages",
+    "kind": "software",
+    "items": [
+      {
+        "name": "aiohappyeyeballs",
+        "url": "https://github.com/aio-libs/aiohappyeyeballs",
+        "version": "2.7.1",
+        "license": "PSF-2.0"
+      },
+      {
+        "name": "aiohttp",
+        "url": "https://github.com/aio-libs/aiohttp",
+        "version": "3.14.4",
+        "license": "Apache-2.0 AND MIT"
+      },
+      {
+        "name": "aiosignal",
+        "url": "https://github.com/aio-libs/aiosignal",
+        "version": "1.4.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "annotated-doc",
+        "url": "https://github.com/fastapi/annotated-doc",
+        "version": "0.0.7",
+        "license": "MIT"
+      },
+      {
+        "name": "annotated-types",
+        "url": "https://github.com/annotated-types/annotated-types",
+        "version": "0.7.0",
+        "license": "MIT"
+      },
+      {
+        "name": "anyio",
+        "url": "https://github.com/agronholm/anyio",
+        "version": "4.14.2",
+        "license": "MIT"
+      },
+      {
+        "name": "async-lru",
+        "url": "https://github.com/aio-libs/async-lru",
+        "version": "2.3.0",
+        "license": "MIT"
+      },
+      {
+        "name": "attrs",
+        "url": "https://github.com/python-attrs/attrs",
+        "version": "26.1.0",
+        "license": "MIT"
+      },
+      {
+        "name": "certifi",
+        "url": "https://github.com/certifi/python-certifi",
+        "version": "2026.11.20",
+        "license": "MPL-2.0"
+      },
+      {
+        "name": "cffi",
+        "url": "https://github.com/python-cffi/cffi",
+        "version": "2.1.1",
+        "license": "MIT-0"
+      },
+      {
+        "name": "charset-normalizer",
+        "url": "https://github.com/jawah/charset_normalizer",
+        "version": "3.4.9",
+        "license": "MIT"
+      },
+      {
+        "name": "click",
+        "url": "https://github.com/pallets/click/",
+        "version": "8.4.2",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "colorama",
+        "url": "https://github.com/tartley/colorama",
+        "version": "0.4.6",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "construct",
+        "url": "http://construct.readthedocs.org",
+        "version": "2.8.8",
+        "license": "MIT"
+      },
+      {
+        "name": "cryptography",
+        "url": "https://github.com/pyca/cryptography/",
+        "version": "45.0.7",
+        "license": "Apache-2.0 OR BSD-3-Clause"
+      },
+      {
+        "name": "dataclass-click",
+        "url": "https://pypi.org/project/dataclass-click/",
+        "version": "1.0.4",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "ECPy",
+        "url": "https://github.com/cslashm/ECPy",
+        "version": "1.2.5",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "fastapi",
+        "url": "https://github.com/fastapi/fastapi",
+        "version": "0.170.8",
+        "license": "MIT"
+      },
+      {
+        "name": "frozenlist",
+        "url": "https://github.com/aio-libs/frozenlist",
+        "version": "1.8.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "gamdl",
+        "url": "https://github.com/glomatico/gamdl",
+        "version": "3.9.1",
+        "license": "MIT"
+      },
+      {
+        "name": "h11",
+        "url": "https://github.com/python-hyper/h11",
+        "version": "0.16.0",
+        "license": "MIT"
+      },
+      {
+        "name": "httpcore",
+        "url": "https://github.com/encode/httpcore",
+        "version": "1.0.9",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "httpx",
+        "url": "https://github.com/encode/httpx",
+        "version": "0.28.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "httpx-retries",
+        "url": "https://github.com/will-ockmore/httpx-retries",
+        "version": "0.6.0",
+        "license": "MIT"
+      },
+      {
+        "name": "idna",
+        "url": "https://github.com/kjd/idna",
+        "version": "3.18",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "inquirerpy",
+        "url": "https://github.com/kazhala/InquirerPy",
+        "version": "0.3.4",
+        "license": "MIT"
+      },
+      {
+        "name": "m3u8",
+        "url": "https://github.com/globocom/m3u8",
+        "version": "6.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "multidict",
+        "url": "https://github.com/aio-libs/multidict",
+        "version": "6.9.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "mutagen",
+        "url": "https://github.com/quodlibet/mutagen",
+        "version": "1.48.1",
+        "license": "GPL-2.0-or-later"
+      },
+      {
+        "name": "opentelemetry-api",
+        "url": "https://github.com/open-telemetry/opentelemetry-python",
+        "version": "1.46.2",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "pfzy",
+        "url": "https://github.com/kazhala/pfzy",
+        "version": "0.3.4",
+        "license": "MIT"
+      },
+      {
+        "name": "pillow",
+        "url": "https://github.com/python-pillow/Pillow",
+        "version": "13.0.0",
+        "license": "MIT-CMU"
+      },
+      {
+        "name": "platformdirs",
+        "url": "https://github.com/tox-dev/platformdirs",
+        "version": "4.12.4",
+        "license": "MIT"
+      },
+      {
+        "name": "prompt_toolkit",
+        "url": "https://github.com/prompt-toolkit/python-prompt-toolkit",
+        "version": "3.0.52",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "propcache",
+        "url": "https://github.com/aio-libs/propcache",
+        "version": "0.5.4",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "protobuf",
+        "url": "https://developers.google.com/protocol-buffers/",
+        "version": "6.33.6",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "pycparser",
+        "url": "https://github.com/eliben/pycparser",
+        "version": "3.1",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "pycryptodome",
+        "url": "https://github.com/Legrandin/pycryptodome/",
+        "version": "3.23.0",
+        "license": "BSD-3-Clause AND LicenseRef-Public-Domain"
+      },
+      {
+        "name": "pydantic",
+        "url": "https://github.com/pydantic/pydantic",
+        "version": "2.11.7",
+        "license": "MIT"
+      },
+      {
+        "name": "pydantic_core",
+        "url": "https://github.com/pydantic/pydantic-core",
+        "version": "2.33.2",
+        "license": "MIT"
+      },
+      {
+        "name": "pymp4",
+        "url": "https://github.com/beardypig/pymp4",
+        "version": "1.4.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "pyplayready",
+        "url": "https://git.gay/ready-dl/pyplayready",
+        "version": "0.8.5",
+        "license": "CC-BY-NC-ND-4.0"
+      },
+      {
+        "name": "pywidevine",
+        "url": "https://github.com/devine-dl/pywidevine",
+        "version": "1.9.0",
+        "license": "GPL-3.0-only"
+      },
+      {
+        "name": "PyYAML",
+        "url": "https://github.com/yaml/pyyaml",
+        "version": "6.0.3",
+        "license": "MIT"
+      },
+      {
+        "name": "requests",
+        "url": "https://github.com/psf/requests",
+        "version": "2.34.2",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "starlette",
+        "url": "https://github.com/Kludex/starlette",
+        "version": "1.11.2",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "structlog",
+        "url": "https://github.com/hynek/structlog",
+        "version": "26.1.0",
+        "license": "MIT OR Apache-2.0"
+      },
+      {
+        "name": "typing-inspection",
+        "url": "https://github.com/pydantic/typing-inspection",
+        "version": "0.4.2",
+        "license": "MIT"
+      },
+      {
+        "name": "typing_extensions",
+        "url": "https://github.com/python/typing_extensions",
+        "version": "4.16.0",
+        "license": "PSF-2.0"
+      },
+      {
+        "name": "Unidecode",
+        "url": "https://pypi.org/project/Unidecode/",
+        "version": "1.4.0",
+        "license": "GPL-2.0-or-later"
+      },
+      {
+        "name": "urllib3",
+        "url": "https://github.com/urllib3/urllib3",
+        "version": "2.8.1",
+        "license": "MIT"
+      },
+      {
+        "name": "uvicorn",
+        "url": "https://github.com/encode/uvicorn",
+        "version": "0.35.0",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "wcwidth",
+        "url": "https://github.com/jquast/wcwidth",
+        "version": "0.8.2",
+        "license": "MIT"
+      },
+      {
+        "name": "yarl",
+        "url": "https://github.com/aio-libs/yarl",
+        "version": "1.25.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "name": "yt-dlp",
+        "url": "https://github.com/yt-dlp/yt-dlp",
+        "version": "2026.7.4",
+        "license": "Unlicense"
+      }
+    ]
+  },
+  {
+    "title": "Sign-in helper packages",
+    "kind": "software",
+    "items": [
+      {
+        "name": "Deprecated",
+        "url": "https://github.com/laurent-laporte-pro/deprecated",
+        "version": "3.0.0",
+        "license": "MIT"
+      },
+      {
+        "name": "mss",
+        "url": "https://github.com/BoboTiG/python-mss",
+        "version": "10.2.0",
+        "license": "MIT"
+      },
+      {
+        "name": "nodriver",
+        "url": "https://github.com/UltrafunkAmsterdam/nodriver",
+        "version": "0.50.6",
+        "license": "AGPL-3.0"
+      },
+      {
+        "name": "websockets",
+        "url": "https://github.com/python-websockets/websockets",
+        "version": "17.3",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "name": "wrapt",
+        "url": "https://github.com/GrahamDumpleton/wrapt",
+        "version": "2.5.1",
+        "license": "BSD-2-Clause"
+      }
+    ]
+  }
+]
