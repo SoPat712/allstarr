@@ -20,6 +20,11 @@ internal sealed class ShownCovers(IApplicationCache? stored)
     private static string SongKey(string provider, string externalId) =>
         CacheKeyBuilder.BuildProtocolMetadataKey(provider, "public", "song-artwork", externalId);
 
+    // Apps write a recording's id with or without its dashes.
+    private static string SharedKey(string provider, string externalId) =>
+        CacheKeyBuilder.BuildProtocolMetadataKey(provider, "public", "shared-song-artwork",
+            provider == "allstarr" && Guid.TryParse(externalId, out var recording) ? recording.ToString("D") : externalId);
+
     public void Remember(ProviderResourceKind kind, string provider, string externalId, string? cover)
     {
         if (AddressOf(cover) != null)
@@ -39,6 +44,30 @@ internal sealed class ShownCovers(IApplicationCache? stored)
         if (recent.TryGetValue((kind, provider, externalId), out string? cover)) return AddressOf(cover);
         return kind == ProviderResourceKind.Track && (provider != "allstarr" || Guid.TryParse(externalId, out _)) && stored?.IsEnabled == true
             ? AddressOf(await stored.GetStringAsync(SongKey(provider, externalId))) : null;
+    }
+
+    /// <summary>
+    /// Keeps the one cover of a song several services have, under each id the song goes by. It is apart from the covers
+    /// above, which change with whatever album or search showed the song last.
+    /// </summary>
+    public async Task KeepSharedAsync(IEnumerable<(string Provider, string ExternalId)> ids, string? cover)
+    {
+        if (AddressOf(cover) == null) return;
+        foreach (var (provider, externalId) in ids)
+        {
+            var key = SharedKey(provider, externalId);
+            if (recent.TryGetValue(key, out string? kept) && kept == cover) continue;
+            recent.Set(key, cover!, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = KeptFor });
+            if (stored?.IsEnabled == true && await stored.GetStringAsync(key) != cover)
+                await stored.SetStringAsync(key, cover!, SongKeptFor);
+        }
+    }
+
+    public async Task<string?> ReadSharedAsync(string provider, string externalId)
+    {
+        var key = SharedKey(provider, externalId);
+        return recent.TryGetValue(key, out string? cover) ? cover
+            : stored?.IsEnabled == true ? await stored.GetStringAsync(key) : null;
     }
 
     private static Uri? AddressOf(string? cover) =>

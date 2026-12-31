@@ -1,3 +1,4 @@
+using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
@@ -69,10 +70,35 @@ public sealed partial class ProtocolProviderGateway
             chosen.BitDepth = keptSource.BitDepth;
             chosen.Channels = keptSource.Channels;
         }
+        await UseSharedCoverAsync(protocol, itemId, chosen, allowed, ResolveProviderOrder(ProviderCapabilityKind.Metadata, policy));
         NormalizeDisplaySource(chosen);
         if (MediaFacts is { } store) await store.ApplyStoredMediaFactsAsync(actor, [chosen], protocol.CancellationToken);
         await RememberSongArtworkAsync(protocol, policy, chosen);
         return chosen;
+    }
+
+    // The service a song's details come from depends on what is playing and on which services answered. Its cover doesn't.
+    private async Task UseSharedCoverAsync(ProtocolExecutionContext protocol, string askedId, Song song, IReadOnlyList<Song> copies,
+        IReadOnlyList<string> order)
+    {
+        var services = copies.Where(copy => NormalizeProvider(copy.ExternalProvider) != "allstarr" && copy.ExternalId != null)
+            .OrderBy(copy => DisplayProviderPriority(copy.ExternalProvider)).ThenBy(copy => ProviderPriority(order, copy.ExternalProvider))
+            .ThenBy(copy => copy.ExternalProvider, StringComparer.Ordinal).ThenBy(copy => copy.ExternalId, StringComparer.Ordinal).ToArray();
+        // What people upload names no real album, so an upload's picture counts only when nothing else has one.
+        if (SharedCover.Services(services) < 2 ||
+            (SharedCover.Pick(services.Where(copy => DisplayProviderPriority(copy.ExternalProvider) != UploadPriority)) ??
+                SharedCover.Pick(services)) is not { } shared) return;
+        (song.CoverArtUrl, song.CoverArtUrlLarge) = (shared.CoverArtUrl, shared.CoverArtUrlLarge);
+        // Without a sign-in only some of the services are known, so that answer isn't kept for the others.
+        if (protocol.Actor?.EffectiveUserId == null) return;
+        // The song's public id can carry another number than its recording, and an app may still ask by a merged one's.
+        var ids = services.Select(copy => (NormalizeProvider(copy.ExternalProvider), copy.ExternalId!)).ToHashSet();
+        if (song.CanonicalRecordingId is { } recording) ids.Add(("allstarr", recording.ToString("D")));
+        foreach (var id in new[] { askedId, song.Id })
+            if (LocalLibraryService.ParseExternalResource(id) is { type: "song", provider: { } provider, externalId: { } externalId })
+                ids.Add((NormalizeProvider(provider), externalId));
+        try { await shownCovers.KeepSharedAsync(ids, shared.CoverArtUrl); }
+        catch (Exception error) { logger?.LogDebug("Could not keep a song's cover ({ErrorType})", error.GetType().Name); }
     }
 
     private Song ChooseDisplaySource(ProtocolExecutionContext protocol, IReadOnlyList<Song> songs,
@@ -86,7 +112,7 @@ public sealed partial class ProtocolProviderGateway
             .OrderByDescending(source => source!.OpenedAt).ToArray();
         var playing = sources.FirstOrDefault();
         return songs.OrderByDescending(song => !string.IsNullOrWhiteSpace(song.AlbumId))
-            .ThenByDescending(song => DisplayProviderPriority(song.ExternalProvider) != 5 && !string.IsNullOrWhiteSpace(song.Album))
+            .ThenByDescending(song => DisplayProviderPriority(song.ExternalProvider) != UploadPriority && !string.IsNullOrWhiteSpace(song.Album))
             .ThenByDescending(song => playing != null && NormalizeProvider(song.ExternalProvider) == NormalizeProvider(playing.ProviderId) &&
                 song.ExternalId == playing.ExternalId)
             .ThenBy(song => DisplayProviderPriority(song.ExternalProvider))
@@ -151,13 +177,15 @@ public sealed partial class ProtocolProviderGateway
         song.Channels = source.Channels;
     }
 
+    private const int UploadPriority = 5;
+
     private static int DisplayProviderPriority(string? provider) => NormalizeProvider(provider) switch
     {
         ProviderIds.AppleMusicKit => 0,
         "deezer" => 1,
         "qobuz" => 2,
         "tidal" or "spotiflac-tidal-web" => 3,
-        "soundcloud" or "spotiflac-soundcloud" or "youtube" or "spotiflac-youtube" => 5,
+        "soundcloud" or "spotiflac-soundcloud" or "youtube" or "spotiflac-youtube" => UploadPriority,
         _ => 4
     };
 

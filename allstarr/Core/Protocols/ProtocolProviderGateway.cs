@@ -73,6 +73,9 @@ public sealed partial class ProtocolProviderGateway(
         bool storedOnly = false)
     {
         providerId = NormalizeProvider(providerId);
+        if (resourceKind == ProviderResourceKind.Track && await shownCovers.ReadSharedAsync(providerId, externalId) is { } shared &&
+            (providerId == "allstarr" || (await ResolveEffectivePolicyAsync(PublicMetadataContext(cancellationToken)))?.IsEnabled(providerId) != false))
+            return new(shared);
         if (resourceKind == ProviderResourceKind.Track &&
             await GetStoredSongAsync(PublicMetadataContext(cancellationToken), providerId, externalId) is { CoverArtUrl: { } cover } &&
             Uri.TryCreate(cover, UriKind.Absolute, out var storedArtwork) && storedArtwork.Scheme is "http" or "https")

@@ -195,6 +195,8 @@ public sealed partial class ProtocolProviderGateway
     {
         providerId = NormalizeProvider(providerId);
         var policy = await ResolveEffectivePolicyAsync(protocol);
+        if ((providerId == "allstarr" || policy?.IsEnabled(providerId) != false) &&
+            await shownCovers.ReadSharedAsync(providerId, externalId) is { } shared) return shared;
         if (providerId == "allstarr")
             return applicationCache == null || !Guid.TryParse(externalId, out var recording) ? null :
                 await applicationCache.GetStringAsync(SongArtworkKey(protocol, policy, recording.ToString("D")));
@@ -271,6 +273,9 @@ public sealed partial class ProtocolProviderGateway
     private async Task<Song?> ShownAsync(Song? song, string providerId, string externalId)
     {
         if (song == null) return null;
+        // Its details may have just been read from one service, with that service's cover.
+        if (await shownCovers.ReadSharedAsync(providerId, externalId) is { } shared && song.CoverArtUrl != shared)
+            song.CoverArtUrl = song.CoverArtUrlLarge = shared;
         await RememberShownCoversAsync([song]);
         if (providerId != "allstarr" && !ProviderArtworkFallback.IsFallback(song.ExternalProvider, song.CoverArtUrl, "song"))
             await shownCovers.KeepSongAsync(providerId, externalId, song.CoverArtUrl);

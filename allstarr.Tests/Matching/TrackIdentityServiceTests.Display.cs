@@ -160,7 +160,8 @@ public sealed partial class TrackIdentityServiceTests
             Assert.Equal(expected.ReleaseDate, song.ReleaseDate);
             Assert.Equal(expected.Size, song.Size);
             Assert.Equal(expected.SampleRate, song.SampleRate);
-            Assert.Equal(expected.CoverArtUrl, song.CoverArtUrl);
+            // Whichever service is playing, the cover is of the album most of them have it on.
+            Assert.Equal(songs[1].CoverArtUrl, song.CoverArtUrl);
             Assert.Equal(expected.Composer, song.Composer);
             Assert.Equal("GBUM72403956", song.Isrc);
             var local = await gateway.GetStoredSongAsync(protocol, alias.ExternalProvider!, alias.ExternalId!);
@@ -456,6 +457,7 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal([(2, 4), (2, 5)], kept.Select(song => (song.DiscNumber ?? 0, song.Track ?? 0)));
         Assert.All(kept, song => Assert.Equal(("The Album", "ext-deezer-album-release", cover), (song.Album, song.AlbumId, song.CoverArtUrl)));
         // A web player loads the picture without a sign-in; it was refused for a song that has no stored cover.
+        // Now that each service has the song on another album, the first service in the order decides.
         var shown = await gateway.GetPublicArtworkUriAsync("allstarr", ProviderResourceKind.Track, recording, storedRecordingOnly: true);
         Assert.Equal(shownFromItsSingle ? known[3].CoverArtUrl : cover, shown?.AbsoluteUri);
         Assert.Null(await gateway.GetPublicArtworkUriAsync("allstarr", ProviderResourceKind.Track, Guid.NewGuid().ToString("D"), storedRecordingOnly: true));
@@ -471,6 +473,33 @@ public sealed partial class TrackIdentityServiceTests
     }
 
     [Fact]
+    public async Task ASongSeveralServicesHaveLoadsOneCoverUnderEveryIdWithOrWithoutASignIn()
+    {
+        var songs = await SeedDisplaySourcesAsync();
+        using var cache = new MemoryApplicationCache(_clock);
+        ProtocolProviderGateway Gateway() => new(Mock.Of<IProviderRouter>(MockBehavior.Strict), new ProviderRegistry([]),
+            Mock.Of<IHttpClientFactory>(MockBehavior.Strict), identities: _service, applicationCache: cache,
+            audioVerifier: FixtureAudioVerifier.Instance);
+        var protocol = DisplayProtocol(ProtocolKind.Jellyfin);
+        // Apple's own cover, as an Apple search leaves it behind.
+        await cache.SetStringAsync(ProtocolProviderGateway.MetadataCacheKey(protocol.RequireActor(), "apple-musickit",
+            ProviderResourceKind.Track, songs[3].ExternalId!, false), JsonSerializer.Serialize(songs[3]));
+
+        var listed = await Gateway().GetStoredSongAsync(protocol, "deezer", songs[1].ExternalId!);
+
+        Assert.Equal(songs[1].CoverArtUrl, listed!.CoverArtUrl);
+        var ids = songs.Select(song => (Provider: song.ExternalProvider!, Id: song.ExternalId!))
+            .Append((Provider: "allstarr", Id: songs[0].Id["ext-allstarr-song-".Length..]));
+        // A restart in between, so nothing depends on what this process showed last.
+        var gateway = Gateway();
+        foreach (var (provider, id) in ids)
+        {
+            Assert.Equal(listed.CoverArtUrl, await gateway.GetStoredSongArtworkAsync(protocol, provider, id));
+            Assert.Equal(listed.CoverArtUrl, (await gateway.GetPublicArtworkUriAsync(provider, ProviderResourceKind.Track, id))?.AbsoluteUri);
+        }
+    }
+
+    [Fact]
     public async Task PublicSongAliases_UseTheSameStoredDisplaySourceAndArtwork()
     {
         var songs = await SeedDisplaySourcesAsync();
@@ -480,8 +509,8 @@ public sealed partial class TrackIdentityServiceTests
         {
             var song = await gateway.GetPublicSongAsync(alias.ExternalProvider!, alias.ExternalId!);
             Assert.Equal(songs[3].AlbumId, song!.AlbumId);
-            Assert.Equal(songs[3].CoverArtUrl, song.CoverArtUrl);
-            Assert.Equal(songs[3].CoverArtUrl, (await gateway.GetPublicArtworkUriAsync(alias.ExternalProvider!,
+            Assert.Equal(songs[1].CoverArtUrl, song.CoverArtUrl);
+            Assert.Equal(songs[1].CoverArtUrl, (await gateway.GetPublicArtworkUriAsync(alias.ExternalProvider!,
                 ProviderResourceKind.Track, alias.ExternalId!))!.AbsoluteUri);
         }
     }
