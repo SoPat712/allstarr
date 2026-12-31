@@ -132,6 +132,7 @@ public sealed class ProviderHealthMigrationTests
     }
 
     private const string StoredDocumentKindIndexName = "IX_external_metadata_snapshots_ResourceKind_ProviderId";
+    private const string ProviderTrackReferenceIndexName = "IX_listening_events_ProviderTrackReference";
     private const string ProviderIdentityHashIndexName = "IX_provider_track_identities_ExternalIdHash";
 
     private static void AssertSchemaPreserved(SchemaObject[] before, SchemaObject[] after)
@@ -390,6 +391,9 @@ public sealed class ProviderHealthMigrationTests
         Assert.DoesNotContain(before, row => row.Name == StoredDocumentKindIndexName);
         Assert.Equal("CREATE INDEX \"IX_external_metadata_snapshots_ResourceKind_ProviderId\" ON \"external_metadata_snapshots\" (\"ResourceKind\", \"ProviderId\")",
             CollapseSql(Assert.Single(after, row => row.Type == "index" && row.Name == StoredDocumentKindIndexName).Sql));
+        Assert.DoesNotContain(before, row => row.Name == ProviderTrackReferenceIndexName);
+        Assert.Equal("CREATE INDEX \"IX_listening_events_ProviderTrackReference\" ON \"listening_events\" (\"ProviderTrackReference\")",
+            CollapseSql(Assert.Single(after, row => row.Type == "index" && row.Name == ProviderTrackReferenceIndexName).Sql));
         Assert.DoesNotContain(before, row => row.Name == ProviderIdentityHashIndexName);
         Assert.Equal("CREATE INDEX \"IX_provider_track_identities_ExternalIdHash\" ON \"provider_track_identities\" (\"ExternalIdHash\")",
             CollapseSql(Assert.Single(after, row => row.Type == "index" && row.Name == ProviderIdentityHashIndexName).Sql));
@@ -409,7 +413,7 @@ public sealed class ProviderHealthMigrationTests
             .Order(StringComparer.Ordinal)
             .ToArray();
         var newSchema = after
-            .Where(row => row.Name is not publicLinkIndex and not publicSnapshotIndex and not subjectIndex and not "IX_health_smoke_runs_CreatedAt" and not "IX_health_smoke_runs_OwnerUserId" && !keptObjects.Contains(row.Name) && !adoptionObjects.Contains(row.Name) && row.Name != storageIdentity && row.Name != queueTable && row.Name != userDataTable && row.Name != healthTable && !backupObjects.Contains(row.Name) && !reportObjects.Contains(row.Name) && !sharedFavoriteObjects.Contains(row.Name) && !alertObjects.Contains(row.Name) && !promotionObjects.Contains(row.Name) && !profileObjects.Contains(row.Name) && !migrationObjects.Contains(row.Name) && !lyricsRefreshObjects.Contains(row.Name) && !wantedObjects.Contains(row.Name) && !downloadObjects.Contains(row.Name) && !notificationObjects.Contains(row.Name) && !libraryCareObjects.Contains(row.Name) && !playlistFileObjects.Contains(row.Name) && !homeActivityIndexes.Contains(row.Name) && row.Name != ListenerActivityIndex.IndexName && row.Name != ListeningTrackReferenceIndex.TrackReferenceIndexName && row.Name != MatchReviewRevisionIndexes.SnapshotRevisionIndexName && row.Name != MatchReviewRevisionIndexes.MatchRevisionIndexName && row.Name != StoredDocumentKindIndexName && row.Name != ProviderIdentityHashIndexName)
+            .Where(row => row.Name is not publicLinkIndex and not publicSnapshotIndex and not subjectIndex and not "IX_health_smoke_runs_CreatedAt" and not "IX_health_smoke_runs_OwnerUserId" && !keptObjects.Contains(row.Name) && !adoptionObjects.Contains(row.Name) && row.Name != storageIdentity && row.Name != queueTable && row.Name != userDataTable && row.Name != healthTable && !backupObjects.Contains(row.Name) && !reportObjects.Contains(row.Name) && !sharedFavoriteObjects.Contains(row.Name) && !alertObjects.Contains(row.Name) && !promotionObjects.Contains(row.Name) && !profileObjects.Contains(row.Name) && !migrationObjects.Contains(row.Name) && !lyricsRefreshObjects.Contains(row.Name) && !wantedObjects.Contains(row.Name) && !downloadObjects.Contains(row.Name) && !notificationObjects.Contains(row.Name) && !libraryCareObjects.Contains(row.Name) && !playlistFileObjects.Contains(row.Name) && !homeActivityIndexes.Contains(row.Name) && row.Name != ListenerActivityIndex.IndexName && row.Name != ListeningTrackReferenceIndex.TrackReferenceIndexName && row.Name != MatchReviewRevisionIndexes.SnapshotRevisionIndexName && row.Name != MatchReviewRevisionIndexes.MatchRevisionIndexName && row.Name != StoredDocumentKindIndexName && row.Name != ProviderIdentityHashIndexName && row.Name != ProviderTrackReferenceIndexName)
             .Select(NormalizeSchemaObject)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -496,7 +500,7 @@ public sealed class ProviderHealthMigrationTests
                                         !(name == "playlist_source_entries" && reader.GetName(index) == "SourceAddedAt") &&
                                         !(name == "favorite_actions" && reader.GetName(index) == "WaitingUntil") &&
                                         !(name == "job_schedules" && reader.GetName(index) is "LastFailureCode" or "LastFailureAt" or "ConsecutiveFailures") &&
-                                        !(name == "library_tracks" && reader.GetName(index) is "Genres" or "Year" or "AddedAt" or "FileIsrc" or "HasLyrics") &&
+                                        !(name == "library_tracks" && reader.GetName(index) is "Genres" or "Year" or "AddedAt" or "FileIsrc" or "HasLyrics" or "IsInstrumental") &&
                                         !(name == "users" && reader.GetName(index) is "IsSynthetic" or "IsTrustedListener") &&
                                         !(name == "extension_packages" && reader.GetName(index) is "KeptAt" or "HeldVersion" or "HeldVersionFailed" or "UpdatesItself") &&
                                         !(name == "downloaded_song_mappings" && reader.GetName(index) == "CacheIdentityJson"))
@@ -552,7 +556,7 @@ public sealed class ProviderHealthMigrationTests
         (table == "job_schedules" && component is "\"LastFailureCode\" TEXT NULL" or "\"LastFailureAt\" INTEGER NULL" or
             "\"ConsecutiveFailures\" INTEGER NOT NULL DEFAULT 0") ||
         (table == "library_tracks" && component is "\"Genres\" TEXT NULL" or "\"Year\" INTEGER NULL" or "\"AddedAt\" INTEGER NULL" or
-            "\"FileIsrc\" TEXT NULL" or "\"HasLyrics\" INTEGER NULL") ||
+            "\"FileIsrc\" TEXT NULL" or "\"HasLyrics\" INTEGER NULL" or "\"IsInstrumental\" INTEGER NOT NULL DEFAULT 0") ||
         (table == "playlist_target_memberships" && component == "\"RemovalConfirmedAt\" INTEGER NULL") ||
         (table == "durable_jobs" && component is "\"LeaseOwner\" TEXT NULL" or "\"LeaseExpiresAt\" INTEGER NULL" or
             "\"LastAttemptStartedAt\" INTEGER NULL" or "\"LastAttemptCompletedAt\" INTEGER NULL" or "\"LastAttemptOutcome\" TEXT NULL") ||

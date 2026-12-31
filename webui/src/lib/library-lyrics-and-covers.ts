@@ -1,7 +1,8 @@
 import { json, jsonBody } from "./api-client";
 
-/** `pending`: some sources hadn't answered yet. `has-lyrics`: the song got lyrics since the last library scan. */
-export type SuggestionState = "found" | "none" | "pending" | "has-lyrics";
+/** `pending`: some sources hadn't answered yet. `has-lyrics`: the song got lyrics since the last library scan.
+ *  `instrumental`: a source says the song has no words, so the list leaves it out from now on. */
+export type SuggestionState = "found" | "none" | "pending" | "instrumental" | "has-lyrics";
 
 export type LyricsSuggestion = {
   state: SuggestionState;

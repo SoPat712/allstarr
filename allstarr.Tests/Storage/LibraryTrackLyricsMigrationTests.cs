@@ -40,7 +40,7 @@ public sealed class LibraryTrackLyricsMigrationTests
 
         await migrator.MigrateAsync(Current);
 
-        var song = await db.LibraryTracks.AsNoTracking().SingleAsync();
+        var song = await db.LibraryTracks.AsNoTracking().Select(item => new { item.Id, item.Title, item.Genres, item.HasLyrics }).SingleAsync();
         Assert.Equal((id, "A song", "Pop"), (song.Id, song.Title, song.Genres));
         Assert.Null(song.HasLyrics);
 

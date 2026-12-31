@@ -13,8 +13,8 @@ using Microsoft.Extensions.Caching.Memory;
 namespace allstarr.Core.Music;
 
 /// <param name="State">
-/// <c>found</c>; <c>none</c> when nothing has lyrics for the song; <c>pending</c> while sources are still being asked;
-/// <c>has-lyrics</c> when the song got some since the last library scan.
+/// <c>found</c>; <c>none</c> when nothing has lyrics for the song; <c>instrumental</c> when it has no words;
+/// <c>pending</c> while sources are still being asked; <c>has-lyrics</c> when the song got some since the last library scan.
 /// </param>
 /// <param name="Timing"><c>word</c>, <c>line</c> or <c>plain</c>.</param>
 /// <param name="Lyrics">The text exactly as it would be written; left out of the list of songs.</param>
@@ -52,6 +52,7 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
     private static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
     // What the list says about a song nothing was found for. Asking again always asks the sources.
     private static readonly TimeSpan NothingKeptFor = TimeSpan.FromMinutes(10);
+    private static readonly string[] InstrumentalTitles = ["%(Instrumental%", "%[Instrumental%", "%- Instrumental%"];
     private readonly LyricsLookupOptions options = options ?? new();
     private readonly TimeProvider time = time ?? TimeProvider.System;
     private readonly MemoryCache suggestions = new(new MemoryCacheOptions { SizeLimit = 2000 });
@@ -73,7 +74,13 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
         var all = LibraryTrackAccess.Query(db, execution, access);
         var notRead = await all.CountAsync(track => track.HasLyrics == null, token);
         var missing = all.Where(track => track.HasLyrics == false);
-        if (!string.IsNullOrWhiteSpace(search))
+        // Instrumentals have no words to find. A search still shows them, for a song a source is wrong about.
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            missing = missing.Where(track => !track.IsInstrumental);
+            foreach (var title in InstrumentalTitles) missing = missing.Where(track => !EF.Functions.Like(track.Title, title));
+        }
+        else
         {
             var pattern = "%" + search.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal)
                 .Replace("_", "\\_", StringComparison.Ordinal) + "%";
@@ -120,9 +127,13 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
         if (kept is { State: "found" } && kept.SourceId != FileSourceId) return Keep(execution, songId, Checked(kept, local));
 
         // Nothing found may only mean a source was busy, so asking again asks them all, whatever was remembered.
-        var (found, pending) = await LookUpAsync(execution, track, again: kept is { State: "none" });
+        var (found, pending) = await LookUpAsync(execution, track, again: kept is { State: "none" or "instrumental" });
         if (pending) return new("pending");
-        var text = found == null || !HasWords(found) ? null : LyricsTiming.SidecarContent(found, track.DurationMilliseconds);
+        var lines = found == null ? [] : RichLyricsMapper.Map(found)?.Lines ?? [];
+        var instrumental = found != null && IsInstrumental(found, lines);
+        if (found != null && track.IsInstrumental != instrumental) await MarkInstrumentalAsync(track, instrumental, token);
+        if (instrumental) return Keep(execution, songId, new("instrumental"));
+        var text = found == null || lines.Count == 0 ? null : LyricsTiming.SidecarContent(found, track.DurationMilliseconds);
         if (string.IsNullOrWhiteSpace(text)) return Keep(execution, songId, new("none"));
         var sourceId = found!.Source ?? "unknown";
         return Keep(execution, songId, Checked(Found(sourceId, RichLyricsMapper.SourceName(sourceId, registry), text), local));
@@ -183,8 +194,13 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
         };
     }
 
-    // An instrumental's lone note sign is nothing to put in a file.
-    private static bool HasWords(LyricsInfo found) => RichLyricsMapper.Map(found)?.Lines.Any(line => line.Text.Any(char.IsLetterOrDigit)) == true;
+    // Sources send a lone note sign or "Instrumental" for a song without words, which is nothing to put in a file.
+    private static bool IsInstrumental(LyricsInfo found, IReadOnlyList<RichLyricsLine> lines)
+    {
+        if (lines.Count > 0) return lines.All(line => LyricsCleanup.IsInstrumental(line.Text));
+        var sent = found.SyncedLyrics + found.PlainLyrics;
+        return found.Instrumental || sent.Length > 0 && !sent.Any(char.IsLetter);
+    }
 
     private static LyricsSuggestion Found(string sourceId, string source, string text) => new("found", sourceId, source,
         LyricsTiming.HasWordTimes(text) ? "word" : LyricsTiming.HasLineTimes(text) ? "line" : "plain", text,
@@ -215,6 +231,13 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
     {
         await using var db = await factory.CreateDbContextAsync(token);
         await db.LibraryTracks.Where(item => item.Id == track.Id).ExecuteUpdateAsync(update => update.SetProperty(item => item.HasLyrics, true), token);
+    }
+
+    private async Task MarkInstrumentalAsync(LibraryTrackRecord track, bool instrumental, CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        await db.LibraryTracks.Where(item => item.Id == track.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.IsInstrumental, instrumental), token);
     }
 
     private async Task<BackendLibraryAccess> AccessAsync(ProtocolExecutionContext execution)

@@ -46,9 +46,8 @@ export function coverState(suggestion: CoverSuggestion | null, work?: RowWork): 
 
 function notFoundState(suggestion: { state: string } | null): RowState | null {
   if (!suggestion) return null;
-  return suggestion.state === "pending"
-    ? { tone: "info", label: "No answer yet", detail: "Try again soon" }
-    : { tone: "neutral", label: "Nothing found", detail: "" };
+  if (suggestion.state === "pending") return { tone: "info", label: "No answer yet", detail: "Try again soon" };
+  return { tone: "neutral", label: suggestion.state === "instrumental" ? "Instrumental" : "Nothing found", detail: "" };
 }
 
 const pixels = (cover: CoverSuggestion) => (cover.width && cover.height ? `${cover.width} × ${cover.height}` : "");
@@ -63,6 +62,22 @@ export const readableLyrics = (lyrics: string) =>
     .replace(/<\d+:\d{2}(?:[.:]\d+)?>/g, "")
     .replace(/[^\S\n]{2,}/g, " ")
     .replace(/[^\S\n]+$/gm, "");
+
+/** What the panel says about a row nothing was found for. */
+export function nothingFound(state: string | undefined, song: boolean) {
+  if (state === "pending") return { title: "Not every service has answered", description: "Look again in a moment." };
+  if (state === "instrumental")
+    return {
+      title: "This song is an instrumental",
+      description: "One of your lyrics sources says it has no words. It leaves this list; a search still finds it.",
+    };
+  return {
+    title: "Nothing found",
+    description: song
+      ? "None of your lyrics sources has this song. It may be an instrumental."
+      : "None of your services has a cover for this album.",
+  };
+}
 
 /** Only a suggestion Allstarr can write can be ticked and approved. */
 export const canApprove = (suggestion: LyricsSuggestion | null, work?: RowWork) =>

@@ -23,6 +23,7 @@
     coverState,
     lyricsState,
     needsLookup,
+    nothingFound,
     readableLyrics,
     savedMessage,
     saveOutcome,
@@ -527,14 +528,7 @@
       {:else if isSong(row) && row.suggestion?.state === "found"}{@render lyricsFound(row.suggestion)}
       {:else if !isSong(row) && row.suggestion?.state === "found"}{@render coverFound(row, row.suggestion)}
       {:else}
-        <EmptyState
-          title={row.suggestion?.state === "pending" ? "Not every service has answered" : "Nothing found"}
-          description={row.suggestion?.state === "pending"
-            ? "Look again in a moment."
-            : isSong(row)
-              ? "None of your lyrics sources has this song. It may be an instrumental."
-              : "None of your services has a cover for this album."}
-        >
+        <EmptyState {...nothingFound(row.suggestion?.state, isSong(row))}>
           {#snippet action()}<Button variant="outline" onclick={() => void lookInPanel(row)}>
               Look again
             </Button>{/snippet}

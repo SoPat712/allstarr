@@ -2578,6 +2578,9 @@ namespace allstarr.Core.Storage.Migrations
                     b.Property<long>("IndexedAt")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsInstrumental")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Isrc")
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");

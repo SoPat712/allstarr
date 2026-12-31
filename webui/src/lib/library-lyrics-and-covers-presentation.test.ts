@@ -45,6 +45,7 @@ describe("rows without lyrics or a cover", () => {
     expect(lyricsState(lyrics({ timing: "plain" }))?.detail).toBe("LRCLIB · Not timed");
     expect(lyricsState(lyrics({ canSave: false }))).toMatchObject({ tone: "warn", detail: "LRCLIB · Can't be saved" });
     expect(lyricsState(lyrics({ state: "none" }))?.label).toBe("Nothing found");
+    expect(lyricsState(lyrics({ state: "instrumental" }))?.label).toBe("Instrumental");
     expect(lyricsState(lyrics({ state: "pending" }))?.label).toBe("No answer yet");
     expect(coverState(cover())?.detail).toBe("Deezer · 1000 × 1000");
     expect(coverState(cover({ state: "none" }))?.label).toBe("Nothing found");

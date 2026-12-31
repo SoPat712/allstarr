@@ -192,6 +192,26 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task InstrumentalsLeaveTheListAndASearchStillFindsThem()
+    {
+        await SongAsync("Sung");
+        await SongAsync("Named (Instrumental)");
+        var quiet = await SongAsync("Quiet");
+        _found = new() { Instrumental = true, Source = "lrclib" };
+        await _lyrics.SuggestAsync(Execution(_administrator), quiet);
+
+        async Task<string[]> Listed(string? search = null) =>
+            [.. (await _lyrics.ListAsync(Execution(_administrator), search, 0, 50)).Songs.Select(song => song.Title)];
+        Assert.Equal(["Sung"], await Listed());
+        Assert.Equal(["Quiet"], await Listed("quiet"));
+
+        // The source was wrong: asked again, somebody has the words.
+        _found = new() { SyncedLyrics = Lines, Source = "lrclib" };
+        Assert.Equal("found", (await _lyrics.SuggestAsync(Execution(_administrator), quiet))!.State);
+        Assert.Equal(["Quiet", "Sung"], (await Listed()).Order());
+    }
+
+    [Fact]
     public async Task NothingFoundAnInstrumentalAndSourcesStillLookingAreToldApart()
     {
         var song = await SongAsync("Song");
@@ -200,7 +220,7 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
         _found = null;
         Assert.Equal("none", (await _lyrics.SuggestAsync(Execution(_administrator), song))!.State);
         _found = new() { SyncedLyrics = "[00:01.00]♪", Source = "lrclib" };
-        Assert.Equal("none", (await _lyrics.SuggestAsync(Execution(_administrator), instrumental))!.State);
+        Assert.Equal("instrumental", (await _lyrics.SuggestAsync(Execution(_administrator), instrumental))!.State);
 
         // Every answer takes the whole reading time: the lookup goes on in the background, so nothing is settled yet.
         _found = null;
