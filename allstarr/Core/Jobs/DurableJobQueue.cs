@@ -495,8 +495,9 @@ public sealed partial class DurableJobQueue
             : completion.Kind;
         var errorCode = SafeOperationalText.Sanitize(completion.ErrorCode, 100);
         var safeMessage = SafeOperationalText.Sanitize(completion.SafeMessage);
-        if (effectiveKind != DurableJobCompletionKind.Cancelled && claim.RequestFingerprint != null &&
-            job.RequestFingerprint != claim.RequestFingerprint)
+        var superseded = effectiveKind != DurableJobCompletionKind.Cancelled && claim.RequestFingerprint != null &&
+            job.RequestFingerprint != claim.RequestFingerprint;
+        if (superseded)
         {
             effectiveKind = DurableJobCompletionKind.Succeeded;
             errorCode = null;
@@ -505,99 +506,40 @@ public sealed partial class DurableJobQueue
         var continuation = effectiveKind == DurableJobCompletionKind.Deferred && completion.IsContinuation;
         switch (effectiveKind)
         {
+            case DurableJobCompletionKind.Succeeded when superseded:
+                job.State = DurableJobState.Pending;
+                job.AvailableAt = now;
+                job.LastAttemptOutcome = "superseded";
+                break;
             case DurableJobCompletionKind.Succeeded:
-                if (claim.RequestFingerprint != null && job.RequestFingerprint != claim.RequestFingerprint)
-                {
-                    job.State = DurableJobState.Pending;
-                    job.AvailableAt = now;
-                    job.LastAttemptOutcome = "superseded";
-                    break;
-                }
-                job.State = DurableJobState.Succeeded;
-                job.CompletedAt = now;
-                job.LastAttemptOutcome = "succeeded";
+                Finish(job, DurableJobState.Succeeded, "succeeded", now);
                 break;
             case DurableJobCompletionKind.Cancelled:
-                job.State = DurableJobState.Cancelled;
-                job.CompletedAt = now;
-                job.LastAttemptOutcome = "cancelled";
+                Finish(job, DurableJobState.Cancelled, "cancelled", now);
                 break;
             case DurableJobCompletionKind.Retry:
                 job.FailureCount++;
                 if (job.FailureCount < job.MaxAttempts)
-                {
-                    job.State = DurableJobState.RetryScheduled;
-                    job.AvailableAt = now.Add(completion.RetryDelay ?? (completion.ErrorCode == DurableJobCompletion.TimedOutCode
-                        ? TimeoutRetryDelay(job.FailureCount) : RetryDelay(job.FailureCount)));
-                    job.LastAttemptOutcome = "retry_scheduled";
-                }
+                    RunAgain(job, now.Add(completion.RetryDelay ?? (completion.ErrorCode == DurableJobCompletion.TimedOutCode
+                        ? TimeoutRetryDelay(job.FailureCount) : RetryDelay(job.FailureCount))), "retry_scheduled");
                 else
-                {
-                    job.State = DurableJobState.Failed;
-                    job.CompletedAt = now;
-                    job.LastAttemptOutcome = "failed";
-                }
+                    Finish(job, DurableJobState.Failed, "failed", now);
+                break;
+            case DurableJobCompletionKind.Deferred when continuation && completion.WaitingUntil == null:
+                RunAgain(job, now.Add(completion.RetryDelay ?? TimeSpan.Zero), "deferred");
+                job.DeferralCount = 0;
+                errorCode = null;
+                safeMessage = null;
                 break;
             case DurableJobCompletionKind.Deferred:
-                if (completion.WaitingUntil is { } waitingUntil)
-                {
-                    if (completion.CountsDeferral && ++job.DeferralCount > job.MaxDeferrals)
-                    {
-                        job.State = DurableJobState.Failed;
-                        job.CompletedAt = now;
-                        job.LastAttemptOutcome = "failed";
-                        errorCode = "deferral_limit_exceeded";
-                        safeMessage = "The job remained blocked beyond its configured deferral budget.";
-                        break;
-                    }
-                    job.State = DurableJobState.RetryScheduled;
-                    job.AvailableAt = waitingUntil > now ? waitingUntil : now;
-                    // A service that stays down is asked less and less often, so the budget outlasts a long outage.
-                    if (completion.CountsDeferral && now.Add(RetryDelay(job.DeferralCount)) is var later && later > job.AvailableAt)
-                        job.AvailableAt = later;
-                    job.LastAttemptOutcome = "deferred";
-                    break;
-                }
-                if (continuation)
-                {
-                    job.State = DurableJobState.RetryScheduled;
-                    job.AvailableAt = now.Add(completion.RetryDelay ?? TimeSpan.Zero);
-                    job.LastAttemptOutcome = "deferred";
-                    job.DeferralCount = 0;
-                    errorCode = null;
-                    safeMessage = null;
-                    break;
-                }
-                if (completion.UseDeferralBackoff)
-                    job.MaxDeferrals = Math.Min(job.MaxDeferrals, _options.DefaultMaxDeferrals);
-                job.DeferralCount++;
-                if (job.DeferralCount <= job.MaxDeferrals)
-                {
-                    job.State = DurableJobState.RetryScheduled;
-                    var delay = completion.RetryDelay ?? (completion.UseDeferralBackoff
-                        ? TimeSpan.Zero : TimeSpan.FromMinutes(5));
-                    if (completion.UseDeferralBackoff && RetryDelay(job.DeferralCount) > delay)
-                        delay = RetryDelay(job.DeferralCount);
-                    job.AvailableAt = now.Add(delay);
-                    job.LastAttemptOutcome = "deferred";
-                }
-                else
-                {
-                    job.State = DurableJobState.Failed;
-                    job.CompletedAt = now;
-                    job.LastAttemptOutcome = "failed";
-                    errorCode = "deferral_limit_exceeded";
-                    safeMessage = "The job remained blocked beyond its configured deferral budget.";
-                }
+                if (TryDefer(job, completion, now)) break;
+                Finish(job, DurableJobState.Failed, "failed", now);
+                errorCode = "deferral_limit_exceeded";
+                safeMessage = "The job remained blocked beyond its configured deferral budget.";
                 break;
             default:
-                if (effectiveKind == DurableJobCompletionKind.Failed)
-                {
-                    job.FailureCount++;
-                }
-                job.State = DurableJobState.Failed;
-                job.CompletedAt = now;
-                job.LastAttemptOutcome = "failed";
+                if (effectiveKind == DurableJobCompletionKind.Failed) job.FailureCount++;
+                Finish(job, DurableJobState.Failed, "failed", now);
                 break;
         }
 
@@ -696,6 +638,41 @@ public sealed partial class DurableJobQueue
         {
             throw new ArgumentOutOfRangeException(nameof(maxDeferrals));
         }
+    }
+
+    private static void Finish(DurableJobRecord job, DurableJobState state, string outcome, DateTimeOffset now)
+    {
+        job.State = state;
+        job.CompletedAt = now;
+        job.LastAttemptOutcome = outcome;
+    }
+
+    private static void RunAgain(DurableJobRecord job, DateTimeOffset at, string outcome)
+    {
+        job.State = DurableJobState.RetryScheduled;
+        job.AvailableAt = at;
+        job.LastAttemptOutcome = outcome;
+    }
+
+    /// <summary>Puts a blocked job off, or returns false once it has been put off as often as it may.</summary>
+    private bool TryDefer(DurableJobRecord job, DurableJobCompletion completion, DateTimeOffset now)
+    {
+        if (completion.WaitingUntil is { } until)
+        {
+            if (completion.CountsDeferral && ++job.DeferralCount > job.MaxDeferrals) return false;
+            if (until <= now) until = now;
+            // A service that stays down is asked less and less often, so the budget outlasts a long outage.
+            if (completion.CountsDeferral && now.Add(RetryDelay(job.DeferralCount)) is var later && later > until) until = later;
+            RunAgain(job, until, "deferred");
+            return true;
+        }
+
+        if (completion.UseDeferralBackoff) job.MaxDeferrals = Math.Min(job.MaxDeferrals, _options.DefaultMaxDeferrals);
+        if (++job.DeferralCount > job.MaxDeferrals) return false;
+        var delay = completion.RetryDelay ?? (completion.UseDeferralBackoff ? TimeSpan.Zero : TimeSpan.FromMinutes(5));
+        if (completion.UseDeferralBackoff && RetryDelay(job.DeferralCount) > delay) delay = RetryDelay(job.DeferralCount);
+        RunAgain(job, now.Add(delay), "deferred");
+        return true;
     }
 
     private static TimeSpan RetryDelay(int attempt) =>
