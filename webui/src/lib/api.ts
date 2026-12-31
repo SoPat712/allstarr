@@ -2849,8 +2849,8 @@ export const releaseInbox = {
   checkNow: () => json<{ checking: boolean }>("/api/admin/releases/check", { method: "POST" }),
   followFromHearts: () => json<{ followed: number }>("/api/admin/releases/artists/from-hearts", { method: "POST" }),
   followFromHistory: () => json<{ followed: number }>("/api/admin/releases/artists/from-history", { method: "POST" }),
-  search: (query: string) =>
-    json<FollowedReleaseArtist[]>(`/api/admin/releases/artists/search?${new URLSearchParams({ query })}`),
+  search: (query: string, signal?: AbortSignal) =>
+    json<FollowedReleaseArtist[]>(`/api/admin/releases/artists/search?${new URLSearchParams({ query })}`, { signal }),
   follow: (artist: FollowedReleaseArtist) =>
     json<void>(
       "/api/admin/releases/artists",
@@ -2901,8 +2901,8 @@ export const releaseInbox = {
   calendar: () => json<ReleaseCalendarAddress>("/api/admin/releases/calendar"),
   resetCalendar: () => json<ReleaseCalendarAddress>("/api/admin/releases/calendar/reset", { method: "POST" }),
   labels: () => json<FollowedReleaseLabelStatus[]>("/api/admin/releases/labels"),
-  searchLabels: (query: string) =>
-    json<FollowedReleaseLabel[]>(`/api/admin/releases/labels/search?${new URLSearchParams({ query })}`),
+  searchLabels: (query: string, signal?: AbortSignal) =>
+    json<FollowedReleaseLabel[]>(`/api/admin/releases/labels/search?${new URLSearchParams({ query })}`, { signal }),
   followLabel: (label: FollowedReleaseLabel) => json<void>("/api/admin/releases/labels", jsonBody("PUT", label)),
   unfollowLabel: (labelId: string) =>
     json<void>(`/api/admin/releases/labels/${encodeURIComponent(labelId)}`, { method: "DELETE" }),

@@ -14,6 +14,7 @@
   } from "$lib/api";
   import { editionNames, ruleSummary } from "$lib/release-follows";
   import { releaseDate, releaseArtistImage } from "$lib/intelligence";
+  import { afterTyping } from "$lib/after-typing";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
@@ -270,8 +271,6 @@
   let artistQuery = $state(""),
     found = $state<FollowedReleaseArtist[]>([]),
     searching = $state(false);
-  // Looks artists up once typing pauses; older answers are dropped if the search has moved on.
-  let searchRequest = 0;
   $effect(() => {
     const query = artistQuery.trim();
     if (query.length < 2) {
@@ -280,18 +279,16 @@
       return;
     }
     searching = true;
-    const request = ++searchRequest;
-    const timer = setTimeout(async () => {
+    return afterTyping(async signal => {
       try {
-        const next = await releaseInbox.search(query);
-        if (request === searchRequest) found = next;
+        const next = await releaseInbox.search(query, signal);
+        if (!signal.aborted) found = next;
       } catch {
-        if (request === searchRequest) found = [];
+        if (!signal.aborted) found = [];
       } finally {
-        if (request === searchRequest) searching = false;
+        if (!signal.aborted) searching = false;
       }
-    }, 300);
-    return () => clearTimeout(timer);
+    });
   });
   const isFollowed = (artist: FollowedReleaseArtist) =>
     artists.some(item => item.providerId === artist.providerId && item.artistId === artist.artistId);

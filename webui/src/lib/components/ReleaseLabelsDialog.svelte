@@ -1,5 +1,6 @@
 <script lang="ts">
   import { releaseInbox, type FollowedReleaseLabel, type FollowedReleaseLabelStatus } from "$lib/api";
+  import { afterTyping } from "$lib/after-typing";
   import { labelStatus } from "$lib/release-follows";
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
@@ -31,10 +32,8 @@
     searching = $state(false),
     searchError = $state("");
   let busy = $state("");
-  let searchRequest = 0;
   const followed = (id: string) => labels.some(item => item.label.musicBrainzLabelId === id);
   const detail = (label: FollowedReleaseLabel) => [label.country, label.disambiguation].filter(Boolean).join(" · ");
-  // Searches MusicBrainz once typing pauses; an older answer is dropped when the search has moved on.
   $effect(() => {
     const value = query.trim();
     if (value.length < 2) {
@@ -44,24 +43,20 @@
       return;
     }
     searching = true;
-    const request = ++searchRequest;
-    const timer = setTimeout(async () => {
+    return afterTyping(async signal => {
       try {
-        const next = await releaseInbox.searchLabels(value);
-        if (request === searchRequest) {
-          found = next;
-          searchError = "";
-        }
+        const next = await releaseInbox.searchLabels(value, signal);
+        if (signal.aborted) return;
+        found = next;
+        searchError = "";
       } catch {
-        if (request === searchRequest) {
-          found = [];
-          searchError = "MusicBrainz didn't answer. Try again in a moment.";
-        }
+        if (signal.aborted) return;
+        found = [];
+        searchError = "MusicBrainz didn't answer. Try again in a moment.";
       } finally {
-        if (request === searchRequest) searching = false;
+        if (!signal.aborted) searching = false;
       }
-    }, 350);
-    return () => clearTimeout(timer);
+    });
   });
   async function follow(label: FollowedReleaseLabel) {
     if (busy) return;

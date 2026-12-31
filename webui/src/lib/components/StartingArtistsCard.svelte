@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { X } from "@lucide/svelte";
   import { listeningPreferences, releaseInbox, type StartingArtists } from "$lib/api";
+  import { afterTyping } from "$lib/after-typing";
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
   import SearchField from "$lib/components/SearchField.svelte";
@@ -22,7 +23,6 @@
   let query = $state(""),
     found = $state<string[]>([]),
     searching = $state(false);
-  let searchRequest = 0;
   const full = $derived(picked ? picked.names.length >= picked.maximum : true);
   const has = (name: string) =>
     picked?.names.some(item => item.localeCompare(name, undefined, { sensitivity: "accent" }) === 0) ?? false;
@@ -37,7 +37,6 @@
     }
   });
 
-  // Suggests artists once typing pauses; an older answer is dropped when the search has moved on.
   $effect(() => {
     const value = query.trim();
     if (value.length < 2) {
@@ -46,19 +45,17 @@
       return;
     }
     searching = true;
-    const request = ++searchRequest;
-    const timer = setTimeout(async () => {
+    return afterTyping(async signal => {
       try {
-        const artists = await releaseInbox.search(value);
-        if (request === searchRequest)
+        const artists = await releaseInbox.search(value, signal);
+        if (!signal.aborted)
           found = [...new Set(artists.map(artist => artist.displayName.trim()).filter(Boolean))].slice(0, 6);
       } catch {
-        if (request === searchRequest) found = [];
+        if (!signal.aborted) found = [];
       } finally {
-        if (request === searchRequest) searching = false;
+        if (!signal.aborted) searching = false;
       }
-    }, 350);
-    return () => clearTimeout(timer);
+    });
   });
 
   async function save(names: string[], done: string) {
