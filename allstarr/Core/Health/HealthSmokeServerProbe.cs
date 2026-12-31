@@ -28,8 +28,7 @@ public sealed class HealthSmokeServerProbe(HttpClient client, IOptions<JellyfinS
         CancellationToken cancellationToken = default)
     {
         var results = new List<HealthSmokeStep>(StepNames.Length);
-        if (!string.Equals(_settings.ServiceCredentialKind, "api-key", StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrWhiteSpace(_settings.ApiKey) ||
+        if (string.IsNullOrWhiteSpace(_settings.ApiKey) ||
             !Uri.TryCreate(_settings.Url, UriKind.Absolute, out var endpoint) ||
             endpoint.Scheme is not ("http" or "https"))
         {

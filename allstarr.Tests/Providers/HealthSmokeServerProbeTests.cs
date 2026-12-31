@@ -10,8 +10,11 @@ namespace allstarr.Tests;
 
 public sealed class HealthSmokeServerProbeTests
 {
-    [Fact]
-    public async Task ServerModeUsesOnlyTheConfiguredApiKeyAndNativeReadRequests()
+    // Setup saves an administrator's sign-in; only settings from version 2 hold an API key.
+    [Theory]
+    [InlineData("user-token")]
+    [InlineData("api-key")]
+    public async Task ServerModeOnlyReadsWithTheSavedAccess(string kind)
     {
         using var upstream = new Fixture();
         using var client = new HttpClient(upstream) { BaseAddress = new("http://jellyfin-fixture/") };
@@ -19,7 +22,7 @@ public sealed class HealthSmokeServerProbeTests
         {
             Url = "http://jellyfin-fixture",
             ApiKey = "fixture-api-key",
-            ServiceCredentialKind = "api-key"
+            ServiceCredentialKind = kind
         });
 
         var result = await new HealthSmokeServerProbe(client, settings, TimeProvider.System)
@@ -52,19 +55,12 @@ public sealed class HealthSmokeServerProbeTests
         Assert.Contains(upstream.AudioRanges, range => !range.StartsWith("bytes=0-", StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData(null, "api-key")]
-    [InlineData("fixture-user-token", "user-token")]
-    public async Task MissingOrUserTokenServiceCredentialDoesNotMakeHttpRequests(string? apiKey, string? kind)
+    [Fact]
+    public async Task WithoutSavedAccessNothingIsAsked()
     {
         using var upstream = new Fixture();
         using var client = new HttpClient(upstream) { BaseAddress = new("http://jellyfin-fixture/") };
-        var settings = Options.Create(new JellyfinSettings
-        {
-            Url = "http://jellyfin-fixture",
-            ApiKey = apiKey,
-            ServiceCredentialKind = kind
-        });
+        var settings = Options.Create(new JellyfinSettings { Url = "http://jellyfin-fixture" });
 
         var result = await new HealthSmokeServerProbe(client, settings, TimeProvider.System)
             .RunAsync("Fixture song", 15);

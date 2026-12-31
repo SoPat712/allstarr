@@ -280,7 +280,6 @@ public sealed partial class HealthSmokeService(
     private bool IsJellyfin => backend.EffectiveValue.Equals("Jellyfin", StringComparison.OrdinalIgnoreCase);
     private bool IsSubsonic => backend.EffectiveValue.Equals("Subsonic", StringComparison.OrdinalIgnoreCase);
     private bool IsServiceCredentialReady => IsJellyfin &&
-        string.Equals(_jellyfinSettings.ServiceCredentialKind, "api-key", StringComparison.OrdinalIgnoreCase) &&
         !string.IsNullOrWhiteSpace(_jellyfinSettings.ApiKey) && Uri.TryCreate(_jellyfinSettings.Url, UriKind.Absolute, out var uri) &&
         uri.Scheme is "http" or "https";
 
