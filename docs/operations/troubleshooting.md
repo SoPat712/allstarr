@@ -16,7 +16,7 @@ Please read a log before you share it, and take out any addresses you want to ke
 - **A port is already in use.** Another service holds port 5274 or 5275 on the host. Set `PROXY_PORT` or `ADMIN_PORT` in `.env` to a free port, then run `docker compose up -d`.
 - **Allstarr asks for a persistent folder or says the data folder is not ready.** The data folder must be mounted at `/app/data` and sit on local disk; Allstarr won't put its database on NFS, SMB or a Windows drive like `C:`. See [the data folder](storage.md#the-data-folder).
 - **A change in `.env` did nothing.** Deployment values are read when the container is created. Run `docker compose up -d`; `docker compose restart` keeps the old values, so it won't help here.
-- **An image can't be downloaded.** Compose needs both of its images before it starts anything. If only `allstarr-session-verifier` fails, `docker compose up -d allstarr` starts Allstarr without the sign-in helper, and `docker compose up -d` adds it later.
+- **An image can't be downloaded.** Compose needs both of its images before it starts anything. When it can't download `allstarr-session-verifier`, it builds that one from the repository instead, which takes a few minutes. If that fails too, `docker compose up -d allstarr` starts Allstarr without the sign-in helper, and `docker compose up -d` adds it later.
 - **An update changed nothing.** Look for an `ALLSTARR_IMAGE` line in `.env`. It keeps Allstarr on that version, whatever the Compose file says. Remove it, then run `docker compose up -d`.
 
 ## Setup can't reach the media server
@@ -59,7 +59,7 @@ Unless you change it, the dashboard only listens on the host's loopback address.
 - Apps connect to port 5274, not the dashboard's 5275. In the app, choose the server type this Allstarr fronts: Jellyfin for a Jellyfin server, Subsonic or OpenSubsonic for a Subsonic server.
 - Check the port from the app's network: `curl http://<allstarr-host>:5274/health` gets an answer when it's reachable. If it doesn't, check the host firewall and `PROXY_BIND_ADDRESS`.
 - Sign in with your usual media-server username and password. Music apps work once setup has saved the media-server connection and Allstarr has restarted. Before that, port 5274 answers every app request with "Allstarr isn't set up yet. Finish setup in its dashboard." (a Jellyfin app gets HTTP 503, a Subsonic app a failed answer with error 0), or, during the restart, with a message to try again in a minute.
-- After a lot of failed sign-ins in a minute, Allstarr answers `429` for a short while. Wait a minute and try again.
+- After more than 20 sign-ins from one address within a minute, or 60 in total, Allstarr answers `429`. This counts the dashboard and Jellyfin apps, and sign-ins that worked too. Wait a minute and try again.
 - The address listeners copy comes from **Settings → Apps → Music-client address**. For apps outside your home, see [music clients over HTTPS](webui-access.md#music-clients-over-https).
 - The browser shows nothing useful on port 5274. That's the music port: the dashboard is on 5275. Before setup is finished, the page there tells you where the dashboard is.
 

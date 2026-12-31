@@ -80,7 +80,7 @@ Choose **Import playlist** to bring a playlist into your apps. Nothing changes o
 
 1. **Choose.** Under **Paste a link**, paste a public playlist link, such as a Spotify or ListenBrainz playlist; no account needed. Under **From my accounts**, pick playlists or **Liked Songs** from your connected accounts. **Other playlist sources** has a few more options: a public playlist by link, **Browse a Spotify user** to pick one of a public profile's playlists, and Last.fm **Loved tracks**, **Top tracks** or **Similar tracks** from your own Last.fm account. Under **Charts**, you can follow a public chart without an account: Deezer's overall and genre charts, its chart playlists per country (such as Top Worldwide or Top France), and Apple Music's most-played songs per storefront. Filter by **All**, **Deezer** or **Apple Music**, or search by name. A chart starts on **Keep in sync**; once you follow it, it's a feed and updates on its schedule like any synced playlist.
 2. **Options and review.**
-   - **Import once** takes a snapshot and ignores any later changes. **Keep in sync** checks for changes on the schedule you pick: **Every hour**, **Daily at 3:00 AM** or **Mondays at 3:00 AM**. For ListenBrainz generated playlists, **Follow newest edition** keeps the link pointed at the newest one.
+   - **Import once** takes a snapshot and ignores any later changes. **Keep in sync** checks for changes on the schedule you pick: **Every hour**, **Daily at 3:00 AM** or **Mondays at 3:00 AM**.
    - **New playlist** creates a playlist in your apps named after the source. **Existing playlist** keeps the playable songs in a playlist you already manage. Allstarr never takes over a playlist just because its name matches.
    - **Keep downloaded copies** saves permanent copies of the external songs Allstarr can download. It's off by default. Songs in your library are already permanent.
 
@@ -90,23 +90,27 @@ Choose **Import playlist** to bring a playlist into your apps. Nothing changes o
 
 **Import playlist → From a file** brings in a playlist saved as a file, up to 2 MB. That can be a CSV, TSV or text file (such as Exportify's Spotify CSV, any table with a header row, or one `Artist - Title` per line), an M3U or M3U8 playlist, or JSON (including Allstarr's own export). Allstarr reads the file and shows you the songs it found before anything is imported. For a table, check under **Columns** which column holds the title, artist, album, length, ISRC and link, and fix any it guessed wrong. Lines that don't name a song are left out. Name the playlist and choose **Import playlist**: it's imported once as a new playlist, and its songs are matched like any other import's.
 
-After the import, songs Allstarr is unsure about wait for you in [Matches](#matches), and songs with no match show as not playable in the playlist's details. Through Allstarr, your apps play the playlist with its service songs. The copy stored in your media server only holds songs from your library, so it still works if you open it without Allstarr. Liked Songs (on Apple Music, Library songs) has no cover of its own, so on Jellyfin its playlist gets the same heart cover the dashboard shows. A playlist Allstarr made for you gets it by itself. One you linked to a playlist you already had keeps the picture it has until you tick **Set the playlist's cover** under **Actions → Edit settings**. If you give the playlist another picture in Jellyfin after that, later syncs keep yours.
+After the import, songs Allstarr is unsure about wait for you in [Matches](#matches), and songs with no match show as not playable in the playlist's details. Through Allstarr, your apps play the playlist with its service songs. The copy stored in your media server only holds songs from your library, so it still works if you open it without Allstarr. Liked Songs (on Apple Music, Library songs) has no cover of its own, so on Jellyfin its playlist gets the same heart cover the dashboard shows. A playlist Allstarr made for you gets it by itself. One you linked to a playlist you already had keeps the picture it has until you turn on **Set the playlist's cover** in the playlist's details. If you give the playlist another picture in Jellyfin after that, later syncs keep yours.
 
 Open a playlist to see its songs and details. A song that plays from your library has a play button on its cover: it plays 30 seconds of your own file, so you can hear which version it is. That doesn't count as a play. The songs [Matches](#matches) suggests from your library have it too.
 
 The playlist's **Actions** menu has:
 
-- **Update now** to check the source for changes, and **Refresh source**.
-- **Export playlist…** to download the playlist's songs in order as **M3U8** (a playlist file music players can open), **CSV** or **JSON**. You can export a playlist once its first update has finished.
-- **Export missing songs as CSV** or **as JSON** to download the songs that have nothing to play, in source order.
+- **Refresh source** to read the playlist from its service again.
+- **Export → Playlist…** to download the playlist's songs in order as **M3U8** (a playlist file music players can open), **CSV** or **JSON**. You can export a playlist once its first update has finished.
+- **Export → Missing songs as CSV** or **as JSON** to download the songs that have nothing to play, in source order.
 - **Rematch playlist songs** to look again at the songs in all your playlists that have no match or an out-of-date one. Songs you chose yourself stay as they are.
 - **Add streaming songs to library…** to add the songs that only play from a service to your own library. You see the list first; see [To library](#to-library).
 - **Stop syncing, keep playlist…** to turn it into an ordinary playlist in your media server that you add to yourself. The songs from your library stay in it; streaming-only songs, which were never stored there, no longer show.
 - **Edit settings** for the schedule and sync options, and **Pause** to stop automatic updates.
 
+**Update now**, at the bottom of the details, checks the source for changes right away.
+
 **Remove from apps**, at the bottom of a playlist Allstarr keeps in sync with Jellyfin, stops syncing and takes the playlist out of your music apps. The source playlist, your matches and your settings stay. The confirmation lists any songs you added yourself in Jellyfin. **Undo**, or importing the same playlist again with **Keep in sync**, brings it back with its name, artwork, order and the songs you added.
 
 In a playlist Allstarr keeps in sync, the source sets the order. A song that's in the source playlist takes its place in the source's order, even if it was in your media-server playlist before you linked it or you added it from an app. If the playlist has another file of that song but not the one Allstarr matched, Allstarr swaps it for the matched one, so each source song appears once. Songs you added yourself that the source doesn't have come after the source's songs, and the playlist's details label them as added in your media server.
+
+Two rules decide what happens to songs that aren't in the source any more, or never were. An administrator can change them for each playlist in **Activity → Tasks**, under **Update rules**:
 
 - **Drop songs the source drops** takes a song out once the source no longer has it. A song that now plays from a service instead of your library also leaves the media-server playlist; your apps still play it in its place through Allstarr.
 - **Keep songs added in your app** keeps the songs that aren't in the source. They stay after the source's songs, in the order you put them. A second copy of a song that's in the source counts as one of yours.
@@ -118,7 +122,7 @@ Who can see an imported playlist follows your media server's playlist permission
 Allstarr needs your permission before it can reorder or remove songs in your media-server playlists.
 
 - **Jellyfin:** in **Sources → My accounts**, **Playlist editing in Jellyfin** shows whether you've allowed it. Choose **Allow editing** and enter your Jellyfin password once. Allstarr keeps a sign-in token, never your password. **Remove** takes it away again. Without it, Allstarr uses the media-server access an administrator set up, if there is one.
-- **Subsonic:** in **Sources → My accounts**, **Subsonic access** works the same way. Choose **Allow Subsonic access** and enter your Subsonic password, or **Revoke access** to stop future writes. Reading playlists keeps working either way.
+- **Subsonic:** in **Sources → My accounts**, **Subsonic access** works the same way. Choose **Allow Subsonic access** and enter your Subsonic password, or **Revoke access** to take it back. Allstarr then forgets the password, and it can't read your library in the background or update your synced playlists until you allow it again.
 
 ### Smart playlists
 
@@ -408,7 +412,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 
 - **AudioMuse** connects sound analysis. Choose **Set up** and enter its address and API key. Mood mixes, mixes started from a library song, and **Your sound** in Your taste all use it. See [AudioMuse](operations/audiomuse.md).
 - **Let listeners add mixes to their apps** is on by default. It only covers mixes; each smart playlist has its own **In your apps** switch.
-- Similar-song fallbacks from Last.fm, ListenBrainz and Deezer, used in that order when a service has no suggestions. They also supply the tag charts behind mood and daily mixes. ListenBrainz and Deezer need no account. **How each source answered last** shows whether each one is working, resting after too many requests, refusing, or needs an account; it starts fresh when Allstarr restarts.
+- Similar-song fallbacks from Last.fm, ListenBrainz and Deezer, used in that order when a service has no suggestions. They also supply the tag charts behind mood and daily mixes. ListenBrainz and Deezer need no account; Last.fm needs an API key from an account with Last.fm Pro. **How each source answered last** shows whether each one is working, resting after too many requests, refusing, or needs an account; it starts fresh when Allstarr restarts.
 
 **History and scrobbling**
 
