@@ -148,11 +148,14 @@ internal sealed partial class RedactingConsoleLogger(
                 ? LogLevel.Information
                 : level;
 
-    // A failed command is logged without its number, and without its SQL here; the save, the query or the code that asked
-    // gets the error itself. A row that is already there is how two writers settle who was first, and the saving code handles it.
+    // A failed command is logged without its number, and without its SQL here, and a failed transaction without any reason;
+    // the save, the query or the code that asked gets the error itself. A transaction also "fails" when the server stops
+    // during it. A row that is already there is how two writers settle who was first, and the saving code handles it.
     private static bool IsRepeatedDatabaseError<TState>(string category, LogLevel level, TState state, Exception? exception) =>
         level == LogLevel.Error && (category == "Microsoft.EntityFrameworkCore.Database.Command" &&
                 Format(state)?.StartsWith("Failed executing DbCommand", StringComparison.Ordinal) == true ||
+            category == "Microsoft.EntityFrameworkCore.Database.Transaction" &&
+                Format(state)?.StartsWith("An error occurred using a transaction", StringComparison.Ordinal) == true ||
             category == "Microsoft.EntityFrameworkCore.Update" && exception != null && DbErrors.IsUniqueViolation(exception));
 
     private static string? Format<TState>(TState state) =>

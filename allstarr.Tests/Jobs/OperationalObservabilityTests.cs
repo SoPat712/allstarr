@@ -166,6 +166,22 @@ public sealed class OperationalObservabilityTests
     }
 
     [Fact]
+    public async Task RuntimeLogger_AWriteThatStopsWithTheServerIsNoError()
+    {
+        var error = new StringWriter();
+        using var provider = new RedactingConsoleLoggerProvider(new ConfigurationBuilder().Build(), TextWriter.Null, error);
+        using var loggers = LoggerFactory.Create(builder => builder.AddProvider(provider));
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = new AllstarrDbContext(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+            .UseLoggerFactory(loggers).Options);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transaction.CommitAsync(new CancellationToken(true)));
+
+        Assert.Equal("", error.ToString());
+    }
+
+    [Fact]
     public async Task RuntimeLogger_ARowThatIsAlreadyThereIsNoError_WhileOtherFailedSavesAndQueriesAre()
     {
         var error = new StringWriter();
