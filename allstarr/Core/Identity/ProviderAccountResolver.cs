@@ -18,6 +18,22 @@ public sealed record ResolvedProviderAccount(ProviderAccountRecord Account, stri
 
 public sealed class ProviderAccountResolver(IDbContextFactory<AllstarrDbContext> contextFactory)
 {
+    // One read for the enabled user and the accounts it may use: no row at all means the user is unavailable. Every plan asks
+    // it for each source, so it is prepared once.
+    private readonly Func<AllstarrDbContext, Guid, string, Guid?, bool, bool, bool, IAsyncEnumerable<ProviderAccountRecord?>> usableAccounts =
+        EF.CompileAsyncQuery((AllstarrDbContext context, Guid userId, string providerId, Guid? requestedId, bool allowPersonal, bool allowShared,
+            bool allowManagedDiagnosticAccount) =>
+                from user in context.Users.AsNoTracking().Where(user => user.Id == userId && user.Enabled)
+                from account in context.ProviderAccounts.AsNoTracking()
+                    .Where(item => item.Enabled && item.ProviderId == providerId &&
+                        (allowPersonal && item.OwnerUserId == userId ||
+                         allowManagedDiagnosticAccount && item.Id == requestedId && item.OwnerUserId.HasValue ||
+                         allowShared && item.OwnerUserId == null))
+                    .Where(item => !item.SecretReferenceId.HasValue || context.SecretReferences.Any(secret =>
+                        secret.Id == item.SecretReferenceId && secret.RevokedAt == null))
+                    .DefaultIfEmpty()
+                select account);
+
     public async Task<bool> HasOtherPersonalAccountAsync(Guid userId, string providerId,
         CancellationToken cancellationToken = default, Guid? accountId = null)
     {
@@ -52,20 +68,8 @@ public sealed class ProviderAccountResolver(IDbContextFactory<AllstarrDbContext>
             request.Principal.IsAdministrator &&
             request.RequestedAccountId.HasValue &&
             allowPersonal;
-        // One read for the enabled user and the accounts it may use, since playback plans ask this for every provider. No row at
-        // all means the user is unavailable.
-        var rows = await (
-                from user in context.Users.AsNoTracking().Where(user => user.Id == principalId && user.Enabled)
-                from account in context.ProviderAccounts.AsNoTracking()
-                    .Where(item => item.Enabled && item.ProviderId == providerId &&
-                        (allowPersonal && item.OwnerUserId == principalId ||
-                         allowManagedDiagnosticAccount && item.Id == request.RequestedAccountId && item.OwnerUserId.HasValue ||
-                         allowShared && item.OwnerUserId == null))
-                    .Where(item => !item.SecretReferenceId.HasValue || context.SecretReferences.Any(secret =>
-                        secret.Id == item.SecretReferenceId && secret.RevokedAt == null))
-                    .DefaultIfEmpty()
-                select account)
-            .ToListAsync(cancellationToken);
+        var rows = await usableAccounts(context, principalId, providerId, request.RequestedAccountId, allowPersonal, allowShared,
+            allowManagedDiagnosticAccount).ToListAsync(cancellationToken);
         if (rows.Count == 0) throw new UnauthorizedAccessException("The requesting user is unavailable.");
         var accounts = rows.OfType<ProviderAccountRecord>()
             .OrderByDescending(item => item.OwnerUserId.HasValue)
