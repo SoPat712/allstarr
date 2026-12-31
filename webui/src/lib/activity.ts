@@ -733,7 +733,9 @@ export function taskCadence(cadence: string) {
 
 export function taskLastResult(state: string, lastRunAt?: string | null) {
   if (!lastRunAt) return "Not recorded";
-  return ["succeeded", "failed", "cancelled", "verified", "completed", "passed"].includes(state.toLowerCase())
+  return ["succeeded", "failed", "cancelled", "verified", "completed", "passed", "skipped", "needs attention"].includes(
+    state.toLowerCase(),
+  )
     ? jobState(state)
     : "Result not recorded";
 }

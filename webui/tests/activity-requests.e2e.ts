@@ -608,6 +608,19 @@ test("Activity schedule saves immediately, can undo, and confirms a pause", asyn
   await expect.poll(() => state.schedule().enabled).toBe(false);
 });
 
+test("Activity says why a playlist update was skipped", async ({ page }) => {
+  await fixture(page);
+  const detail =
+    "Skipped: the service account it uses is turned off or removed. It runs again once the account is back.";
+  await page.route("**/api/admin/activity/tasks", route =>
+    route.fulfill({ json: { items: [{ ...task, state: "Skipped", detail }], hasMore: false } }),
+  );
+  await page.goto("/#/activity?view=tasks");
+  await expect(page.locator(".activity-task .last-result")).toHaveText("Skipped");
+  await page.locator(".task-open").click();
+  await expect(page.locator("[data-side-panel]").getByText(detail, { exact: true })).toBeVisible();
+});
+
 test("Activity report marks fixed from its row menu and keeps captured details", async ({ page }) => {
   const state = await fixture(page);
   await page.goto("/#/activity?view=reports");

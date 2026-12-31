@@ -198,7 +198,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 lastRunAt = await cleanup.MaxAsync(x => x.CompletedAt, cancellationToken),
                 nextRunAt = Upcoming(await cleanup.Where(x => x.State == DurableJobState.Pending || x.State == DurableJobState.RetryScheduled)
                     .MinAsync(x => (DateTimeOffset?)x.AvailableAt, cancellationToken), now),
-                detail = "Only unreferenced, verified owned files are eligible. Individual cleanups appear in Queue."
+                detail = "Removes only files Allstarr made itself that nothing uses any more. Each clean-up is listed under Jobs."
             });
     }
 
@@ -223,7 +223,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
         ScheduleFailureCodes.OwnerDisabled =>
             ("Skipped", "Skipped: this listener is turned off. It runs again once they're turned back on."),
         ScheduleFailureCodes.AccountUnavailable =>
-            ("Skipped", "Skipped: the service account it uses can't be used for this right now. Check the account in Integrations."),
+            ("Skipped", "Skipped: the service account it uses can't be used for this right now. Check the account in Sources → Accounts."),
         ScheduleFailureCodes.Invalid =>
             ("Needs attention", "The last run couldn't start because its saved settings are invalid. It tries again later; edit or remove it."),
         _ => ("Needs attention", "The last run couldn't start. It tries again later.")

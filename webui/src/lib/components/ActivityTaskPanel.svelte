@@ -15,6 +15,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
@@ -59,6 +60,9 @@
   let stopOpen = $state(false);
   let disposed = false;
   let saved = $state(false);
+  const skipped = $derived(
+    ["Skipped", "Needs attention"].includes(task.state) && task.runPlaylistLinkId && task.detail,
+  );
 
   function time(value?: string | null) {
     return formatLocalDateTime(value, "Not recorded");
@@ -217,6 +221,7 @@
       { label: "Last run: " + time(task.lastRunAt) },
     ]}
   />
+  {#if skipped}<Notice tone="warn">{skipped}</Notice>{/if}
   {#if error}<ErrorState title={error} onretry={load} />{/if}
   {#if loading}<RowsSkeleton count={3} label="Loading task settings" />
   {:else if task.runPlaylistLinkId}

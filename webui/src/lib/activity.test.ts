@@ -709,6 +709,8 @@ describe("activity overview details", () => {
     expect(taskLastResult("Scheduled", "2026-11-04T04:00:00Z")).toBe("Result not recorded");
     expect(taskLastResult("Scheduled", null)).toBe("Not recorded");
     expect(taskLastResult("Succeeded", "2026-11-04T04:00:00Z")).toBe("Completed");
+    expect(taskLastResult("Skipped", "2026-11-04T04:00:00Z")).toBe("Skipped");
+    expect(taskLastResult("Needs attention", "2026-11-04T04:00:00Z")).toBe("Needs attention");
   });
 
   it("groups matching attempts into a compact timeline while keeping every receipt", () => {
