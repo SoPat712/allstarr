@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using allstarr.Providers.Contracts;
 using allstarr.Core.ClientApi;
+using allstarr.Core.Matching;
 
 namespace allstarr.Core.ClientApiV2;
 
@@ -212,6 +213,9 @@ public sealed record V2AlbumSummary(
     [JsonPropertyName("provider"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("On an artist page: the service of an album that is not in the library.")]
     public V2Provider? Provider { get; init; }
+
+    // For Allstarr itself; answers don't carry it.
+    internal AlbumMusicBrainzIds? MusicBrainz { get; init; }
 }
 
 /// <summary>A song of a service album that is the listener's own song on the library album.</summary>
@@ -257,7 +261,7 @@ public sealed record V2AlbumTwinRef(
 
     [JsonPropertyName("by"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("How the two albums were found to be the same. On libraryAlbum: `songs` (songs of this album are the listener's own songs on it, by recording) or `titles` (most songs of that library album, or every song of the shorter of the two, are on the other, by title, version and length). " +
-        "On serviceAlbum and on the service releases in versions: `songs` when any of the library album's songs is on it by recording, otherwise `titles`; either way it holds most songs of the library album. On all of them `fix` when a person said they are the same, whatever their songs say. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond.")]
+        "On serviceAlbum and on the service releases in versions: `songs` when any of the library album's songs is on it by recording, otherwise `titles`; either way it holds most songs of the library album, or has the barcode of its MusicBrainz release. On all of them `fix` when a person said they are the same, whatever their songs say. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond.")]
     public string? By { get; init; }
 
     [JsonPropertyName("ownedSongs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),

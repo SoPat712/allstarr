@@ -15,6 +15,11 @@ public sealed class AlbumSearchReport
     public bool Searched { get; internal set; }
     /// <summary>Every service answered in time, with the songs of every album it named.</summary>
     public bool Complete { get; internal set; }
+    /// <summary>Whether to ask MusicBrainz for the barcodes of an album its songs don't settle; a page never waits for that.</summary>
+    public bool ReadBarcodes { get; init; }
+
+    /// <summary>Songs at the same place on the library album and on a service album proven to be it, whose titles differ.</summary>
+    internal IReadOnlyList<Matching.AlbumPlace> SamePlaces { get; set; } = [];
 
     internal void NothingToAsk() => Searched = Complete = true;
     internal void NotRead() => Searched = Complete = false;
@@ -65,10 +70,11 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         string albumTitle,
         string artistName,
         IReadOnlyCollection<string> librarySongTitles,
-        string? libraryAlbumId = null)
+        string? libraryAlbumId = null,
+        string? release = null)
     {
         // A person's answer about which album this is counts on the next visit, so the answers are part of the page.
-        var answers = await AlbumAnswersAsync(context, libraryAlbumId);
+        var answers = await AlbumAnswersAsync(context, libraryAlbumId, release);
         var songs = await KeptAsync(context, "album-songs-agreed", [albumTitle, artistName,
             .. answers.Select(fix => $"{fix.ProviderId}:{fix.AlbumId}:{fix.Same}").Order(StringComparer.Ordinal),
             .. librarySongTitles.Order(StringComparer.Ordinal)], AlbumAdditionsWait,
@@ -324,11 +330,11 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         return null;
     }
 
-    private async Task<IReadOnlyList<LibraryAlbumFix>> AlbumAnswersAsync(ProtocolExecutionContext context, string? libraryAlbumId)
+    private async Task<IReadOnlyList<LibraryAlbumFix>> AlbumAnswersAsync(ProtocolExecutionContext context, string? libraryAlbumId, string? release)
     {
         if (albumLinks == null || string.IsNullOrWhiteSpace(libraryAlbumId)) return [];
         // Without them the songs decide, as for an album nobody answered for.
-        try { return (await albumLinks.ReadAsync(context, [libraryAlbumId], context.CancellationToken)).GetValueOrDefault(libraryAlbumId) ?? []; }
+        try { return (await albumLinks.ReadAsync(context, [libraryAlbumId], context.CancellationToken, _ => release)).GetValueOrDefault(libraryAlbumId) ?? []; }
         catch (Exception error) when (error is not OperationCanceledException) { return []; }
     }
 

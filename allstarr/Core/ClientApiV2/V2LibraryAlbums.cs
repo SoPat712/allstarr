@@ -6,6 +6,7 @@ using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
+using allstarr.Providers.MusicBrainz;
 using allstarr.Services.Common;
 using allstarr.Services.Local;
 using static allstarr.Core.ClientApiV2.V2TrackReader;
@@ -18,7 +19,8 @@ namespace allstarr.Core.ClientApiV2;
 /// is offered as a question. A person's answer (<see cref="LibraryAlbumLinks"/>) goes before what the songs say.
 /// </summary>
 public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicCatalogMerge? catalog = null,
-    V2LibraryArtists? libraryArtists = null, IApplicationCache? cache = null, LibraryAlbumLinks? links = null)
+    V2LibraryArtists? libraryArtists = null, IApplicationCache? cache = null, LibraryAlbumLinks? links = null,
+    IMusicBrainzCatalogClient? musicBrainz = null)
 {
     private const int Candidates = 20;
     private const int Offered = 5;
@@ -56,6 +58,7 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
             album.Artists.FirstOrDefault()?.Name ?? "");
         if (string.IsNullOrWhiteSpace(title) || artistKey.Length == 0) return (null, null);
         var owned = new List<Candidate>();
+        var releases = new Dictionary<string, string?>(StringComparer.Ordinal);
         try
         {
             var narrowed = libraries == null ? null : await libraries.NarrowedAsync(execution, execution.CancellationToken);
@@ -67,7 +70,7 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
                     ["includeItemTypes"] = "MusicAlbum",
                     ["recursive"] = "true",
                     ["searchTerm"] = title,
-                    ["fields"] = "ChildCount",
+                    ["fields"] = "ChildCount,ProviderIds",
                     ["limit"] = Candidates.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 };
                 if (library != null) query["parentId"] = library;
@@ -79,6 +82,7 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
                         String(item, "Name") is not { Length: > 0 } name || !MusicCatalogMerge.IsSameAlbum(album.Title, name)) continue;
                     var artist = String(item, "AlbumArtist") ?? Refs(item, "AlbumArtists").FirstOrDefault()?.Name ?? "";
                     if (!MusicCatalogMerge.LeadArtistMatches(artist, artistKey)) continue;
+                    releases[id] = AlbumMusicBrainzIds.Of(item)?.Release;
                     owned.Add(new(new Album
                     {
                         Id = id,
@@ -91,7 +95,7 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
                 }
             }
             // One a person said is another album is out of the question; one they said is this album is read first.
-            var answers = await AnswersAsync(execution, [.. owned.Select(item => item.Album.Id)]);
+            var answers = await AnswersAsync(execution, [.. owned.Select(item => item.Album.Id)], releases.GetValueOrDefault);
             bool? Said(Candidate item) => Answer(answers.GetValueOrDefault(item.Album.Id), album.Id)?.Same;
             owned = [.. owned.Where(item => Said(item) != false).Select(item => new Candidate(item.Album, item.Tag) { Fixed = Said(item) == true })
                 .OrderByDescending(item => item.Fixed)];
@@ -122,11 +126,13 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
                     if (song.Id != null) item.Pairs.TryAdd(Row(found), song.Id);
                     item.Matched++;
                 }
-                // A list the service cut short can still leave a proof made before standing.
                 var shared = Math.Max(item.Matched, item.Pairs.Values.Distinct(StringComparer.Ordinal).Count());
                 var unlisted = ServiceAlbumReads.Unlisted(full);
-                item.Proven = item.Fixed || AlbumSongs.AreOne(shared, item.Owned, own.Count, listed) ||
-                    cut && own.Count > 0 && AlbumSongs.AreOne(shared + unlisted, item.Owned + unlisted, own.Count, listed) &&
+                item.Proven = item.Fixed || AlbumSongs.AreOne(shared, item.Owned, own.Count, listed);
+                if (item.Proven || own.Count == 0) continue;
+                // A list the service cut short can still leave a proof made before standing.
+                item.Proven = (await BarcodedAsync(BarcodeKey(execution, item.Album.Id, releases[item.Album.Id]))).Contains(CatalogKey(album.Id)) ||
+                    cut && AlbumSongs.AreOne(shared + unlisted, item.Owned + unlisted, own.Count, listed) &&
                     (await RememberedAsync(RememberedKey(execution, item.Album.Id))).Any(twin => twin.By != Fix && SameRelease(twin.AlbumId, album.Id));
             }
             // The songs an album shares are said whether or not they settle it, so their rows can be shown as the listener's.
@@ -170,7 +176,7 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
         V2TrackReader tracks, string albumId, V2AlbumSummary album, TimeSpan? wait = null, AlbumSearchReport? report = null)
     {
         var twin = await TwinAsync(http, execution, albums, tracks, albumId, album, wait: wait, report: report);
-        var answers = (await AnswersAsync(execution, [albumId])).GetValueOrDefault(albumId) ?? [];
+        var answers = (await AnswersAsync(execution, [albumId], _ => album.MusicBrainz?.Release)).GetValueOrDefault(albumId) ?? [];
         LibraryAlbumFix? Said(V2AlbumTwinRef item) => V2Ids.ServiceSource(item.Id, V2IdKind.Album) is { } id ? Answer(answers, id) : null;
         static string Scope(LibraryAlbumFix fix) => fix.Household ? "household" : "you";
         var shown = (twin.Versions ?? []).Select(item => item with { Available = null, Scope = Said(item) is { } fix ? Scope(fix) : null }).ToArray();
@@ -237,6 +243,14 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
         execution.Actor?.EffectiveUserId is { } user && user != Guid.Empty
             ? $"protocol:metadata:v2:album-twins:{user:N}:{execution.Policy?.Preferences.ExplicitFilter}:{Key(albumId)}" : null;
 
+    // The service albums a barcode proved to be a library album. That is the same for every listener, and an album tagged as
+    // another release starts over.
+    private static string? BarcodeKey(ProtocolExecutionContext execution, string albumId, string? release) => release == null ? null
+        : $"protocol:metadata:v2:album-twins:barcodes:{execution.BackendInstanceId}:{release}:{Key(albumId)}";
+
+    private async Task<string[]> BarcodedAsync(string? key) =>
+        key != null && cache is { IsEnabled: true } store ? await store.GetAsync<string[]>(key) ?? [] : [];
+
     private static string ProviderOf(string albumId) => LocalLibraryService.ParseExternalResource(albumId).provider ?? "";
 
     private static string ServiceOf(string albumId) => ServiceCatalog.Of(ProviderOf(albumId));
@@ -261,7 +275,7 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
             .Select(item => new AlbumSongs.LibrarySong(String(item, "Name")!,
                 string.Join(", ", Refs(item, "ArtistItems").Select(artist => artist.Name)) is { Length: > 0 } artists ? artists : String(item, "AlbumArtist") ?? "",
                 item.TryGetProperty("RunTimeTicks", out var ticks) && ticks.TryGetInt64(out var value) && value > 0 ? value / TimeSpan.TicksPerMillisecond : null,
-                String(item, "Id")))
+                String(item, "Id"), Int(item, "ParentIndexNumber"), Int(item, "IndexNumber")))
             .ToArray();
     }
 
@@ -269,8 +283,9 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
 
     private const string Fix = "fix";
 
-    private async Task<IReadOnlyDictionary<string, IReadOnlyList<LibraryAlbumFix>>> AnswersAsync(ProtocolExecutionContext execution, string[] albumIds) =>
-        links == null ? new Dictionary<string, IReadOnlyList<LibraryAlbumFix>>() : await links.ReadAsync(execution, albumIds, execution.CancellationToken);
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<LibraryAlbumFix>>> AnswersAsync(ProtocolExecutionContext execution, string[] albumIds,
+        Func<string, string?> releaseOf) =>
+        links == null ? new Dictionary<string, IReadOnlyList<LibraryAlbumFix>>() : await links.ReadAsync(execution, albumIds, execution.CancellationToken, releaseOf);
 
     private static LibraryAlbumFix? Answer(IReadOnlyList<LibraryAlbumFix>? answers, string releaseId) =>
         answers is { Count: > 0 } && LocalLibraryService.ParseExternalResource(releaseId) is { isExternal: true, provider: { } provider, externalId: { } id }

@@ -12290,7 +12290,7 @@
               "null",
               "string"
             ],
-            "description": "How the two albums were found to be the same. On libraryAlbum: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (most songs of that library album, or every song of the shorter of the two, are on the other, by title, version and length). On serviceAlbum and on the service releases in versions: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way it holds most songs of the library album. On all of them \u0060fix\u0060 when a person said they are the same, whatever their songs say. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond."
+            "description": "How the two albums were found to be the same. On libraryAlbum: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (most songs of that library album, or every song of the shorter of the two, are on the other, by title, version and length). On serviceAlbum and on the service releases in versions: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way it holds most songs of the library album, or has the barcode of its MusicBrainz release. On all of them \u0060fix\u0060 when a person said they are the same, whatever their songs say. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond."
           },
           "ownedSongs": {
             "type": [

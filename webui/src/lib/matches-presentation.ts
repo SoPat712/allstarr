@@ -247,6 +247,7 @@ const evidence: Record<string, string> = {
   artist_on_album: "Artist matches the album artist",
   album_exact: "Album matches exactly",
   album_match: "Album matches",
+  album_position: "Same place on the same album",
   duration_close: "Length within 1 second",
   duration_exact: "Length matches exactly",
   isrc_exact: "ISRC matches exactly",

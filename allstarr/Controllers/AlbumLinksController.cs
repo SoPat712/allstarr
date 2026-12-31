@@ -66,7 +66,8 @@ public sealed class AlbumLinksController(LibraryAlbumReview review, LibraryAlbum
         catch (ArgumentException) { return BadRequest(); }
         if (scope is not ("household" or "you") || string.IsNullOrWhiteSpace(albumId) || albumId.Length > 300 || albumId.Any(char.IsControl)) return BadRequest();
         if (await review.DetailAsync(context, libraryAlbumId, token) is not { } album) return NotFound();
-        return await links.SetAsync(context.RequireActor().EffectiveUserId!.Value, album.Id, provider, albumId, same, token, household: scope == "household")
+        return await links.SetAsync(context.RequireActor().EffectiveUserId!.Value, album.Id, provider, albumId, same, token,
+            household: scope == "household", release: album.Release)
             ? Ok(await review.DetailAsync(context, album.Id, token)) : BadRequest();
     }, token);
 

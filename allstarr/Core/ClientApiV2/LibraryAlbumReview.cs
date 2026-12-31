@@ -37,7 +37,11 @@ public sealed record AlbumReviewRow(
     [property: JsonPropertyName("imageUrl")] string? ImageUrl,
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("checkedAt")] DateTimeOffset? CheckedAt,
-    [property: JsonPropertyName("services")] IReadOnlyList<AlbumReviewService> Services);
+    [property: JsonPropertyName("services")] IReadOnlyList<AlbumReviewService> Services)
+{
+    // The album's MusicBrainz release, which an answer is kept under as well.
+    internal string? Release { get; init; }
+}
 
 public sealed record AlbumReviewCounts(
     [property: JsonPropertyName("needsLook")] int NeedsLook,
@@ -60,7 +64,7 @@ public sealed record AlbumReviewPage(
 /// </summary>
 public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> factory, V2LibraryAlbums versions, V2AlbumEndpoints albums,
     V2TrackReader tracks, LibraryAlbumLinks links, IBackendLibraryAccessResolver access, IBackendLibraryPermissionSource permissions,
-    IApplicationCache cache, IPlatformClock clock, IServiceProvider services)
+    AlbumPlaceSuggestions suggestions, IApplicationCache cache, IPlatformClock clock, IServiceProvider services)
 {
     private const string Kind = "library-album-review";
     // Nobody waits on a check, so every service gets the time an album page doesn't have.
@@ -71,7 +75,7 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
     // An album not found while a service didn't answer gets another chance, but not at every visit: a service may stay broken.
     private static readonly TimeSpan PartialFor = TimeSpan.FromDays(1);
 
-    private sealed record LibraryAlbum(string Id, string Title, string Artist, int? Year, int? Songs, string? ImageUrl);
+    private sealed record LibraryAlbum(string Id, string Title, string Artist, int? Year, int? Songs, string? ImageUrl, string? Release = null);
     private sealed record SavedAlbum(string ProviderId, string AlbumId, string ProviderName, string Title, int? Year, int? Songs, string? Reason,
         IReadOnlyList<V2AlbumDifference>? OnlyHere = null, IReadOnlyList<V2AlbumDifference>? OnlyThere = null);
     /// <param name="Failed">The album could not be checked at all; it still counts as never checked.</param>
@@ -95,7 +99,8 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
         var library = (await ReadLibraryAsync(context, token)).Where(album =>
             FuzzyMatcher.NormalizeForMatching($"{album.Title} {album.Artist}").Contains(query, StringComparison.Ordinal)).ToArray();
         var saved = await ReadSavedAsync(context, null, token);
-        var answers = await links.ReadAsync(context, [.. library.Select(album => album.Id)], token);
+        var releases = library.ToDictionary(album => album.Id, album => album.Release, StringComparer.Ordinal);
+        var answers = await links.ReadAsync(context, [.. releases.Keys], token, releases.GetValueOrDefault);
         var rows = library.Select(album => Shape(album, saved.GetValueOrDefault(LibraryAlbumLinks.IdKey(album.Id)), answers.GetValueOrDefault(album.Id))).ToArray();
         int Count(string status) => rows.Count(row => row.Status == status);
         var page = rows.Where(row => filter == "all" || row.Status == filter).Select(row => (Row: row, Sort: FuzzyMatcher.NormalizeForMatching(row.Title)))
@@ -112,8 +117,8 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
     {
         if ((await ReadLibraryAsync(context, token)).FirstOrDefault(item => LibraryAlbumLinks.IdKey(item.Id) == LibraryAlbumLinks.IdKey(id)) is not { } album) return null;
         var key = LibraryAlbumLinks.IdKey(album.Id);
-        var saved = (await ReadSavedAsync(context, key, token)).GetValueOrDefault(key) is { Failed: false } known ? known : await CheckAsync(context, album.Id, token);
-        return Shape(album, saved, (await links.ReadAsync(context, [album.Id], token)).GetValueOrDefault(album.Id));
+        var saved = (await ReadSavedAsync(context, key, token)).GetValueOrDefault(key) is { Failed: false } known ? known : await CheckAsync(context, album.Id, false, token);
+        return Shape(album, saved, (await links.ReadAsync(context, [album.Id], token, _ => album.Release)).GetValueOrDefault(album.Id));
     }
 
     /// <summary>The albums a check that began at <paramref name="since"/> still has to look at, and in <c>Done</c> how many it has looked at.</summary>
@@ -128,13 +133,13 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
             known.Count(item => item.Saved?.At >= since));
     }
 
-    internal async Task CheckOneAsync(ProtocolExecutionContext context, string id, CancellationToken token) => await CheckAsync(context, id, token);
+    internal async Task CheckOneAsync(ProtocolExecutionContext context, string id, CancellationToken token) => await CheckAsync(context, id, true, token);
 
     // Compares the album's songs with the services' the way its page in an app does, and saves what that says.
-    private async Task<Saved> CheckAsync(ProtocolExecutionContext context, string id, CancellationToken token)
+    private async Task<Saved> CheckAsync(ProtocolExecutionContext context, string id, bool barcodes, CancellationToken token)
     {
         V2AlbumLinksResponse? found = null;
-        var search = new AlbumSearchReport();
+        var search = new AlbumSearchReport { ReadBarcodes = barcodes };
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         stop.CancelAfter(CheckTime);
         try
@@ -142,7 +147,10 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
             var bounded = V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow + CheckTime, stop.Token);
             var http = await RequestAsync(bounded, stop.Token);
             if (await albums.LibraryAlbumAsync(http, bounded, id) is { } own)
+            {
+                if (own.Album.MusicBrainz is { } ids) await links.KeepByReleaseAsync(bounded, id, ids.Release, stop.Token);
                 found = await versions.LinksAsync(http, bounded, albums, tracks, id, own.Album, SearchWait, search);
+            }
         }
         // An album that can't be read now keeps what was found before and doesn't hold up the others.
         catch (Exception error) when (!token.IsCancellationRequested && error is OperationCanceledException or HttpRequestException or TimeoutException or JsonException) { }
@@ -170,6 +178,7 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
         if (previous != null)
             await db.ExternalMetadataSnapshots.Where(item => item.OwnerUserId == owner && item.ProviderId == "allstarr" && item.ResourceKind == Kind &&
                 item.ExternalIdHash == key && item.SnapshotVersion <= previous.SnapshotVersion).ExecuteDeleteAsync(token);
+        await suggestions.SuggestAsync(context, search.SamePlaces, token);
         return saved;
     }
 
@@ -214,7 +223,8 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
         listed.AddRange(answers.Where(fix => !listed.Any(item => fix.Covers(item.ProviderId, item.AlbumId)))
             .Select(fix => Service(new(fix.ProviderId, fix.AlbumId, fix.ProviderId, album.Title, null, null, null), "candidate")));
         return new(album.Id, album.Title, album.Artist, album.Year, album.Songs, album.ImageUrl, ArtistReviewRow.StatusFor(listed.Select(item => item.State)),
-            saved is { Failed: false } ? saved.At : null, listed);
+            saved is { Failed: false } ? saved.At : null, listed)
+        { Release = album.Release };
     }
 
     // The server's own media-server credentials stand in for a listener's request, as in the recap warm-up.
@@ -242,7 +252,7 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
                     ["parentId"] = library,
                     ["includeItemTypes"] = "MusicAlbum",
                     ["recursive"] = "true",
-                    ["fields"] = "ChildCount",
+                    ["fields"] = "ChildCount,ProviderIds",
                     ["sortBy"] = "SortName",
                     ["limit"] = "500",
                     ["startIndex"] = offset.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -251,7 +261,7 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
                 foreach (var item in items)
                     if (V2Ids.LibrarySource(item.Id, V2IdKind.Album) is { } id && !string.IsNullOrWhiteSpace(item.Title))
                         found.TryAdd(id, new(id, item.Title, string.Join(", ", item.Artists.Select(artist => artist.Name)), item.Year, item.SongCount,
-                            item.Artwork == null ? null : $"/api/admin/downloads/artwork/{Uri.EscapeDataString(id)}"));
+                            item.Artwork == null ? null : $"/api/admin/downloads/artwork/{Uri.EscapeDataString(id)}", item.MusicBrainz?.Release));
                 if (V2AlbumEndpoints.Items(document).Count() < 500) break;
             }
         LibraryAlbum[] result = [.. found.Values];

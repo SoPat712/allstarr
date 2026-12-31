@@ -1,3 +1,4 @@
+using allstarr.Core.Matching;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 
@@ -12,7 +13,7 @@ internal static class AlbumSongs
     // Copies of one song differ by seconds between pressings and services, as the matcher allows for library copies.
     private const int SameSongSeconds = 12;
 
-    internal sealed record LibrarySong(string Title, string Artist, long? Milliseconds, string? Id = null);
+    internal sealed record LibrarySong(string Title, string Artist, long? Milliseconds, string? Id = null, int? Disc = null, int? Track = null);
 
     // Both titles without the rating, and with a word either side prints with stars written out as the other has it. A
     // library that files a soundtrack's songs under "Various Artists" doesn't say who sings them, so the names in the
@@ -52,6 +53,29 @@ internal static class AlbumSongs
         // "Interlude 1" and "Interlude 2" are a letter apart as well.
         return left.Where(char.IsDigit).SequenceEqual(right.Where(char.IsDigit)) &&
             FuzzyMatcher.EditDistance(left, right) <= Math.Min(left.Length, right.Length) / 6;
+    }
+
+    /// <summary>
+    /// Of the songs two copies of one album don't share, those that are likely one song under two titles: at the same place
+    /// of a disc that has as many songs on both, and as long as the matcher asks. Only a person can say so for certain.
+    /// </summary>
+    internal static IReadOnlyList<(LibrarySong Own, Song Song)> AtSamePlace(IReadOnlyList<LibrarySong> own, string? ownAlbum, Album release,
+        IEnumerable<LibrarySong> unfound, IReadOnlyCollection<Song> left)
+    {
+        // Songs that weren't read leave the discs' counts unknown.
+        if (ServiceAlbumReads.IsPartial(release) || release.HiddenSongs > 0) return [];
+        static int Disc(int? disc) => disc is > 0 and var number ? number : 1;
+        var pairs = new List<(LibrarySong, Song)>();
+        foreach (var song in unfound.Where(song => song is { Track: > 0, Milliseconds: > 0 }))
+        {
+            var here = own.Where(item => Disc(item.Disc) == Disc(song.Disc)).ToArray();
+            var there = release.Songs.Where(item => Disc(item.DiscNumber) == Disc(song.Disc)).ToArray();
+            if (here.Length == there.Length && here.Count(item => item.Track == song.Track) == 1 &&
+                there.Where(item => item.Track == song.Track).ToArray() is [{ Duration: > 0 } other] && left.Contains(other) &&
+                Math.Abs(song.Milliseconds!.Value - other.Duration.Value * 1000L) <= new TrackMatchPolicy().DurationToleranceSeconds * 1000L &&
+                FuzzyMatcher.RecordingVersionsMatch(song.Title, ownAlbum, other.Title, release.Title)) pairs.Add((song, other));
+        }
+        return pairs;
     }
 
     /// <summary>The library album's songs found among a service album's, each paired with one of its own.</summary>

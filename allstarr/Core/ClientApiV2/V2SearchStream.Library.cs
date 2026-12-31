@@ -79,7 +79,9 @@ public sealed partial class V2SearchStream
         if (albumLinks == null || albums.Length == 0) return;
         try
         {
-            var answers = await albumLinks.ReadAsync(search.Execution, [.. albums.Select(row => row.Native!.Id)], search.Token);
+            var releases = albums.ToLookup(row => row.Native!.Id, row => AlbumMusicBrainzIds.Of(row.Native!.AlbumMetadata?.ProviderIds ?? [])?.Release);
+            var answers = await albumLinks.ReadAsync(search.Execution, [.. albums.Select(row => row.Native!.Id)], search.Token,
+                id => releases[id].FirstOrDefault());
             foreach (var row in albums) row.AlbumFixes = answers.GetValueOrDefault(row.Native!.Id) ?? [];
         }
         catch (Exception error) when (error is not OperationCanceledException || !search.Token.IsCancellationRequested)

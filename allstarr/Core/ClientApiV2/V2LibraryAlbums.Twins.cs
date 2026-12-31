@@ -5,6 +5,7 @@ using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Providers.Apple;
+using allstarr.Providers.MusicBrainz;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using allstarr.Services.Local;
@@ -21,6 +22,8 @@ public sealed partial class V2LibraryAlbums
     // How long a page goes by the last search before the services are asked again behind it.
     private static readonly TimeSpan SearchedFor = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan BackgroundSearch = TimeSpan.FromSeconds(30);
+    // Enough for one request in MusicBrainz's pace; a check goes on without its answer.
+    private static readonly TimeSpan BarcodeWait = TimeSpan.FromSeconds(10);
     // Albums whose search is running in the background now.
     private readonly ConcurrentDictionary<string, byte> searchedBehind = new(StringComparer.Ordinal);
 
@@ -49,6 +52,8 @@ public sealed partial class V2LibraryAlbums
         public required string? Memory { get; init; }
         public required IReadOnlyList<LibraryAlbumFix> Answers { get; init; }
         public required SourceOrder Sources { get; init; }
+        /// <summary>The releases a barcode proved to be the album, in a check of the library.</summary>
+        public required string[] Barcoded { get; init; }
         /// <summary>Releases proven to be the album in earlier reads.</summary>
         public required List<RememberedTwin> Proven { get; init; }
         /// <summary>Releases a person said are the album and that were never read.</summary>
@@ -71,8 +76,12 @@ public sealed partial class V2LibraryAlbums
         // Songs that couldn't be compared: those the service left out of its list, and those this listener's choice hides.
         private int Unread => ServiceAlbumReads.Unlisted(Album) + Album.HiddenSongs;
         // A list cut short neither proves an album by the songs it leaves out nor disproves one they could make whole.
-        public bool Proven => Fixed || AlbumSongs.AreOne(Matched, Recorded, Own, Listed);
-        public bool Disproven => !Fixed && !AlbumSongs.AreOne(Matched + Unread, Recorded + Unread, Own, Listed);
+        public bool Proven => Fixed || Barcode || AlbumSongs.AreOne(Matched, Recorded, Own, Listed);
+        public bool Disproven => !Fixed && !Barcode && !AlbumSongs.AreOne(Matched + Unread, Recorded + Unread, Own, Listed);
+        /// <summary>Its barcode is that of the library album's MusicBrainz release.</summary>
+        public bool Barcode { get; init; }
+        /// <summary>Songs of both that aren't shared but are at the same place on them.</summary>
+        public required IReadOnlyList<(AlbumSongs.LibrarySong Own, Song Song)> SamePlaces { get; init; }
         public string By => Fixed ? Fix : Recorded > 0 ? "songs" : "titles";
     }
 
@@ -121,7 +130,8 @@ public sealed partial class V2LibraryAlbums
         try
         {
             var memory = RememberedKey(execution, albumId);
-            var answers = (await AnswersAsync(execution, [albumId])).GetValueOrDefault(albumId) ?? [];
+            var barcodeKey = BarcodeKey(execution, albumId, album.MusicBrainz?.Release);
+            var answers = (await AnswersAsync(execution, [albumId], _ => album.MusicBrainz?.Release)).GetValueOrDefault(albumId) ?? [];
             var stored = await RememberedAsync(memory);
             // An answer isn't a proof: one taken back leaves nothing behind, and the songs decide again.
             var proven = stored.Where(twin => Answer(answers, twin.AlbumId)?.Same ?? twin.By != Fix)
@@ -134,6 +144,7 @@ public sealed partial class V2LibraryAlbums
                 Viewed = viewed,
                 Memory = memory,
                 Answers = answers,
+                Barcoded = await BarcodedAsync(barcodeKey),
                 Proven = proven,
                 // One never read goes by the library album's title until it is.
                 Answered = answers.Where(fix => fix.Same).Select(ReleaseId).Where(id => !proven.Any(twin => SameRelease(twin.AlbumId, id)))
@@ -154,7 +165,11 @@ public sealed partial class V2LibraryAlbums
                 return new();
             }
             await CompareReleasesAsync(http, tracks, read, found);
+            if (report is { ReadBarcodes: true } && album.MusicBrainz is { } ids) await ProveByBarcodeAsync(read, ids, barcodeKey!);
             var holding = ProvenReleases(read);
+            if (report != null)
+                report.SamePlaces = [.. holding.SelectMany(item => item.Read?.SamePlaces ?? []).Where(pair => pair.Own.Id != null && pair.Song.ExternalId != null)
+                    .Select(pair => new AlbumPlace(pair.Own.Id!, pair.Song.ExternalProvider!, pair.Song.ExternalId!))];
             await RememberAsync(memory, stored, [.. holding.Select(item => item.Known)]);
             // A check of the whole library doesn't tie the releases' songs together: nobody has opened those albums.
             if (report == null) RememberCopies(read, holding);
@@ -256,11 +271,54 @@ public sealed partial class V2LibraryAlbums
             left.RemoveAt(at);
             matched++;
         }
+        var samePlaces = AlbumSongs.AtSamePlace(read.Own, read.Album.Title, release, unfound, [.. left.Select(other => other.Song)]);
         // A song spelt another way there proves nothing, but the album doesn't lack it either.
         foreach (var song in unfound)
             if (left.FindIndex(other => AlbumSongs.SpeltAlike(song, read.Album.Title, other.Song, release.Title)) is >= 0 and var alike) left.RemoveAt(alike);
-        return new(id, release, read.Own.Count, matched, recorded, left, Answer(read.Answers, id)?.Same == true, unfound, untied,
-            Math.Max(release.SongCount ?? 0, V2AlbumEndpoints.Listed(read.Execution, release)));
+        var twin = new Twin(id, release, read.Own.Count, matched, recorded, left, Answer(read.Answers, id)?.Same == true, unfound, untied,
+            Math.Max(release.SongCount ?? 0, V2AlbumEndpoints.Listed(read.Execution, release)))
+        { SamePlaces = samePlaces };
+        return read.Barcoded.Contains(CatalogKey(id)) ? SamePressing(twin) : twin;
+    }
+
+    // With one barcode, the songs at one place are the same song under two titles, so neither album lacks it.
+    private static Twin SamePressing(Twin item) => item with
+    {
+        Barcode = true,
+        Left = [.. item.Left.Where(other => !item.SamePlaces.Any(pair => pair.Song == other.Song))],
+        Unfound = [.. item.Unfound.Where(own => !item.SamePlaces.Any(pair => pair.Own == own))]
+    };
+
+    // What the songs leave open, a barcode can settle: that of the release the library album is tagged as, or of another
+    // release of its group when both albums have as many songs.
+    private async Task ProveByBarcodeAsync(TwinRead read, AlbumMusicBrainzIds ids, string key)
+    {
+        bool Open(Twin item) => !item.Proven && !AlbumSongs.IsSingleOf(item.Listed, item.Own) && MusicAlbumReleases.NormalizeUpc(item.Album.Upc) != null &&
+            !read.Releases.Any(other => other.Proven && ServiceOf(other.Id) == ServiceOf(item.Id));
+        if (read.Releases.Any(Open))
+        {
+            var known = await ReadBarcodesAsync(read.Execution, ids);
+            read.Releases = [.. read.Releases.Select(item => Open(item) && known.Any(release => release.Upc == MusicAlbumReleases.NormalizeUpc(item.Album.Upc) &&
+                (release.Own || item.Listed == item.Own)) ? SamePressing(item) : item)];
+        }
+        var proven = read.Releases.Where(item => item.Barcode).Select(item => CatalogKey(item.Id)).Union(read.Barcoded, StringComparer.Ordinal).ToArray();
+        if (proven.Length > 0 && cache is { IsEnabled: true } store) await store.SetAsync(key, proven, RememberedFor);
+    }
+
+    // The barcodes of a release and of the others of its group, in one request.
+    private async Task<IReadOnlyList<(string? Upc, bool Own)>> ReadBarcodesAsync(ProtocolExecutionContext execution, AlbumMusicBrainzIds ids)
+    {
+        if (musicBrainz == null) return [];
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(execution.CancellationToken);
+        stop.CancelAfter(BarcodeWait);
+        try
+        {
+            var found = await musicBrainz.SearchReleasesAsync(ids.Group == null ? $"reid:{ids.Release}" : $"rgid:{ids.Group}", cancellationToken: stop.Token);
+            return [.. (found?.Releases ?? []).Select(release => (MusicAlbumReleases.NormalizeUpc(release.Barcode),
+                string.Equals(release.Id, ids.Release, StringComparison.OrdinalIgnoreCase)))];
+        }
+        // The album stays a question until MusicBrainz answers.
+        catch (Exception error) when (error is MusicBrainzLookupException || error is OperationCanceledException && !execution.CancellationToken.IsCancellationRequested) { return []; }
     }
 
     // What is proven now, and what was proven before unless its album, compared again, no longer holds the library's songs:

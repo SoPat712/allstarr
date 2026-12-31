@@ -40,7 +40,8 @@ public sealed class V2AlbumLinkEndpoints(LibraryAlbumLinks links, V2LibraryAlbum
             LocalLibraryService.ParseExternalResource(service) is not { isExternal: true, type: "album", provider: { } provider, externalId: { } albumId } ||
             string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(albumId)) return new(400, null);
         if (await LibraryAlbumAsync(http, execution, libraryAlbumId) is not { } library) return new(404, null);
-        var given = ((await links.ReadAsync(execution, [library.Id], http.RequestAborted)).GetValueOrDefault(library.Id) ?? [])
+        var release = library.Album.MusicBrainz?.Release;
+        var given = ((await links.ReadAsync(execution, [library.Id], http.RequestAborted, _ => release)).GetValueOrDefault(library.Id) ?? [])
             .FirstOrDefault(fix => fix.Covers(provider, albumId));
         if (same == null)
         {
@@ -50,7 +51,7 @@ public sealed class V2AlbumLinkEndpoints(LibraryAlbumLinks links, V2LibraryAlbum
                 return new(403, new ClientApiError("household_fix", "This was set for the whole household. Give your own answer to change it for you."));
         }
         // An answer an administrator gave only for themselves wins over the household's for them, so it is the one that changes.
-        if (!await links.SetAsync(owner, library.Id, provider, albumId, same, http.RequestAborted, household: given is not { Household: false }))
+        if (!await links.SetAsync(owner, library.Id, provider, albumId, same, http.RequestAborted, household: given is not { Household: false }, release: release))
             return new(400, null);
         return new(200, await libraryAlbums.LinksAsync(http, execution, albums, tracks, library.Id, library.Album));
     }

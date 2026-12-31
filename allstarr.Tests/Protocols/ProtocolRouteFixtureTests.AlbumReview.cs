@@ -1,20 +1,27 @@
 using allstarr.Controllers;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Jobs;
+using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
+using allstarr.Providers.MusicBrainz;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 
 namespace allstarr.Tests;
 
 public sealed partial class ProtocolRouteFixtureTests
 {
+    // The library album with the MusicBrainz ids of its tags.
+    private static readonly string TaggedAlbum = TwinLibraryAlbum[..^1] +
+        ""","ProviderIds":{"MusicBrainzAlbum":"5b11f4ce-a62d-471e-81fc-a69a8278c7da","MusicBrainzReleaseGroup":"9c1f7a52-0000-4000-8000-000000000002"}}""";
+
     private static async Task<Guid> AdministratorAsync(TwinClient twins)
     {
         await using var db = await twins.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
@@ -281,6 +288,107 @@ public sealed partial class ProtocolRouteFixtureTests
         var owner = await AdministratorAsync(twins);
         await using var scope = twins.Services.CreateAsyncScope();
         Assert.IsType<BadRequestResult>(await AlbumLinksPage(scope.ServiceProvider, owner).Put("album1", provider, album, new() { Same = true, Scope = scopeName }, default));
+    }
+
+    [Theory]
+    // The barcode of the library album's own release, however many songs the service lists.
+    [InlineData("5b11f4ce-a62d-471e-81fc-a69a8278c7da", "602435 123455", 4, "linked")]
+    // Another release of its group counts only with as many songs.
+    [InlineData("0a1b2c3d-0000-4000-8000-000000000001", "602435123455", 4, "needs-look")]
+    [InlineData("0a1b2c3d-0000-4000-8000-000000000001", "602435123455", 2, "linked")]
+    [InlineData("5b11f4ce-a62d-471e-81fc-a69a8278c7da", "602435999999", 2, "needs-look")]
+    [InlineData(null, null, 2, "needs-look")]
+    public async Task AlbumReview_ABarcodeSettlesWhatTheSongsLeaveOpen(string? release, string? barcode, int listed, string expected)
+    {
+        var songs = TwinSongs("deezer", sameSongs: false)[..listed];
+        var album = TwinAlbum("deezer", "7", songs);
+        album.Upc = "0602435123455";
+        var musicBrainz = new Mock<IMusicBrainzCatalogClient>();
+        var asked = musicBrainz.Setup(item => item.SearchReleasesAsync("rgid:9c1f7a52-0000-4000-8000-000000000002", 0, It.IsAny<CancellationToken>()));
+        if (release == null) asked.ThrowsAsync(new MusicBrainzLookupException(MusicBrainzService.BusyCode, "busy", true));
+        else asked.ReturnsAsync(new MusicBrainzReleaseSearchResponse { Releases = [new() { Id = release, Barcode = barcode }] });
+        using var twins = await AlbumLinksClientAsync(TwinGateway([album], "deezer"), songs, () => true, TaggedAlbum, services =>
+        {
+            services.RemoveAll<IMusicBrainzCatalogClient>();
+            services.AddSingleton(musicBrainz.Object);
+        }, $"{Numbered(FirstSong, 1)},{Numbered(BonusSong, 2)}");
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+        static string Numbered(string song, int track) => song.Replace("\"RunTimeTicks\"", $"\"IndexNumber\":{track},\"RunTimeTicks\"");
+
+        // An album page never asks MusicBrainz.
+        Assert.Equal(["album1"], await AppVersionsAsync(twins));
+        Assert.Equal("needs-look", Answer<AlbumReviewRow>(await page.Detail("album1", default)).Status);
+        musicBrainz.Verify(item => item.SearchReleasesAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        await page.Review();
+        await RunAlbumReviewAsync(twins);
+        Assert.Equal(expected, Answer<AlbumReviewRow>(await page.Detail("album1", default)).Status);
+        // Apps go by it from both sides.
+        var same = expected == "linked";
+        Assert.Equal(same ? ["album1", "ext-deezer-album-7"] : ["album1"], await AppVersionsAsync(twins));
+        Assert.Equal(same, (await ReadAlbumAsync(twins, "ext-deezer-album-7")).ContainsKey("libraryAlbum"));
+        // The first songs are one song under two titles, so the album doesn't lack it. The second ones differ in length too.
+        if (same) Assert.Equal(songs.Length - 1, (await ReadAlbumAsync(twins, "album1"))["missingSongs"]!.AsArray().Count);
+        musicBrainz.Verify(item => item.SearchReleasesAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AlbumReview_AnAnswerSurvivesARenamedFolder()
+    {
+        var songs = TwinSongs("deezer", sameSongs: false);
+        // The media server names both: the album under its old id, and as it is after the move.
+        using var twins = await AlbumLinksClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, () => true,
+            TaggedAlbum + "," + TaggedAlbum.Replace("album1", "album2"));
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+        await page.Put("album1", "deezer", "7", new() { Same = true, Scope = "household" }, default);
+
+        var renamed = Answer<AlbumReviewRow>(await page.Detail("album2", default));
+        Assert.Equal(("decided", "same", "household"), (renamed.Status, renamed.Services[0].State, renamed.Services[0].Scope));
+        Assert.Equal(["album2", "ext-deezer-album-7"], VersionIds(await ReadAlbumAsync(twins, "album2")));
+    }
+
+    [Fact]
+    public async Task AlbumReview_SuggestsASongUnderAnotherTitleByItsPlaceOnALinkedAlbum()
+    {
+        Song[] songs = [TwinSong("deezer", "t1", "Stored song", 200, 1, 1, 1), TwinSong("deezer", "t2", "Second song", 180, 1, 2, 2), TwinSong("deezer", "t3", "Night Drive", 200, 1, 3, 3)];
+        var own = string.Join(",", new[] { ("Stored song", 200), ("Second song", 180), ("Yakou", 203) }.Select((song, index) =>
+            $$"""{"Id":"own{{index + 1}}","Type":"Audio","Name":"{{song.Item1}}","ArtistItems":[{"Name":"Stored artist","Id":"artist1"}],"RunTimeTicks":{{song.Item2}}0000000,"IndexNumber":{{index + 1}}}"""));
+        using var twins = await AlbumLinksClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, () => true, librarySongs: own);
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        await using var db = await twins.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
+        var copy = Guid.CreateVersion7();
+        db.LibraryTracks.Add(new()
+        {
+            Id = copy,
+            OwnerUserId = owner,
+            Protocol = "jellyfin",
+            BackendInstanceId = "primary",
+            BackendLibraryId = "music",
+            BackendItemId = "own3",
+            FilePath = "/music/own3.flac",
+            Title = "Yakou",
+            Artist = "Stored artist",
+            DurationMilliseconds = 203_000,
+            ProviderIdsJson = "{}"
+        });
+        await db.SaveChangesAsync();
+        // A playlist has the song, and the matcher found nothing in the library for it.
+        var song = await db.ExternalMetadataSnapshots.SingleAsync(item => item.ResourceKind == "track" && item.ExternalIdHash == CanonicalCatalogKeys.Hash("t3"));
+        await db.ManualTrackOverrides.ExecuteDeleteAsync();
+        await db.TrackMatches.Where(item => item.ExternalSnapshotId == song.Id).ExecuteUpdateAsync(item => item
+            .SetProperty(match => match.State, TrackMatchState.Unresolved).SetProperty(match => match.SourceSnapshotVersion, 1).SetProperty(match => match.PolicyVersion, "default"));
+
+        await AlbumLinksPage(scope.ServiceProvider, owner).Review();
+        await RunAlbumReviewAsync(twins);
+
+        var latest = await db.TrackMatches.AsNoTracking().Where(item => item.ExternalSnapshotId == song.Id).OrderByDescending(item => item.DecisionVersion).FirstAsync();
+        Assert.Equal((TrackMatchState.Suggested, null), (latest.State, latest.LibraryTrackId));
+        Assert.Equal(copy, TrackMatchOverridePolicy.TopCandidateLibraryTrackId(latest.CandidateResultsJson));
     }
 
     [Theory]

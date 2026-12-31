@@ -73,6 +73,52 @@ public sealed class LibraryAlbumLinksTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_answer_follows_the_albums_MusicBrainz_release_to_a_new_id()
+    {
+        const string release = "5b11f4ce-a62d-471e-81fc-a69a8278c7da";
+        async Task<bool?> SaidAsync(string album) =>
+            (await _links.ReadAsync(Context(_listener), [album], releaseOf: _ => release)).GetValueOrDefault(album)?.Single().Same;
+
+        Assert.True(await _links.SetAsync(_administrator, "copy1", "deezer", "7", true, release: release));
+        Assert.True(await SaidAsync("renamed"));
+        Assert.Empty(await _links.ReadAsync(Context(_listener), ["renamed"]));
+
+        // A second copy of the release can be answered for by itself, and the first keeps what was said about it.
+        Assert.True(await _links.SetAsync(_administrator, "copy2", "deezer", "7", false, release: release));
+        Assert.True(await SaidAsync("copy1"));
+        Assert.False(await SaidAsync("copy2"));
+
+        Assert.True(await _links.SetAsync(_administrator, "copy2", "deezer", "7", null, release: release));
+        Assert.Null(await SaidAsync("copy2"));
+        Assert.Null(await SaidAsync("renamed"));
+        Assert.True(await SaidAsync("copy1"));
+
+        // A listener's own answer goes before the household's, also when the household's is about this very copy.
+        Assert.True(await _links.SetAsync(_listener, "copy1", "deezer", "7", false, release: release));
+        Assert.True(await _links.SetAsync(_administrator, "copy3", "deezer", "7", true));
+        Assert.False(await SaidAsync("copy3"));
+    }
+
+    [Fact]
+    public async Task An_answer_given_before_releases_were_kept_is_kept_by_release_once()
+    {
+        const string release = "5b11f4ce-a62d-471e-81fc-a69a8278c7da";
+        Task KeepAsync() => _links.KeepByReleaseAsync(Context(_administrator), Album, release, default);
+        async Task<IEnumerable<LibraryAlbumFix>> RenamedAsync() =>
+            (await _links.ReadAsync(Context(_administrator), ["renamed"], releaseOf: _ => release)).SelectMany(album => album.Value);
+
+        Assert.True(await _links.SetAsync(_administrator, Album, "deezer", "7", true));
+        Assert.True(await _links.SetAsync(_administrator, Album, "qobuz", "3", false, household: false));
+        await KeepAsync();
+        Assert.Equal([new LibraryAlbumFix("qobuz", "3", false, false), new LibraryAlbumFix("deezer", "7", true, true)], await RenamedAsync());
+
+        // Taken back for the renamed album, the old album's answer doesn't bring it back.
+        Assert.True(await _links.SetAsync(_administrator, "renamed", "deezer", "7", null, release: release));
+        await KeepAsync();
+        Assert.Equal([new LibraryAlbumFix("qobuz", "3", false, false)], await RenamedAsync());
+    }
+
+    [Fact]
     public async Task The_songs_an_app_finds_missing_from_an_album_come_from_the_album_a_person_said_it_is()
     {
         var context = Context(_listener);

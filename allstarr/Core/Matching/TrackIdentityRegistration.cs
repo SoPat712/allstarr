@@ -17,6 +17,7 @@ public static class TrackIdentityRegistration
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDurableJobHandler, LibraryArtistReviewJob>());
         services.TryAddSingleton<ILibraryArtistLinks, LibraryArtistLinks>();
         services.TryAddSingleton<LibraryAlbumLinks>();
+        services.TryAddSingleton<AlbumPlaceSuggestions>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDurableJobHandler, LibraryArtistLinkJobHandler>());
         services.AddHttpClient(JellyfinMatchLibraryClient.HttpClientName);
         services.TryAddSingleton<IMatchLibraryClient, JellyfinMatchLibraryClient>();

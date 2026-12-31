@@ -14,7 +14,7 @@ public sealed partial class ProtocolRouteFixtureTests
 {
     // Whether the listener is an administrator is asked at each answer, so a test can change it between two.
     private static Task<TwinClient> AlbumLinksClientAsync(Mock<IProtocolProviderGateway> gateway, IReadOnlyList<Song> songs, Func<bool>? administrator = null,
-        string libraryAlbums = TwinLibraryAlbum)
+        string libraryAlbums = TwinLibraryAlbum, Action<IServiceCollection>? configure = null, string librarySongs = $"{FirstSong},{BonusSong}")
     {
         // Work without a listener's request reads the media server with the saved credentials.
         var permissions = new Mock<IBackendLibraryPermissionSource>();
@@ -33,7 +33,8 @@ public sealed partial class ProtocolRouteFixtureTests
             services.AddSingleton(access.Object);
             services.RemoveAll<IBackendLibraryPermissionSource>();
             services.AddSingleton(permissions.Object);
-        }, libraryAlbums: libraryAlbums);
+            configure?.Invoke(services);
+        }, libraryAlbums: libraryAlbums, librarySongs: librarySongs);
     }
 
     private static async Task<JsonObject> AnswerAlbumAsync(TwinClient twins, string service, bool? same, string library = "album1")

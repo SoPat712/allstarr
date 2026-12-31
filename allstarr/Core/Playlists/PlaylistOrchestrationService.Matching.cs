@@ -252,7 +252,7 @@ public sealed partial class PlaylistOrchestrationService
             var recordingId = match.SelectedLibraryTrackId is { } selected && playlist.Library.TryGetValue(selected, out var matched)
                 ? source.CanonicalRecordingId ?? matched.CanonicalRecordingId
                 : null;
-            pending[song.Id] = MatchDecisionInput.FromDecision(
+            var decided = MatchDecisionInput.FromDecision(
                 song.Id,
                 recordingId,
                 match,
@@ -260,6 +260,7 @@ public sealed partial class PlaylistOrchestrationService
                 song.SnapshotVersion,
                 libraryRevision,
                 link.PolicyVersion);
+            pending[song.Id] = manual == null && automaticSource ? AlbumPlaceSuggestions.Keep(stored, decided, playlist.LibraryTrackIds.Contains) : decided;
         }
         if (pending.Count == 0) return;
         foreach (var saved in await _trackMatches.RecordDecisionsAsync(playlist.Execution, pending.Values, cancellationToken))

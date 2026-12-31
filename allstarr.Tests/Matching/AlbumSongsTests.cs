@@ -93,6 +93,24 @@ public class AlbumSongsTests
     public void TwoWholeAlbumsAreOneWhenEnoughOfTheLongerIsShared(int shared, int recorded, int first, int second, bool one) =>
         Assert.Equal(one, AlbumSongs.AreOneRelease(shared, recorded, first, second));
 
+    [Theory]
+    [InlineData("Night Drive", 200, 1, 2, 2, true)]
+    [InlineData("Night Drive", 207, 1, 2, 2, true)]
+    // Too long, another version, another place or disc, and a disc with a song more.
+    [InlineData("Night Drive", 210, 1, 2, 2, false)]
+    [InlineData("Night Drive (Live)", 200, 1, 2, 2, false)]
+    [InlineData("Night Drive", 200, 1, 3, 2, false)]
+    [InlineData("Night Drive", 200, 2, 2, 2, false)]
+    [InlineData("Night Drive", 200, 1, 2, 3, false)]
+    public void ASongUnderAnotherTitleIsKnownByItsPlaceAndLength(string title, int seconds, int disc, int track, int songs, bool same)
+    {
+        AlbumSongs.LibrarySong[] own = [new("Intro", "Artist", 60_000, "l1", 1, 1), new("Yakou", "Artist", 200_000, "l2", 1, 2)];
+        var other = new Song { Title = title, Artist = "Artist", Duration = seconds, DiscNumber = disc, Track = track };
+        var release = new Album { Title = "Album", Songs = [new() { Title = "Intro", Duration = 60, Track = 1 }, other] };
+        if (songs == 3) release.Songs.Add(new() { Title = "Bonus", Duration = 90, Track = 3 });
+        Assert.Equal(same ? [(own[1], other)] : [], AlbumSongs.AtSamePlace(own, "Album", release, [own[1]], [other]));
+    }
+
     [Fact]
     public void TwoAlbumsShareSongsByCodeFirstAndACleanReleaseSharesOnlyTheSameRecordings()
     {

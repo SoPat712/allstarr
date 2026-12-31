@@ -158,6 +158,8 @@ public sealed partial class TrackMatchCommandService
             { Lasting = true };
 
         var input = DecisionInput(song, recordingId);
+        if (song.Manual == null && song.AutomaticSource)
+            input = AlbumPlaceSuggestions.Keep(song.LatestDecision, input, id => song.Library.Any(item => item.Id == id));
         var record = ToRecord(input, snapshot.OwnerUserId, correlationId, clock.UtcNow);
         if (await ManualMatchTookOverAsync(song, cancellationToken) is { } laterManualMatch) return laterManualMatch;
         db.TrackMatches.Add(record);
