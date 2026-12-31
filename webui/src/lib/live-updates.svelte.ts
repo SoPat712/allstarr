@@ -57,29 +57,41 @@ export function acceptUpdate(
 export function createRefreshScheduler(refresh: () => void | Promise<void>, delay = 250, minimumInterval = 0) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let refreshing = false,
+    missedOne = false,
     lastRefresh = -Infinity;
   const hidden = () => minimumInterval > 0 && typeof document !== "undefined" && document.visibilityState === "hidden";
-  return {
-    schedule() {
-      if (timer || (minimumInterval > 0 && refreshing) || hidden()) return;
-      timer = setTimeout(
-        async () => {
-          timer = null;
-          if (hidden()) return;
-          lastRefresh = Date.now();
-          refreshing = true;
-          try {
-            await refresh();
-          } finally {
-            refreshing = false;
+  // One at a time: with a slow server, answers that overtake one another would leave the page showing none of them.
+  function schedule() {
+    if (refreshing) {
+      missedOne = true;
+      return;
+    }
+    if (timer || hidden()) return;
+    timer = setTimeout(
+      async () => {
+        timer = null;
+        if (hidden()) return;
+        lastRefresh = Date.now();
+        refreshing = true;
+        try {
+          await refresh();
+        } finally {
+          refreshing = false;
+          if (missedOne) {
+            missedOne = false;
+            schedule();
           }
-        },
-        Math.max(delay, minimumInterval - (Date.now() - lastRefresh)),
-      );
-    },
+        }
+      },
+      Math.max(delay, minimumInterval - (Date.now() - lastRefresh)),
+    );
+  }
+  return {
+    schedule,
     cancel() {
       if (timer) clearTimeout(timer);
       timer = null;
+      missedOne = false;
     },
   };
 }

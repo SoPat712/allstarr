@@ -59,6 +59,26 @@ describe("acceptUpdate", () => {
     vi.advanceTimersByTime(250);
     expect(refresh).toHaveBeenCalledOnce();
   });
+
+  it("waits for a slow answer, then asks once more for what changed meanwhile", async () => {
+    vi.useFakeTimers();
+    const answers: Array<() => void> = [];
+    const refresh = vi.fn(() => new Promise<void>(resolve => answers.push(resolve)));
+    const scheduler = createRefreshScheduler(refresh);
+    scheduler.schedule();
+    await vi.advanceTimersByTimeAsync(250);
+    for (let change = 0; change < 5; change++) {
+      scheduler.schedule();
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(refresh).toHaveBeenCalledOnce();
+    answers[0]();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    answers[1]();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
 });
 
 it("refreshes subscribers after reconnect and ignores malformed stream messages", () => {
