@@ -53,6 +53,7 @@
   } from "$lib/home";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { findProviderDefinition, formatPlaybackSource, providerDisplayName, sourceOnlyPaused } from "$lib/sources";
+  import { formatDuration } from "$lib/playlists";
   import { sourceSummary } from "$lib/source-summary";
   import { reportHref } from "$lib/support";
 
@@ -385,9 +386,7 @@
   }
 
   function clockTime(seconds?: number | null) {
-    if (seconds === undefined || seconds === null || !Number.isFinite(seconds)) return "";
-    const whole = Math.max(0, Math.floor(seconds));
-    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+    return seconds == null || !Number.isFinite(seconds) ? "" : formatDuration(Math.floor(seconds) * 1000);
   }
 
   const activitySource = (source: string | null | undefined) => {

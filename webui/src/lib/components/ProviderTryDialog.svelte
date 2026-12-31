@@ -4,6 +4,7 @@
   import Facts from "$lib/components/patterns/Facts.svelte";
   import { countLabel } from "$lib/count-label";
   import { formatSize } from "$lib/format-size";
+  import { formatDuration } from "$lib/playlists";
   import { tick, untrack } from "svelte";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -361,7 +362,7 @@
       lyricTitle = track.title;
       lyricArtist = track.artists.join(", ");
       lyricAlbum = track.album ?? "";
-      lyricDuration = track.durationSeconds ? clock(track.durationSeconds) : "";
+      lyricDuration = track.durationSeconds ? formatDuration(track.durationSeconds * 1000) : "";
       lyricIsrc = track.isrc ?? "";
       lyricTrackId = trackId ?? "";
       void run("lyrics", {
@@ -377,14 +378,6 @@
       picks = { ...picks, [target]: [track] };
       void run(target, { operation: target === "streaming" ? "stream" : "download", trackId: track.id, quality });
     }
-  }
-
-  function clock(total: number) {
-    const value = Math.max(0, Math.round(total));
-    const hours = Math.floor(value / 3600);
-    const rest =
-      `${Math.floor((value % 3600) / 60)}`.padStart(hours ? 2 : 1, "0") + ":" + `${value % 60}`.padStart(2, "0");
-    return hours ? `${hours}:${rest}` : rest;
   }
 
   function stamp(ms: number | null) {
@@ -426,7 +419,7 @@
       format ? ["Format", format] : null,
       media.kind === "download" ? ["Quality check", qualityCheck] : null,
       media.sizeBytes != null ? ["Size", formatSize(media.sizeBytes)] : null,
-      media.durationSeconds ? ["Length", clock(media.durationSeconds)] : null,
+      media.durationSeconds ? ["Length", formatDuration(media.durationSeconds * 1000)] : null,
     ].filter((item): item is [string, string] => Boolean(item?.[1]));
   }
 
@@ -463,7 +456,7 @@
       </small>
     </span>
     <span class="try-row-end">
-      {#if track.durationSeconds}<span class="try-duration">{clock(track.durationSeconds)}</span>{/if}
+      {#if track.durationSeconds}<span class="try-duration">{formatDuration(track.durationSeconds * 1000)}</span>{/if}
       {#if actions.length}
         <span class="try-row-actions">
           {#each actions as action}
