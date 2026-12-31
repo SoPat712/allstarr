@@ -418,6 +418,8 @@ public sealed partial class TrackIdentityServiceTests
     [InlineData("STAY ALIVE", "Stay Alive")]
     [InlineData("Alive (100% É)", "ALIVE (100% É)")]
     [InlineData("кафе", "кафе")]
+    [InlineData("Déjà Vu", "Déjà Vu")]
+    [InlineData("Deja Vu", "Déjà Vu")]
     public async Task LibraryRecordingLink_FindsAStoredSongByItsFirstWordInAnyCaseAndScript(string stored, string inLibrary)
     {
         var source = await SeedLinkSourceAsync(stored);
