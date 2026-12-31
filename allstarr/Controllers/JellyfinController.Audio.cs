@@ -166,7 +166,9 @@ public partial class JellyfinController
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to proxy stream from Jellyfin for {ItemId}", itemId);
+            // An app that skips to another song drops this request. That's no failure.
+            if (!HttpContext.RequestAborted.IsCancellationRequested)
+                _logger.LogError(ex, "Failed to proxy stream from Jellyfin for {ItemId}", itemId);
             return ProtocolStreamingResponseAdapter.CreateTransportFailure(
                 HttpContext.RequestAborted,
                 ex,
