@@ -71,8 +71,7 @@ internal static class FeedReadCache
             }
             return cached.Value;
         }
-        return await coalescer.RunAsync(key, () => RecomputeAsync(http, context), CancellationToken.None)
-            .WaitAsync(context.CancellationToken);
+        return await coalescer.RunAsync(key, () => RecomputeAsync(http, context), context.CancellationToken);
 
         async Task<T?> RecomputeAsync(HttpContext? request, ProtocolExecutionContext execution)
         {

@@ -289,6 +289,40 @@ public sealed class LyricsRequestCoordinatorTests
         Assert.Equal(1, calls);
     }
 
+    [Fact]
+    public async Task TheFirstCallerLeavingTheQueueDoesNotFailTheOthers()
+    {
+        var coordinator = new LyricsRequestCoordinator(new ManualTimeProvider(), TimeSpan.Zero);
+        var release = new TaskCompletionSource<ProviderOutcome<ProviderLyricsResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var busy = coordinator.RunAsync("another song", _ => release.Task, default);
+        using var leaving = new CancellationTokenSource();
+        var first = coordinator.RunAsync("song", _ => Task.FromResult(Words()), leaving.Token);
+        var second = coordinator.RunAsync("song", _ => Task.FromResult(Words()), default);
+        await leaving.CancelAsync();
+        Assert.Equal(ProviderError.LocalCapacity(), (await first).Error);
+        release.SetResult(Words());
+
+        Assert.True((await busy).IsSuccess);
+        Assert.True((await second).IsSuccess);
+    }
+
+    [Fact]
+    public async Task TheFirstCallerLeavingDoesNotFailTheOthers()
+    {
+        var coordinator = new LyricsRequestCoordinator(new ManualTimeProvider(), TimeSpan.Zero);
+        using var leaving = new CancellationTokenSource();
+        var first = coordinator.RunAsync("song", async token =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return Words();
+        }, leaving.Token);
+        var second = coordinator.RunAsync("song", _ => Task.FromResult(Words()), default);
+        await leaving.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.True((await second).IsSuccess);
+    }
+
     private static ProviderOutcome<ProviderLyricsResult> Words() => ProviderOutcome<ProviderLyricsResult>.Success(
         new(ProviderLyricsAvailabilityState.Available, "fixture", ProviderLyricsFormat.PlainText, "Synthetic words"));
 

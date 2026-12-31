@@ -22,32 +22,40 @@ internal sealed class LyricsRequestCoordinator(TimeProvider clock, TimeSpan inte
     {
         token.ThrowIfCancellationRequested();
         var pendingKey = (key, refresh);
-        TaskCompletionSource<ProviderOutcome<ProviderLyricsResult>>? completion = null;
-        Task<ProviderOutcome<ProviderLyricsResult>> pending;
-        lock (_sync)
+        while (true)
         {
-            if (Cached(key, refresh) is { } cached) return cached;
-            if (!_pending.TryGetValue(pendingKey, out pending!))
+            Task<ProviderOutcome<ProviderLyricsResult>>? pending;
+            var completion = new TaskCompletionSource<ProviderOutcome<ProviderLyricsResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_sync)
             {
-                completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                _pending[pendingKey] = pending = completion.Task;
+                if (Cached(key, refresh) is { } cached) return cached;
+                if (!_pending.TryGetValue(pendingKey, out pending)) _pending[pendingKey] = completion.Task;
+            }
+            if (pending != null)
+            {
+                try { return await pending.WaitAsync(token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                { return ProviderOutcome<ProviderLyricsResult>.Failure(ProviderError.LocalCapacity()); }
+                // Whoever asked first left and took the request along, so ask again.
+                catch (OperationCanceledException) { continue; }
+            }
+            try
+            {
+                var result = await ExecuteAsync(key, read, token, refresh);
+                lock (_sync) _pending.Remove(pendingKey);
+                // A first caller who left while still in the queue has no answer to share.
+                if (!result.IsSuccess && token.IsCancellationRequested) completion.SetCanceled(token);
+                else completion.SetResult(result);
+                return result;
+            }
+            catch (Exception exception)
+            {
+                lock (_sync) _pending.Remove(pendingKey);
+                if (exception is OperationCanceledException canceled) completion.SetCanceled(canceled.CancellationToken);
+                else completion.SetException(exception);
+                throw;
             }
         }
-        if (completion == null)
-        {
-            try { return await pending.WaitAsync(token); }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            { return ProviderOutcome<ProviderLyricsResult>.Failure(ProviderError.LocalCapacity()); }
-        }
-        try
-        {
-            var result = await ExecuteAsync(key, read, token, refresh);
-            completion.SetResult(result);
-            return result;
-        }
-        catch (OperationCanceledException exception) { completion.SetCanceled(exception.CancellationToken); throw; }
-        catch (Exception exception) { completion.SetException(exception); throw; }
-        finally { lock (_sync) _pending.Remove(pendingKey); }
     }
 
     private async Task<ProviderOutcome<ProviderLyricsResult>> ExecuteAsync(string key,

@@ -3,35 +3,36 @@ using System.Collections.Concurrent;
 
 namespace allstarr.Core.Caching;
 
-public sealed class ApplicationCacheRequestCoalescer(
-    ApplicationCacheActivityMetrics metrics)
+/// <summary>Lets everyone who asks for the same thing at the same time wait for one fetch.</summary>
+public sealed class ApplicationCacheRequestCoalescer(ApplicationCacheActivityMetrics metrics)
 {
-    private readonly ConcurrentDictionary<string, Lazy<Task<object?>>> _inflight =
-        new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SharedFetch> _running = new(StringComparer.Ordinal);
 
-    public async Task<T> RunAsync<T>(
-        string key,
-        Func<Task<T>> fetch,
-        CancellationToken cancellationToken)
+    private sealed record SharedFetch(Lazy<Task<object?>> Result, CancellationToken StartedBy);
+
+    public async Task<T> RunAsync<T>(string key, Func<Task<T>> fetch, CancellationToken cancellationToken)
     {
-        var created = new Lazy<Task<object?>>(
-            async () => await fetch(),
-            LazyThreadSafetyMode.ExecutionAndPublication);
-        var pending = _inflight.GetOrAdd(key, created);
-        if (!ReferenceEquals(pending, created))
+        while (true)
         {
-            metrics.RecordCoalesced();
-        }
+            SharedFetch mine = null!;
+            mine = new(new(async () =>
+            {
+                try { return await fetch(); }
+                finally { _running.TryRemove(new KeyValuePair<string, SharedFetch>(key, mine)); }
+            }), cancellationToken);
+            var running = _running.GetOrAdd(key, mine);
+            var joined = !ReferenceEquals(running, mine);
+            if (joined) metrics.RecordCoalesced();
 
-        using var wait = ReferenceEquals(pending, created) ? null : RequestTiming.Current?.Stage("lock");
-        try
-        {
-            return (T)(await pending.Value.WaitAsync(cancellationToken))!;
-        }
-        finally
-        {
-            _inflight.TryRemove(
-                new KeyValuePair<string, Lazy<Task<object?>>>(key, pending));
+            using var wait = joined ? RequestTiming.Current?.Stage("lock") : null;
+            try
+            {
+                return (T)(await running.Result.Value.WaitAsync(cancellationToken))!;
+            }
+            catch (OperationCanceledException) when (joined && running.StartedBy.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                // Whoever asked first left and took the fetch along, so ask again.
+            }
         }
     }
 }
