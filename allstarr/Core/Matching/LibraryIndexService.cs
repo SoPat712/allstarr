@@ -3,6 +3,7 @@ using System.Text.Json;
 using allstarr.Core.ClientApi;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Operations;
+using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
@@ -244,20 +245,7 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
                 input.BackendLibraryId, input.CanonicalRecordingId, executionContext.CorrelationId, cancellationToken);
         }
 
-        var recordQuery = db.LibraryTracks.Where(track =>
-            track.BackendInstanceId == principal.BackendInstanceId &&
-            track.BackendItemId == input.BackendItemId &&
-            track.Protocol == principal.BackendType);
-        var record = string.Equals(principal.BackendType, "jellyfin", StringComparison.OrdinalIgnoreCase)
-            ? await recordQuery
-                .OrderByDescending(track => track.BackendLibraryId == input.BackendLibraryId)
-                .ThenByDescending(track => track.OwnerUserId == principal.UserId)
-                .ThenBy(track => track.Id)
-                .FirstOrDefaultAsync(cancellationToken)
-            : await recordQuery.SingleOrDefaultAsync(track =>
-                track.OwnerUserId == principal.UserId &&
-                track.BackendLibraryId == input.BackendLibraryId,
-                cancellationToken);
+        var record = await FindIndexedAsync(db, principal, input, cancellationToken);
         var now = _clock.UtcNow;
         var created = record == null;
         var previous = created ? null : TrackFingerprint(record!);
@@ -273,59 +261,15 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
             BackendItemId = input.BackendItemId,
             IndexedAt = now
         };
-        record.FilePath = input.FilePath;
-        record.Title = input.Title;
-        record.Artist = input.Artist;
-        record.Album = Clean(input.Album);
-        record.AlbumArtist = Clean(input.AlbumArtist);
-        record.DurationMilliseconds = input.DurationMilliseconds;
-        record.DurationProvenance = input.DurationMilliseconds.HasValue ? Clean(input.DurationProvenance) : null;
-        record.DurationRetrievedAt = input.DurationMilliseconds.HasValue ? input.DurationRetrievedAt : null;
-        record.Isrc = Clean(input.Isrc)?.Replace("-", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
+        Fill(record, input, providerIds);
         record.FileIsrc = await LibraryFileCodes.KnownAsync(db, principal.BackendType, principal.BackendInstanceId, input.BackendItemId, cancellationToken);
-        record.MusicBrainzRecordingId = NormalizeGuid(input.MusicBrainzRecordingId);
-        record.MusicBrainzReleaseId = NormalizeGuid(input.MusicBrainzReleaseId);
-        record.MusicBrainzArtistId = NormalizeGuid(input.MusicBrainzArtistId);
-        record.ProviderIdsJson = JsonSerializer.Serialize(providerIds, JsonOptions);
-        record.CanonicalRecordingId = input.CanonicalRecordingId ?? record.CanonicalRecordingId;
-        record.AcceptedDecisionVersion = input.AcceptedDecisionVersion ?? record.AcceptedDecisionVersion;
-        record.CoverArtReference = ValidateReference(input.CoverArtReference);
-        record.SourceModifiedAt = input.SourceModifiedAt;
-        // Rule facts change what smart playlists hold, not which song this is, so they stay out of the fingerprint, as
-        // whether it has lyrics does: filling them in on the first scan after an upgrade must not mark every song as
-        // changed.
-        record.Genres = input.Genres == null ? record.Genres : Genres(input.Genres);
-        record.Year = input.Year is > 0 and < 10000 ? input.Year : record.Year;
-        record.AddedAt = input.AddedAt ?? record.AddedAt ?? input.SourceModifiedAt;
-        record.HasLyrics = input.HasLyrics ?? record.HasLyrics;
         record.IndexedAt = now;
         if (created)
         {
             db.LibraryTracks.Add(record);
         }
 
-        var enrichment = "unchanged";
-        if (Guid.TryParse(record.MusicBrainzRecordingId, out var mbid) && mbid != Guid.Empty &&
-            (!record.CanonicalRecordingId.HasValue || await db.RecordingIdentifiers.AsNoTracking().AnyAsync(
-                item => item.RecordingId == record.CanonicalRecordingId &&
-                    item.Kind == RecordingIdentifierKinds.MusicBrainz &&
-                    item.Value == mbid.ToString("D"), cancellationToken)))
-        {
-            try
-            {
-                var identity = await _identities.CreateRecordingAsync(
-                    executionContext.RequireActor(), executionContext.CorrelationId,
-                    record.Isrc, mbid.ToString("D"), cancellationToken);
-                if (record.CanonicalRecordingId != identity.Recording.Id)
-                {
-                    record.CanonicalRecordingId ??= identity.Recording.Id;
-                    enrichment = "linked";
-                }
-            }
-            catch (ArgumentException) { enrichment = "invalid-signals"; }
-            catch (InvalidOperationException) { enrichment = "deferred"; }
-        }
-
+        var enrichment = await NameRecordingAsync(db, executionContext, record, cancellationToken);
         var changed = created || previous != TrackFingerprint(record) || enrichment != "unchanged";
         if (changed)
         {
@@ -345,6 +289,77 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
         await db.Entry(record).ReloadAsync(cancellationToken);
         if (changed) _lyricsChanges?.LibraryChanged(record.Id);
         return Map(record);
+    }
+
+    // Jellyfin has one row per song for everybody; a Subsonic server's songs belong to the listener who indexed them.
+    private static async Task<LibraryTrackRecord?> FindIndexedAsync(AllstarrDbContext db, AllstarrPrincipal principal,
+        LibraryTrackIndexInput input, CancellationToken cancellationToken)
+    {
+        var recordQuery = db.LibraryTracks.Where(track =>
+            track.BackendInstanceId == principal.BackendInstanceId &&
+            track.BackendItemId == input.BackendItemId &&
+            track.Protocol == principal.BackendType);
+        return string.Equals(principal.BackendType, "jellyfin", StringComparison.OrdinalIgnoreCase)
+            ? await recordQuery
+                .OrderByDescending(track => track.BackendLibraryId == input.BackendLibraryId)
+                .ThenByDescending(track => track.OwnerUserId == principal.UserId)
+                .ThenBy(track => track.Id)
+                .FirstOrDefaultAsync(cancellationToken)
+            : await recordQuery.SingleOrDefaultAsync(track =>
+                track.OwnerUserId == principal.UserId &&
+                track.BackendLibraryId == input.BackendLibraryId,
+                cancellationToken);
+    }
+
+    private static void Fill(LibraryTrackRecord record, LibraryTrackIndexInput input, IReadOnlyDictionary<string, string> providerIds)
+    {
+        record.FilePath = input.FilePath;
+        record.Title = input.Title;
+        record.Artist = input.Artist;
+        record.Album = Clean(input.Album);
+        record.AlbumArtist = Clean(input.AlbumArtist);
+        record.DurationMilliseconds = input.DurationMilliseconds;
+        record.DurationProvenance = input.DurationMilliseconds.HasValue ? Clean(input.DurationProvenance) : null;
+        record.DurationRetrievedAt = input.DurationMilliseconds.HasValue ? input.DurationRetrievedAt : null;
+        record.Isrc = Clean(input.Isrc)?.Replace("-", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
+        record.MusicBrainzRecordingId = NormalizeGuid(input.MusicBrainzRecordingId);
+        record.MusicBrainzReleaseId = NormalizeGuid(input.MusicBrainzReleaseId);
+        record.MusicBrainzArtistId = NormalizeGuid(input.MusicBrainzArtistId);
+        record.ProviderIdsJson = JsonSerializer.Serialize(providerIds, JsonOptions);
+        record.CanonicalRecordingId = input.CanonicalRecordingId ?? record.CanonicalRecordingId;
+        record.AcceptedDecisionVersion = input.AcceptedDecisionVersion ?? record.AcceptedDecisionVersion;
+        record.CoverArtReference = ValidateReference(input.CoverArtReference);
+        record.SourceModifiedAt = input.SourceModifiedAt;
+        // Rule facts change what smart playlists hold, not which song this is, so they stay out of the fingerprint, as
+        // whether it has lyrics does: filling them in on the first scan after an upgrade must not mark every song as
+        // changed.
+        record.Genres = input.Genres == null ? record.Genres : Genres(input.Genres);
+        record.Year = input.Year is > 0 and < 10000 ? input.Year : record.Year;
+        record.AddedAt = input.AddedAt ?? record.AddedAt ?? input.SourceModifiedAt;
+        record.HasLyrics = input.HasLyrics ?? record.HasLyrics;
+    }
+
+    /// <summary>Gives a song tagged with a MusicBrainz recording that recording, and says what came of it.</summary>
+    private async Task<string> NameRecordingAsync(AllstarrDbContext db, ProtocolExecutionContext executionContext,
+        LibraryTrackRecord record, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(record.MusicBrainzRecordingId, out var mbid) || mbid == Guid.Empty ||
+            record.CanonicalRecordingId.HasValue && !await db.RecordingIdentifiers.AsNoTracking().AnyAsync(
+                item => item.RecordingId == record.CanonicalRecordingId &&
+                    item.Kind == RecordingIdentifierKinds.MusicBrainz &&
+                    item.Value == mbid.ToString("D"), cancellationToken))
+            return "unchanged";
+        try
+        {
+            var identity = await _identities.CreateRecordingAsync(
+                executionContext.RequireActor(), executionContext.CorrelationId,
+                record.Isrc, mbid.ToString("D"), cancellationToken);
+            if (record.CanonicalRecordingId == identity.Recording.Id) return "unchanged";
+            record.CanonicalRecordingId ??= identity.Recording.Id;
+            return "linked";
+        }
+        catch (ArgumentException) { return "invalid-signals"; }
+        catch (InvalidOperationException) { return "deferred"; }
     }
 
     internal static string TrackFingerprint(LibraryTrackRecord record) =>
