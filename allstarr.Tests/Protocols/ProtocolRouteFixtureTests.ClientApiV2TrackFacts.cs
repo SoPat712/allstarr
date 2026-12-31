@@ -106,6 +106,70 @@ public sealed partial class ProtocolRouteFixtureTests
         }
     }
 
+    // The service copy keeps a recording of its own; only its match says it is the library song that was played.
+    [Theory]
+    [InlineData("accepted", 3)]
+    [InlineData("pinned", 3)]
+    [InlineData("pinned to a service copy", 2)]
+    [InlineData("suggested", 0)]
+    [InlineData("rejected by the listener", 0)]
+    public async Task ClientApiV2_AMatchedServiceCopyCountsThePlaysOfItsSong(string match, int plays)
+    {
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
+            ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""));
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        var copy = await SeedClientDetailsAsync(factory, "listener", "copy", personal: false);
+        var played = await SeedClientDetailsAsync(factory, "listener", "played", personal: false);
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        {
+            var decision = await db.TrackMatches.SingleAsync(item => item.CanonicalRecordingId == copy);
+            var libraryTrack = Guid.NewGuid();
+            db.LibraryTracks.Add(new() { Id = libraryTrack, OwnerUserId = decision.OwnerUserId, Protocol = "jellyfin", BackendInstanceId = "primary", BackendItemId = "native", CanonicalRecordingId = played, Revision = 1 });
+            for (var index = 0; index < 3; index++)
+                db.ListeningEvents.Add(new()
+                {
+                    Id = Guid.NewGuid(),
+                    OwnerUserId = decision.OwnerUserId,
+                    Protocol = "jellyfin",
+                    BackendInstanceId = "primary",
+                    OccurrenceKey = "play-" + index,
+                    TrackReference = "native",
+                    // A play from before the library was indexed names only the media server's item.
+                    CanonicalRecordingId = index == 0 ? null : played,
+                    State = ListeningEventState.Completed,
+                    SourceKind = "protocol",
+                    ListenedAt = DateTimeOffset.UtcNow.AddMinutes(-index)
+                });
+            if (match is "accepted" or "suggested" or "rejected by the listener")
+            {
+                decision.LibraryTrackId = libraryTrack;
+                decision.CanonicalRecordingId = played;
+                if (match == "suggested") decision.State = TrackMatchState.Suggested;
+            }
+            if (match is not ("accepted" or "suggested"))
+                db.ManualTrackOverrides.Add(new()
+                {
+                    Id = Guid.NewGuid(),
+                    OwnerUserId = decision.OwnerUserId,
+                    ExternalSnapshotId = decision.ExternalSnapshotId,
+                    SourceProviderId = "deezer",
+                    SourceExternalIdHash = CanonicalCatalogKeys.Hash("copy"),
+                    Decision = match.StartsWith("pinned", StringComparison.Ordinal) ? ManualOverrideDecision.Pin : ManualOverrideDecision.Reject,
+                    LibraryTrackId = match == "pinned to a service copy" ? null : libraryTrack,
+                    TargetProviderId = match == "pinned to a service copy" ? "deezer" : null,
+                    TargetExternalId = match == "pinned to a service copy" ? "played" : null,
+                    DecisionVersion = 1,
+                    Revision = 1
+                });
+            await db.SaveChangesAsync();
+        }
+
+        var facts = await ReadClientLyricsJsonAsync(client, TrackFactsPath("ext-deezer-song-copy"));
+
+        Assert.Equal(plays, facts["tracks"]![0]!["playCount"]!.GetValue<int>());
+    }
+
     [Fact]
     public async Task ClientApiV2_TrackFactsDoNotExposeAnotherListenersStoredTrack()
     {

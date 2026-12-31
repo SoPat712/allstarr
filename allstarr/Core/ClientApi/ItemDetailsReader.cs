@@ -89,8 +89,6 @@ public sealed partial class ItemDetailsReader(
         var summaries = matchSummaries && read.Snapshots.Length > 0 ? LoadMatchSummariesAsync(read) : null;
         await ReadDecisionsAsync(read, db);
         timing.Step("decisions");
-        await ReadPlaysAsync(read, db);
-        timing.Step("plays");
         await ReadLinksAsync(read, db);
         timing.Step("links");
         await ReadStoredRecordsAsync(read, db);
@@ -109,6 +107,9 @@ public sealed partial class ItemDetailsReader(
         timing.Step("stored songs");
         KeepSongs(read, found, await FetchUnreadSongsAsync(read, found));
         timing.Step("songs");
+        await ReadMatchedSongsAsync(read, db);
+        await ReadPlaysAsync(read, db);
+        timing.Step("plays");
         if (identities is ITrackMediaFactsStore mediaFacts)
             await mediaFacts.ApplyStoredMediaFactsAsync(execution.RequireActor(), read.Songs.Values.ToArray(), read.Token);
         timing.Step("media facts");
@@ -244,10 +245,53 @@ public sealed partial class ItemDetailsReader(
             .Select(item => item.CanonicalRecordingId!.Value)).Distinct().ToArray();
     }
 
+    // A service copy can have a recording of its own although it was matched to another song, often one in the library,
+    // whose plays are then its plays too. What the listener chose goes before what Allstarr found.
+    private async Task ReadMatchedSongsAsync(DetailsRead read, AllstarrDbContext db)
+    {
+        var decided = read.Snapshots.Where(item => read.DecisionsBySnapshot.Contains(item.Id))
+            .ToLookup(item => (item.ProviderId, item.ExternalIdHash));
+        var matches = new List<(string Id, Guid? Recording, Guid? LibraryTrack)>();
+        var chosenCopies = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (id, snapshot) in read.SelectedSnapshots)
+        {
+            if (read.Overrides[snapshot.Id].Effective is { } choice)
+            {
+                if (choice.Decision != ManualOverrideDecision.Pin) continue;
+                if (choice.LibraryTrackId is { } chosen) matches.Add((id, null, chosen));
+                else if (choice.TargetProviderId != null) chosenCopies[id] = $"ext-{choice.TargetProviderId}-song-{choice.TargetExternalId}";
+            }
+            else
+            {
+                var decision = decided[(snapshot.ProviderId, snapshot.ExternalIdHash)].OrderByDescending(item => item.RetrievedAt)
+                    .ThenByDescending(item => item.SnapshotVersion).Select(read.LatestDecision).FirstOrDefault();
+                if (decision?.State is TrackMatchState.Accepted or TrackMatchState.Pinned)
+                    matches.Add((id, decision.CanonicalRecordingId, decision.LibraryTrackId));
+            }
+        }
+        if (chosenCopies.Count > 0)
+        {
+            var recordings = await identities.ResolveRecordingsAsync(read.Execution.RequireActor(), chosenCopies.Values.Distinct().ToArray(), read.Token);
+            foreach (var (id, copy) in chosenCopies) matches.Add((id, recordings.GetValueOrDefault(copy)?.Id, null));
+        }
+        var trackIds = matches.Select(item => item.LibraryTrack).OfType<Guid>().Distinct().ToArray();
+        var tracks = trackIds.Length == 0 ? [] : await db.LibraryTracks.AsNoTracking().Where(item => trackIds.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, read.Token);
+        foreach (var (id, recording, libraryTrack) in matches)
+        {
+            var track = libraryTrack is { } trackId ? tracks.GetValueOrDefault(trackId) : null;
+            read.Matched[id] = new(new[] { recording, track?.CanonicalRecordingId }.OfType<Guid>().ToArray(), track);
+        }
+    }
+
     private static async Task ReadPlaysAsync(DetailsRead read, AllstarrDbContext db)
     {
-        var (requested, recordingIds, nativeLookupIds) = (read.Requested, read.RecordingIds, read.NativeLookupIds);
-        var libraryTrackIds = read.Library.Select(item => item.Id).ToArray();
+        var requested = read.Requested;
+        var recordingIds = read.RecordingIds.Concat(read.Matched.Values.SelectMany(item => item.Recordings)).Distinct().ToArray();
+        var matchedTracks = read.Matched.Values.Select(item => item.Track).OfType<LibraryTrackRecord>().ToArray();
+        var libraryTrackIds = read.Library.Concat(matchedTracks).Select(item => item.Id).Distinct().ToArray();
+        var nativeLookupIds = read.NativeLookupIds.Concat(matchedTracks.SelectMany(item => LibraryItemAccess.Spellings(item.BackendItemId)))
+            .Distinct(StringComparer.Ordinal).ToArray();
         read.Plays = await ListeningStatsService.CountedPlays(db, new(read.Owner, read.Protocol, read.Execution.BackendInstanceId)).Where(item =>
                 item.CanonicalRecordingId != null && recordingIds.Contains(item.CanonicalRecordingId.Value) ||
                 item.LibraryTrackId != null && libraryTrackIds.Contains(item.LibraryTrackId.Value) ||
@@ -441,7 +485,8 @@ public sealed partial class ItemDetailsReader(
         ReadTiming.Add(ref read.Timing.Lyrics, lyricsStarted);
 
         var countStarted = Stopwatch.GetTimestamp();
-        var plays = read.Plays.Where(item => recordingId.HasValue && item.RecordingId == recordingId ||
+        var matched = read.Matched.GetValueOrDefault(id);
+        var plays = read.Plays.Where(item => matched?.Has(item) == true || recordingId.HasValue && item.RecordingId == recordingId ||
             local != null && item.LibraryTrackId == local.Id || item.TrackReference == id ||
             LibraryItemAccess.Same(item.TrackReference, read.LibraryId(id))).ToArray();
         ReadTiming.Add(ref read.Timing.Counts, countStarted);
@@ -561,6 +606,14 @@ public sealed partial class ItemDetailsReader(
     private sealed record Source(string Id, string Provider, string ExternalId);
     private sealed record NativeDetails(bool Saved, int? Rating, bool IsSong);
     private sealed record PlayTotal(Guid? RecordingId, Guid? LibraryTrackId, string TrackReference, long Count, DateTimeOffset? Last);
+
+    /// <summary>The song a service copy was matched to.</summary>
+    private sealed record MatchedSong(Guid[] Recordings, LibraryTrackRecord? Track)
+    {
+        public bool Has(PlayTotal play) => play.RecordingId is { } recording && Recordings.Contains(recording) ||
+            Track != null && (play.LibraryTrackId == Track.Id || LibraryItemAccess.Same(play.TrackReference, Track.BackendItemId));
+    }
+
     private sealed record KeptFile(Guid RecordingId, ManagedFileOwnershipEntity File, ProviderDownloadArtifactEntity Artifact);
 
     // What one read of a list of songs has found so far: the steps fill it in, then every song is built from it.
@@ -596,6 +649,7 @@ public sealed partial class ItemDetailsReader(
         public TrackMatchRecord[] Decisions = [];
         public ILookup<Guid, TrackMatchRecord> DecisionsBySnapshot = Array.Empty<TrackMatchRecord>().ToLookup(item => item.ExternalSnapshotId);
         public IReadOnlyDictionary<Guid, ManualTrackOverrideLayers> Overrides = null!;
+        public readonly Dictionary<string, MatchedSong> Matched = new(StringComparer.Ordinal);
         public PlayTotal[] Plays = [];
 
         public HashSet<string> Saved = [];
