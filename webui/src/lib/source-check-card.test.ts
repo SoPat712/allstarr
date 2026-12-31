@@ -55,7 +55,7 @@ describe("source check card content", () => {
     });
     expect(
       sourceCheckCard({ ...check, outcome: "neutral", reasonCode: "probe_not_available", latencyMs: null }),
-    ).toMatchObject({ outcome: "Neutral", tone: "neutral", reason: "Not checked yet", latency: "Latency unavailable" });
+    ).toMatchObject({ outcome: "Neutral", tone: "neutral", reason: "Not checked", latency: "Latency unavailable" });
     expect(sourceCheckCard({ ...check, reasonCode: "unrecognized-reason" })?.reason).toBe("Check failed");
     expect(sourceCheckCard({ ...check, reasonCode: null })?.reason).toBe("Check failed");
   });

@@ -67,7 +67,7 @@ describe("playlist presentation", () => {
     expect(playlistRemovalConfirmation("Evening mix", 0)).toEqual({
       title: "Remove “Evening mix” from your apps?",
       description:
-        "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
+        "It leaves your media server and your music apps. The original playlist and your matches stay, so you can add it back.",
       userAddedSummary: "",
     });
   });
@@ -76,7 +76,7 @@ describe("playlist presentation", () => {
     expect(playlistRemovalConfirmation("Evening mix", 2)).toEqual({
       title: "Remove “Evening mix” from your apps?",
       description:
-        "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
+        "It leaves your media server and your music apps. The original playlist and your matches stay, so you can add it back.",
       userAddedSummary: "It also has 2 songs you added in Jellyfin; Undo brings them back.",
     });
     expect(playlistRemovalConfirmation("Evening mix", 1).userAddedSummary).toBe(

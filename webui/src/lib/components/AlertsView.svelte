@@ -332,7 +332,7 @@
       toast.info(
         example
           ? "Example queued. Check Recent deliveries for the result."
-          : "Test notification queued. Check last delivery for the result.",
+          : "Test notification queued. Check Recent deliveries for the result.",
       );
       await load();
     } catch (cause) {

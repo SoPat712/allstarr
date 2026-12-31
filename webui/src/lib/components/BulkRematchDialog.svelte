@@ -63,7 +63,7 @@
         errorTitle: "Allstarr couldn't count the songs to rematch",
         summary: canApply
           ? `Allstarr will look again at the ${songs(count)} in your playlists that have no match or an out-of-date one. Songs you chose yourself stay as they are.`
-          : "Every song in your playlists is already matched. Songs you chose yourself stay as they are.",
+          : "There's nothing to rematch in your playlists. Songs you chose yourself stay as they are.",
         note: canApply ? background : "",
         counts: item
           ? ([
@@ -88,7 +88,7 @@
       errorTitle: "Allstarr couldn't count the songs to rematch",
       summary: canApply
         ? `Allstarr will look again at the ${songs(count)} it matched by itself. Songs you chose yourself stay as they are.`
-        : "There's nothing to rematch: you chose every match yourself, and those stay as they are.",
+        : "There's nothing to rematch. Songs you chose yourself stay as they are.",
       note: canApply ? background : "",
       counts: item
         ? ([

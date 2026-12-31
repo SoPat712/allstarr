@@ -118,7 +118,7 @@ test("Subsonic listener explicitly grants and revokes playlist management", asyn
 
   await page.getByRole("button", { name: "Revoke access" }).click();
   expect(fixture.consentWrites).toHaveLength(1);
-  await page.getByRole("alertdialog").getByRole("button", { name: "Remove sign-in" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Revoke access" }).click();
   await expect(page.getByRole("button", { name: "Allow Subsonic access" })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Subsonic access revoked." })).toBeVisible();
   expect(fixture.consentWrites[1]).toEqual({ method: "DELETE" });

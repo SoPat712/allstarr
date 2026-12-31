@@ -56,7 +56,7 @@ export function playlistRemovalConfirmation(name: string, userAddedCount: number
   return {
     title: `Remove “${name}” from your apps?`,
     description:
-      "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
+      "It leaves your media server and your music apps. The original playlist and your matches stay, so you can add it back.",
     userAddedSummary:
       userAddedCount > 0
         ? `It also has ${countLabel(userAddedCount, "song")} you added in Jellyfin; Undo brings ${userAddedCount === 1 ? "it" : "them"} back.`

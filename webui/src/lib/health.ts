@@ -75,7 +75,8 @@ export function healthReason(reason: string | null, mode?: HealthConfiguration["
       transport_failure: "Jellyfin could not be reached. Check the server connection.",
       invalid_response: "Jellyfin returned an unreadable response.",
       response_too_large: "The server response exceeded the check's size limit.",
-      check_unavailable: "The server check could not run. Review the connection in Setup.",
+      check_unavailable:
+        "The server check could not run. Look at the media-server access in Settings › People and sign-in.",
     };
     if (serverMessages[reason]) return serverMessages[reason];
     const status = /^http_(\d{3})$/.exec(reason);

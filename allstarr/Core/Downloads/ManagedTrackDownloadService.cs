@@ -505,7 +505,7 @@ public sealed class ManagedTrackDownloadService(
     private async Task<string> StopAccountAsync(ProviderRouteCandidate<IProviderDownloadCapability> candidate, string why,
         CancellationToken cancellationToken)
     {
-        var reason = $"Downloads from {candidate.Provider.DisplayName} are stopped: {why} Sign in again, or resume it on the Sources page.";
+        var reason = $"Downloads from {candidate.Provider.DisplayName} are stopped: {why} Sign in again, or choose Resume under Settings, Library.";
         if (guards == null) return reason;
         logger.LogWarning("Downloads from {ProviderId} are stopped because the account now delivers less than it is set to",
             candidate.Provider.Id);

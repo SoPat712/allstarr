@@ -405,7 +405,7 @@
       <p class="connection-check-note">
         {testConnection
           ? "The saved connection is checked after you connect."
-          : "You can check the connection after saving."}{#if selected.id === "lastfm"}
+          : "Allstarr checks the sign-in by itself after you save it."}{#if selected.id === "lastfm"}
           Your Last.fm password is used once to get a sign-in token.{/if}
       </p>
       {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}

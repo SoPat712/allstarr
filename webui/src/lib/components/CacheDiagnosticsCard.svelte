@@ -176,7 +176,7 @@
     <Button variant="destructive" disabled={busy} onclick={() => onPurge("all")}>Clear all cache</Button>
     <span class="cache-actions-spacer"></span>
     <Button variant="secondary" disabled={busy} onclick={() => onPurge("metadata")}>Clear saved song details</Button>
-    <Button variant="secondary" disabled={busy} onclick={() => onPurge("media")}>Clear cached audio</Button>
+    <Button variant="secondary" disabled={busy} onclick={() => onPurge("media")}>Clear artwork and lyrics</Button>
     <Button disabled={busy} onclick={onClean}>{busy ? "Working…" : "Free up unused space"}</Button>
   </footer>
 </article>

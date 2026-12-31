@@ -91,7 +91,7 @@
     {#if !embedded}<PageHeader
         level={3}
         title="Starting artists"
-        description={`Discover Weekly and your mood mixes grow from the artists you play most. Until you have played enough, they start from these, up to ${picked.maximum}. With none, they start from the charts.`}
+        description={`Uncharted and your mood mixes grow from the artists you play most. Until you have played enough, they start from these, up to ${picked.maximum}. With none, they start from the charts.`}
       >
         {#snippet actions()}{#if administrator}<span class="scope-tag" data-scope="you">Just you</span>{/if}{/snippet}
       </PageHeader>{/if}

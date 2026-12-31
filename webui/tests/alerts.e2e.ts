@@ -250,7 +250,7 @@ test("Channels save without reading destinations and tests queue only on explici
   await page.getByRole("button", { name: "Actions for My alerts", exact: true }).click();
   await chooseMenuItem(page, "Send test to My alerts");
   await expect(
-    page.getByText("Test notification queued. Check last delivery for the result.", { exact: true }),
+    page.getByText("Test notification queued. Check Recent deliveries for the result.", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "Your alert channels", exact: true })).toContainText("Waiting to send");
   state.fail = "test";

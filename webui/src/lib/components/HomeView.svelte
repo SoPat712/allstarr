@@ -435,10 +435,8 @@
           expired.length === 1
             ? `Sign in to ${sourceName(expired[0].providerId)} again`
             : `${expired.length} services need you to sign in again`,
-        detail: named
-          ? expired.map(accountLabel).join(", ") + "."
-          : "Its songs play from other sources until you sign in again.",
-        consequence: named ? "Songs from them play from other sources until you sign in again." : undefined,
+        detail: named ? expired.map(accountLabel).join(", ") + "." : "Until you do, Allstarr can't use it.",
+        consequence: named ? `Until you do, Allstarr can't use ${expired.length === 1 ? "it" : "them"}.` : undefined,
         href: "#/integrations/accounts",
         action: "Sign in",
       });

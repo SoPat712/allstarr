@@ -41,10 +41,10 @@ export interface CheckGuide {
 
 // Plain labels and one next step for the reasons automatic checks report.
 const checkGuides: Record<string, CheckGuide> = {
-  probe_not_available: { label: "Not checked yet", step: "This capability has no automatic check." },
+  probe_not_available: { label: "Not checked", step: "This one has no automatic check." },
   "download-not-verified": {
     label: "Not verified",
-    step: "Downloads have not been verified. Run a playback check to verify the download path.",
+    step: "Allstarr doesn't know yet whether downloads work here. Choose Measure playback start to find out.",
   },
   "account-lower-quality": {
     label: "Lower quality only",
@@ -192,7 +192,7 @@ export function sourceStatusLabel(state: string) {
 }
 
 export function checkStatusLabel(check: Omit<SourceCheck, "id">) {
-  if (check.reasonCode === "probe_not_available") return "Not checked yet";
+  if (check.reasonCode === "probe_not_available") return "Not checked";
   if (check.reasonCode === "download-not-verified") return "Not verified";
   if (check.reasonCode === "sample-unavailable") return "Sample unavailable";
   // The same word the account and the service use.

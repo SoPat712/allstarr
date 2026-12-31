@@ -217,9 +217,7 @@
           </span>
         </div>
       </div>
-      <p class="pl-help">
-        Import behavior is fixed after creation. Remove the link and import again to choose different behavior.
-      </p>
+      <p class="pl-help">You choose this when you import the playlist, and it can't be changed later.</p>
     </section>
 
     <section class="pl-section">

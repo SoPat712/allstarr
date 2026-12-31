@@ -112,8 +112,8 @@
   const result = $derived(results[tab]);
   const accountLine = $derived(
     account
-      ? `Uses ${account.displayName}. Runs on ${name} only and saves nothing to your library.`
-      : `Runs on ${name} only and saves nothing to your library.`,
+      ? `Uses ${account.displayName}. Tries ${name} for real and saves nothing to your library.`
+      : `Tries ${name} for real and saves nothing to your library.`,
   );
 
   $effect(() => {

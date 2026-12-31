@@ -293,7 +293,7 @@ describe("source presentation", () => {
     for (const reasonCode of ["probe_not_available", "download-not-verified"])
       expect(checkStatusState({ ready: false, health: "degraded", reasonCode })).toBe("");
     expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "probe_not_available" })).toBe(
-      "Not checked yet",
+      "Not checked",
     );
     expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "account-lower-quality" })).toBe(
       "Lower quality only",

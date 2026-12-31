@@ -404,7 +404,9 @@
         </Button>
       </div>
     </div>
-    {#if !serviceReady && serverMode}<Button href="#/settings/setup" variant="outline">Open Setup</Button>{/if}
+    {#if !serviceReady && serverMode}<Button href="#/settings/people" variant="outline">
+        Open People and sign-in
+      </Button>{/if}
     {#if running}<p role="status">
         A check is running. {pollLimitReached
           ? "Refresh results to keep following it."

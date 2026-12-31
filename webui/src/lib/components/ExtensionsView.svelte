@@ -893,7 +893,7 @@
               <strong>Nothing new to install</strong>
               <p>
                 {registries.length
-                  ? "Everything from your catalogs is installed and up to date."
+                  ? "You have everything from your catalogs, or nothing matches your search."
                   : "Add a catalog under Manage catalogs to browse extensions."}
               </p>
             </li>{/each}
@@ -1471,7 +1471,7 @@
       {#if activationAccessLoading}<InlineLoading label="Loading approved access" />
       {:else if activationAccessReady}{@render accessSummary(question.item, activationPermissions, true)}{/if}
       {#if question.item.usesSignedSession}<p class="extension-flow-note">
-          Open the source after enabling to complete sign-in.
+          Allstarr's sign-in helper then signs it in. If it can't, the source's page shows how to finish.
         </p>{/if}
     </div>
   {/if}

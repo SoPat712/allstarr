@@ -640,7 +640,7 @@
       await refresh();
       const saved = accounts.find(item => item.id === account.id);
       toast.success(
-        `${account.sourceDisplayName || account.displayName} ${account.enabled ? "paused" : "enabled"}.`,
+        `${account.sourceDisplayName || account.displayName} ${account.enabled ? "turned off" : "turned on"}.`,
         saved
           ? {
               label: "Undo",
@@ -1365,7 +1365,10 @@
           <li>
             <div>
               <strong>1. Apple Music account</strong>
-              <p>Media User Token and storefront enable catalog, search and playlists.</p>
+              <p>
+                The Media User Token and storefront give Allstarr your Apple Music library and playlists. Searching
+                works without them.
+              </p>
               <Badge
                 state={!appleAccount
                   ? "suggested"

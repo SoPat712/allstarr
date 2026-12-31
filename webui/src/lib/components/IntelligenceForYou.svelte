@@ -421,7 +421,7 @@
             ? `${countLabel(cards.filter(card => card.readiness.ready).length, "mix", "mixes")} ready`
             : "Checking your mixes…",
       },
-      { label: "Mixes refresh every morning" },
+      { label: "Mixes refresh daily or weekly" },
     ]}
   />
   {#if loading}{#each ["Made for you", "Moods"] as title}<section aria-label={`Loading ${title}`}>

@@ -385,7 +385,10 @@ test("Health requires saved media-server access and never offers a Jellyfin list
   await expect(page.getByRole("button", { name: "Run now", exact: true })).toBeDisabled();
   await expect(page.getByLabel("Listener username", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Listener password", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Open Setup", exact: true })).toHaveAttribute("href", "#/settings/setup");
+  await expect(page.getByRole("link", { name: "Open People and sign-in", exact: true })).toHaveAttribute(
+    "href",
+    "#/settings/people",
+  );
 });
 
 test("Health keeps unavailable optional media neutral and identifies legacy listener results", async ({ page }) => {

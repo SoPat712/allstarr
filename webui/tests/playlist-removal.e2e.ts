@@ -146,7 +146,7 @@ test("Linked playlist removal confirms from its row and panel, then supports Und
   const confirm = page.getByRole("alertdialog");
   await expect(confirm).toContainText("Remove “Evening mix” from your apps?");
   await expect(confirm).toContainText(
-    "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
+    "It leaves your media server and your music apps. The original playlist and your matches stay, so you can add it back.",
   );
   await expect(confirm.getByText(/songs you added in Jellyfin/)).toHaveCount(0);
   await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -204,7 +204,7 @@ for (const width of [1280, 390]) {
     const confirm = page.getByRole("alertdialog");
     await expect(confirm).toContainText("Remove “Evening mix” from your apps?");
     await expect(confirm).toContainText(
-      "Jellyfin and your music apps stop showing it. Spotify and your saved matches stay; you can add it back.",
+      "It leaves your media server and your music apps. The original playlist and your matches stay, so you can add it back.",
     );
     await expect(confirm).toContainText("It also has 2 songs you added in Jellyfin; Undo brings them back.");
     const songs = confirm.getByRole("list", { name: "Songs you added in Jellyfin" });

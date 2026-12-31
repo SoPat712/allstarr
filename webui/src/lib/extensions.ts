@@ -34,7 +34,7 @@ export function sessionSummary(session: ExtensionSession, locale?: string): Sess
       return {
         label: "Not signed in",
         badge: "suggested",
-        detail: "This extension needs a one-time verification before it can use its service.",
+        detail: "The service wants to check that there's a person here before the extension can use it.",
       };
   }
 }

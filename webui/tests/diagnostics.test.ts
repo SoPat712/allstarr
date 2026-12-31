@@ -34,7 +34,7 @@ it.each(["probe_not_available", "download-not-verified"])(
   reasonCode => {
     const message = diagnosticFailureMessage({ metric: "api-latency", capability: "download", reasonCode });
     expect(message).not.toContain("failed");
-    expect(message).toContain(reasonCode === "probe_not_available" ? "no automatic check" : "not been verified");
+    expect(message).toContain(reasonCode === "probe_not_available" ? "no automatic check" : "Measure playback start");
   },
 );
 

@@ -225,9 +225,11 @@
 
 <ConfirmDialog
   bind:open={removeOpen}
-  title="Remove playlist editing access?"
-  description="Allstarr removes your saved sign-in. Your playlists and music stay. Synced playlists may need editing access again to keep their order."
-  confirmLabel="Remove sign-in"
+  title={jellyfin ? "Remove playlist editing access?" : "Revoke Subsonic access?"}
+  description={jellyfin
+    ? "Allstarr removes your saved sign-in. Your playlists and music stay. Synced playlists may need editing access again to keep their order."
+    : "Allstarr forgets your Subsonic password. It can't read your library in the background or update your synced playlists until you allow it again."}
+  confirmLabel={jellyfin ? "Remove sign-in" : "Revoke access"}
   {error}
   disabled={pending}
   closeOnConfirm={false}

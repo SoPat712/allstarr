@@ -59,7 +59,8 @@ export const settingHelp: Record<string, string> = {
   CLIENT_API_ENABLED: "Let apps made for Allstarr, such as Songbird, use song details, synced lyrics and mixes.",
   LISTENERS_CAN_CONNECT_OWN_ACCOUNTS: "Let listeners connect personal accounts. Existing connections stay usable.",
   PLAYBACK_START_PREFERENCE: "Balanced favors quality when starts stay under 3 seconds.",
-  PLAYBACK_LASTFM_SIMILAR_ENABLED: "Use a connected Last.fm account when a service has no suggestions.",
+  PLAYBACK_LASTFM_SIMILAR_ENABLED:
+    "Use Last.fm when a service has no suggestions. Needs an API key whose owner has Last.fm Pro.",
   PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED: "Use ListenBrainz when the service and Last.fm have no suggestions.",
   PLAYBACK_DEEZER_SIMILAR_ENABLED: "Use Deezer's public catalog, no account needed, when the others have none.",
   SCROBBLING_LOCAL_TRACKS_ENABLED:

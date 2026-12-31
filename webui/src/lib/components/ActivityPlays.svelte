@@ -305,7 +305,11 @@
       await playTraces.report(id, { requestId: reportRequestId, note: reportNote });
       if (!disposed) {
         if (expanded === id) reportOpen = false;
-        toast.success(administrator ? "Reported. It's in Problems." : "Reported. Your admin will see it in Problems.");
+        toast.success(
+          administrator
+            ? "Reported. It's in Activity → Reports."
+            : "Reported. Your administrator sees it in Activity → Reports.",
+        );
       }
     } catch (cause) {
       if (!disposed) toast.error(playActionError(cause));
