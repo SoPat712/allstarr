@@ -186,4 +186,38 @@ public sealed partial class TrackIdentityServiceTests
         clients.VerifyNoOtherCalls();
         catalog.VerifyNoOtherCalls();
     }
+
+    [Fact]
+    public async Task SharedTagDiscovery_DetailsThatChangeNoTagAreNotAnotherJob()
+    {
+        var context = Context(Actor(_userA), "deezer");
+        var track = Track("deezer", "described-again");
+        await _service.RememberSourceAsync(context, track, "ext-deezer-song-described-again", ProviderIdentityScope.Catalog);
+        var song = new Song { Title = "Song", Artist = "Singer", ArtistId = "ext-deezer-artist-12", Genres = ["Rock"] };
+        await _service.RememberPlaybackMetadataAsync(context, track, song);
+        var settings = new Mock<IOptionsMonitor<ScrobblingSettings>>();
+        settings.SetupGet(item => item.CurrentValue).Returns(new ScrobblingSettings());
+        var jobs = new DurableJobQueue(_factory, new DurableJobOptions(), new JobPayloadPolicy(new()), _clock);
+        var queue = new SharedTagQueue(_factory, jobs, _clock);
+        var handler = new SharedTagJobHandler(_factory, new SharedTagStore(_factory, _clock),
+            new(Mock.Of<IMusicBrainzCatalogClient>(MockBehavior.Strict), Mock.Of<IHttpClientFactory>(MockBehavior.Strict), settings.Object, _clock), _clock);
+        Assert.Equal(1, await queue.EnqueuePendingAsync(default));
+        var claim = await jobs.ClaimNextAsync("tags-worker", [SharedTagQueue.JobType]);
+        await jobs.CompleteAsync(claim!, await handler.ExecuteAsync(new(claim!, Mock.Of<IServiceProvider>()), default));
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        context = Context(Actor(_userA), "deezer");
+        song.Title = "Song (Remastered)";
+        song.Album = "Album";
+        await _service.RememberPlaybackMetadataAsync(context, track, song);
+        await using (var db = _factory.CreateDbContext())
+            Assert.True(await db.ExternalMetadataSnapshots.AnyAsync(item => item.RetrievedAt == _clock.UtcNow));
+        Assert.Equal(0, await queue.EnqueuePendingAsync(default));
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        context = Context(Actor(_userA), "deezer");
+        song.Genres = ["Soul"];
+        await _service.RememberPlaybackMetadataAsync(context, track, song);
+        Assert.Equal(1, await queue.EnqueuePendingAsync(default));
+    }
 }

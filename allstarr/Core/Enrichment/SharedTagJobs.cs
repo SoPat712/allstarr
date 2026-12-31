@@ -109,9 +109,12 @@ public sealed class SharedTagQueue(IDbContextFactory<AllstarrDbContext> factory,
                 var profile = profiles.GetValueOrDefault(SharedTagStore.RecordingKey(id));
                 var needsHistory = historical.Contains(id) && profile is not { HistoryCaptured: true } and not { HasTags: true };
                 var latest = changes[id].Append(recording.UpdatedAt).Max();
-                if (profile != null && !needsHistory && profile.CapturedAt >= latest &&
-                    (profile.RefreshedAt > clock.UtcNow - RefreshAge || profile.HasTags)) continue;
-                var key = $"{id:D}:{profile?.RefreshedAt.UtcTicks ?? 0}:{latest.UtcTicks}:{clock.UtcNow.ToUnixTimeSeconds() / 2592000}{(needsHistory ? ":history" : "")}";
+                var settled = profile != null && (profile.RefreshedAt > clock.UtcNow - RefreshAge || profile.HasTags);
+                // Tags still to be looked up may be found with an ISRC or MusicBrainz id the recording has learned since.
+                var changed = profile == null || profile.CapturedAt < latest &&
+                    (!settled && recording.UpdatedAt > profile.CapturedAt || !await SaysTheSameAsync(db, id, latest, token));
+                if (settled && !changed && !needsHistory) continue;
+                var key = $"{id:D}:{profile?.RefreshedAt.UtcTicks ?? 0}:{(changed ? latest.UtcTicks : 0)}:{clock.UtcNow.ToUnixTimeSeconds() / 2592000}{(needsHistory ? ":history" : "")}";
                 due.Add((id, key));
             }
             // A recording whose job already ran keeps asking until next month; one read answers for the whole page.
@@ -123,6 +126,18 @@ public sealed class SharedTagQueue(IDbContextFactory<AllstarrDbContext> factory,
                         owner, Priority: -100, MaxAttempts: 3), token)).Created && ++queued >= 100) return queued;
             if (ids.Length < PageSize) return queued;
         }
+    }
+
+    // A song's details are stored again whenever a service words them differently. When the tags made from them would come
+    // out the same, only the time they were looked at moves on.
+    private static async Task<bool> SaysTheSameAsync(AllstarrDbContext db, Guid recording, DateTimeOffset latest, CancellationToken token)
+    {
+        var key = SharedTagStore.RecordingKey(recording);
+        var saved = SharedTagStore.Read(await db.SharedTagProfiles.AsNoTracking().SingleAsync(item => item.Key == key, token));
+        if (!(await SharedTagDetails.ReadAsync(db, recording, token)).AlreadyIn(saved)) return false;
+        await db.SharedTagProfiles.Where(item => item.Key == key)
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.CapturedAt, latest), token);
+        return true;
     }
 }
 
@@ -158,32 +173,15 @@ public sealed class SharedTagJobHandler(IDbContextFactory<AllstarrDbContext> fac
             var key = SharedTagStore.RecordingKey(recording.Id);
             var tagsBefore = await TagsAsync(recording.Id, token);
             var profile = await db.SharedTagProfiles.AsNoTracking().SingleOrDefaultAsync(item => item.Key == key, token);
-            var snapshots = await (from snapshot in db.ExternalMetadataSnapshots.AsNoTracking()
-                                   join identity in db.ProviderTrackIdentities on snapshot.ProviderTrackIdentityId equals identity.Id
-                                   where identity.CanonicalRecordingId == recording.Id && identity.Verification == ProviderIdentityVerification.Verified &&
-                                       identity.VerificationMethod != "automatic-suggestion" && identity.VerificationMethod != "manual-released" &&
-                                       identity.VerificationMethod != "manual-replaced" && identity.VerificationMethod != "superseded" &&
-                                       (snapshot.ResourceKind == "track" || snapshot.ResourceKind == "playback-metadata")
-                                   orderby snapshot.RetrievedAt descending
-                                   select snapshot).Take(100).ToArrayAsync(token);
-            var captured = new List<SharedTagMetadata>();
-            foreach (var snapshot in snapshots)
-            {
-                try { captured.Add(SharedTagMetadata.Read(snapshot.ProviderId, snapshot.PayloadJson, snapshot.RetrievedAt)); }
-                catch (JsonException) { }
-            }
-            var library = await db.LibraryTracks.AsNoTracking().FirstOrDefaultAsync(item => item.CanonicalRecordingId == recording.Id, token);
-            var kept = await db.Set<RecordingKeptRouteEntity>().AsNoTracking().FirstOrDefaultAsync(item => item.CanonicalRecordingId == recording.Id, token);
-            if (kept?.DisplayMetadataJson is { } metadata)
-                captured.Add(SharedTagMetadata.Read("library", metadata, kept.CreatedAt));
+            var details = await SharedTagDetails.ReadAsync(db, recording.Id, token);
+            var (captured, library) = (details.Captured, details.Library);
             var history = await db.ListeningEvents.AsNoTracking().Where(item => item.CanonicalRecordingId == recording.Id &&
                 item.Artist != null && item.Artist != "").Select(item => new { item.Artist, item.Title }).FirstOrDefaultAsync(token);
             var artist = captured.Select(item => item.Artist).FirstOrDefault(item => item.Length > 0) ?? library?.Artist ?? history?.Artist ?? "";
-            var artistNames = captured.SelectMany(item => item.ArtistNames).Append(artist).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var artistNames = details.ArtistNames.Append(artist).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var title = captured.Select(item => item.Title).FirstOrDefault(item => item.Length > 0) ?? library?.Title ?? history?.Title ?? recording.Title;
-            var artistKeys = captured.SelectMany(item => item.ArtistKeys).Distinct().ToList();
-            var batches = captured.SelectMany(item => item.Batches).GroupBy(item => item.Source)
-                .Select(group => group.FirstOrDefault(batch => batch.Tags.Count > 0) ?? group.First()).ToList();
+            var artistKeys = details.ArtistKeys.ToList();
+            var batches = details.Batches.ToList();
             await store.SaveAsync(key, batches, artistKeys, false, token, artistNames);
             var mbid = recording.Identifiers.FirstOrDefault(item => item.Kind == RecordingIdentifierKinds.MusicBrainz)?.Value ?? library?.MusicBrainzRecordingId;
             var isrc = recording.Identifiers.FirstOrDefault(item => item.Kind == RecordingIdentifierKinds.Isrc)?.Value ??
@@ -208,8 +206,7 @@ public sealed class SharedTagJobHandler(IDbContextFactory<AllstarrDbContext> fac
                 }
             }
             await store.SaveAsync(key, batches, artistKeys, refreshed, token, artistNames,
-                snapshots.Select(item => item.RetrievedAt).Append(recording.UpdatedAt)
-                    .Append(library?.UpdatedAt ?? DateTimeOffset.MinValue).Append(kept?.UpdatedAt ?? DateTimeOffset.MinValue).Max(),
+                details.LatestAt > recording.UpdatedAt ? details.LatestAt : recording.UpdatedAt,
                 historyCaptured: history != null && (refreshed || knownTags));
             // Every play has its song looked at again, and making the mixes again reads the whole history. A song that has the
             // tags it had gives them nothing new.
