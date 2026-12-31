@@ -147,6 +147,42 @@ public class WebSocketProxyMiddlewareTests
         Assert.Empty(paths);
     }
 
+    [Theory]
+    [InlineData("401 Unauthorized", 403)]
+    [InlineData("403 Forbidden", 403)]
+    [InlineData("503 Service Unavailable", 502)]
+    [InlineData(null, 502)]
+    public async Task ARefusedLiveConnectionTellsTheAppWhy(string? jellyfinSays, int appHears)
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var settings = Options.Create(new JellyfinSettings { Url = $"http://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}" });
+        using var sessions = new allstarr.Services.Jellyfin.JellyfinSessionManager(null!, settings,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Services.Jellyfin.JellyfinSessionManager>.Instance);
+        var middleware = new WebSocketProxyMiddleware(_ => Task.CompletedTask, settings,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<WebSocketProxyMiddleware>.Instance, [sessions]);
+        var http = new DefaultHttpContext();
+        http.Request.Path = "/socket";
+        http.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpWebSocketFeature>(new NeverAccepted());
+
+        var asking = middleware.InvokeAsync(http);
+        using (var jellyfin = await listener.AcceptTcpClientAsync())
+        {
+            var stream = jellyfin.GetStream();
+            _ = await stream.ReadAsync(new byte[4096]);
+            if (jellyfinSays != null) await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {jellyfinSays}\r\nContent-Length: 0\r\n\r\n"));
+        }
+        await asking.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(appHears, http.Response.StatusCode);
+    }
+
+    private sealed class NeverAccepted : Microsoft.AspNetCore.Http.Features.IHttpWebSocketFeature
+    {
+        public bool IsWebSocketRequest => true;
+        public Task<WebSocket> AcceptAsync(WebSocketAcceptContext context) => throw new InvalidOperationException("Jellyfin refused, so nothing may be accepted.");
+    }
+
     private static WebSocketProxyMiddleware CreateMiddleware() => new(
         _ => Task.CompletedTask,
         Options.Create(new JellyfinSettings { Url = "http://localhost:8096" }),

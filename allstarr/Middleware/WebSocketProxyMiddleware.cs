@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.WebSockets;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Settings;
@@ -72,6 +73,25 @@ public class WebSocketProxyMiddleware
         await _next(context);
     }
 
+    // The app is still waiting for an answer here, so it hears why there is no live connection.
+    private async Task RefuseAsync(HttpContext context, HttpStatusCode jellyfinSaid, WebSocketException error)
+    {
+        if (jellyfinSaid is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            _logger.LogWarning("WEBSOCKET: Jellyfin refused the live connection: the sign-in expired or the session ended");
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                type = "https://tools.ietf.org/html/rfc9110#section-15.5.4",
+                title = "Forbidden",
+                status = StatusCodes.Status403Forbidden
+            });
+            return;
+        }
+        _logger.LogWarning(error, "WEBSOCKET: Jellyfin gave no live connection (HTTP {Status})", (int)jellyfinSaid);
+        context.Response.StatusCode = StatusCodes.Status502BadGateway;
+    }
+
     private async Task HandleWebSocketProxyAsync(HttpContext context)
     {
         var sessionManager = _sessionManager ??
@@ -100,6 +120,7 @@ public class WebSocketProxyMiddleware
             _logger.LogDebug("🔗 WEBSOCKET: Connecting to Jellyfin WebSocket: {BaseUrl}{MaskedQuery}", jellyfinWsUrl.Split('?')[0], maskedQuery);
 
             serverWebSocket = new ClientWebSocket();
+            serverWebSocket.Options.CollectHttpResponseDetails = true;
 
             var authorization = AuthHeaderHelper.BuildForwardedAuthorization(
                 context.Request.Headers,
@@ -135,32 +156,13 @@ public class WebSocketProxyMiddleware
 
             _logger.LogDebug("🔌 WEBSOCKET: WebSocket proxy connection closed");
         }
-        catch (WebSocketException wsEx)
+        catch (WebSocketException error) when (clientWebSocket == null)
         {
-            var isAuthFailure =
-                wsEx.Message.Contains("403", StringComparison.OrdinalIgnoreCase) ||
-                wsEx.Message.Contains("401", StringComparison.OrdinalIgnoreCase) ||
-                wsEx.Message.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase) ||
-                wsEx.Message.Contains("Forbidden", StringComparison.OrdinalIgnoreCase);
-
-            if (isAuthFailure)
-            {
-                _logger.LogWarning("WEBSOCKET: Connection rejected by Jellyfin auth (token expired or session ended)");
-                if (!context.Response.HasStarted)
-                {
-                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                    await context.Response.WriteAsJsonAsync(new
-                    {
-                        type = "https://tools.ietf.org/html/rfc9110#section-15.5.4",
-                        title = "Forbidden",
-                        status = StatusCodes.Status403Forbidden
-                    });
-                }
-            }
-            else
-            {
-                _logger.LogWarning(wsEx, "⚠️ WEBSOCKET: WebSocket error: {Message}", wsEx.Message);
-            }
+            await RefuseAsync(context, serverWebSocket!.HttpStatusCode, error);
+        }
+        catch (WebSocketException error)
+        {
+            _logger.LogWarning(error, "WEBSOCKET: The live connection was cut");
         }
         catch (Exception ex)
         {
