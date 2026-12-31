@@ -354,6 +354,23 @@ test("Health is inaccessible to a non-administrator", async ({ page }) => {
   expect(healthRequests).toBe(0);
 });
 
+test("The media test shows what the server found, also when it failed", async ({ page }) => {
+  await mockHealth(page, route => respond(route, snapshot()));
+  let success = false;
+  const failed = "Song details work, but Allstarr could not load artwork from Jellyfin.";
+  const passed = "Song details, artwork and playback all work through Allstarr.";
+  await page.route("**/api/admin/media-probe", route =>
+    respond(route, { success, message: success ? passed : failed }),
+  );
+  await page.goto("/#/settings/health");
+  const button = page.getByRole("button", { name: "Test media pipeline", exact: true });
+  await button.click();
+  await expect(page.getByText(failed, { exact: true })).toBeVisible();
+  success = true;
+  await button.click();
+  await expect(page.getByText(passed, { exact: true })).toBeVisible();
+});
+
 test("Old Backups and health addresses open Health, and Backups keeps only backups", async ({ page }) => {
   await mockHealth(page, route => respond(route, snapshot()));
   await page.route("**/api/admin/storage", route =>

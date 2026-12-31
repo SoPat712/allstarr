@@ -464,18 +464,23 @@
     if (loadedSection && loadedSection !== active) void refresh(false);
     loadedSection = active;
   });
-  async function run(name: string, operation: () => Promise<unknown>, message: string) {
+  async function run<T>(name: string, operation: () => Promise<T>, message: string | ((result: T) => string)) {
     if (action) return;
     action = name;
     try {
-      await operation();
-      toast.success(message);
+      const result = await operation();
+      toast.success(typeof message === "string" ? message : message(result));
       await refresh();
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "This action could not finish. Try again.");
     } finally {
       action = "";
     }
+  }
+  async function testMedia() {
+    const result = await settings.mediaProbe();
+    if (!result.success) throw new Error(result.message);
+    return result.message;
   }
   async function purge() {
     const scope = ["metadata", "media", "all"].includes(purgeTarget)
@@ -855,7 +860,7 @@
               <Button
                 variant="outline"
                 disabled={Boolean(action)}
-                onclick={() => run("media", settings.mediaProbe, "Media pipeline checked.")}
+                onclick={() => run("media", testMedia, message => message)}
               >
                 Test media pipeline
               </Button>

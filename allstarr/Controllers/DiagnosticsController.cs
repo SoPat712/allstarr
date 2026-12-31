@@ -216,6 +216,8 @@ public class DiagnosticsController : ControllerBase
                 ? player != null
                     ? "Song details, artwork and playback all work through Allstarr."
                     : "Song details and album artwork work through Allstarr."
+                : player is { StreamAvailable: false } && !(validImage && player.ArtworkAvailable)
+                    ? "Song details work, but a signed-in music app could not load artwork or play audio through Allstarr."
                 : player is { StreamAvailable: false }
                     ? "Song details and artwork work, but a signed-in music app could not play audio through Allstarr."
                 : player is { ArtworkAvailable: false }
