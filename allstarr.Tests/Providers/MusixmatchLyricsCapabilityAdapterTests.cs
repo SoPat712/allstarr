@@ -434,7 +434,7 @@ public sealed partial class MusixmatchLyricsCapabilityAdapterTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ProviderErrorKind.AccountNeedsReauthentication, result.Error?.Kind);
-        Assert.Contains("Reconnect", result.Error?.SafeMessage);
+        Assert.Contains("Sign in again under Sources", result.Error?.SafeMessage);
     }
 
     [Fact]
@@ -480,7 +480,7 @@ public sealed partial class MusixmatchLyricsCapabilityAdapterTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TestPanelShowsReconnectOrRestrictionInsteadOfNotFound(bool restricted)
+    public async Task TestPanelAsksToSignInAgainOrNamesTheRestrictionInsteadOfNotFound(bool restricted)
     {
         var node = JsonNode.Parse(DesktopMacroPayload)!;
         var message = node["message"]!["body"]!["macro_calls"]!["track.lyrics.get"]!["message"]!;
@@ -494,7 +494,7 @@ public sealed partial class MusixmatchLyricsCapabilityAdapterTests
 
         Assert.False(result.Succeeded);
         Assert.Equal(restricted ? "lyrics-restricted" : "account-needs-reauthentication", result.ReasonCode);
-        Assert.Contains(restricted ? "restricted" : "Reconnect", result.Message);
+        Assert.Contains(restricted ? "restricted" : "Sign in again under Sources", result.Message);
     }
 
     [Theory]

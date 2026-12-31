@@ -325,7 +325,7 @@ public sealed class AppleMusicKitMetadataCapabilityAdapterTests
         var authenticationError = (await unauthorized.GetTrackAsync(Context(), new(Id(ProviderResourceKind.Track, "i.song")))).Error!;
         Assert.Equal(ProviderErrorKind.AccountNeedsReauthentication, authenticationError.Kind);
         Assert.Equal("account-needs-reauthentication", authenticationError.Code);
-        Assert.Contains("Reconnect", authenticationError.SafeMessage, StringComparison.Ordinal);
+        Assert.Contains("Sign in again under Sources", authenticationError.SafeMessage, StringComparison.Ordinal);
 
         var malformedHandler = new AppleMetadataHandler { Malformed = true };
         var malformed = AppleProviderTestFactory.Metadata(

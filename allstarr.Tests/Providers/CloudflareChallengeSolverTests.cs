@@ -234,7 +234,7 @@ public sealed class CloudflareChallengeSolverTests
         using var client = Client(solver, _ => Challenge());
         var error = await Assert.ThrowsAsync<CloudflareChallengeException>(() => client.GetAsync(Target));
         Assert.Equal("blocked-by-challenge", ProviderError.BlockedByChallenge().Code);
-        Assert.Equal("This source is behind a Cloudflare check. Add a FlareSolverr or Byparr URL in Settings to use it.", error.Message);
+        Assert.Equal("This source is behind a Cloudflare check. Add a FlareSolverr or Byparr address under Settings → Advanced → Challenge solver URL to use it.", error.Message);
         using var untouched = await client.GetAsync("https://ordinary.test/");
         Assert.Equal(HttpStatusCode.TemporaryRedirect, untouched.StatusCode);
     }
