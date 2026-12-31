@@ -28,7 +28,7 @@ public sealed partial class LibraryIndexServiceTests
         await _service.UpsertAsync(viewer, Input());
         var linkId = Guid.NewGuid();
         var protocolId = PlaylistVirtualizationService.CreateProtocolId(linkId);
-        var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var playlists = StrictPlaylists.Create();
         // The playlist reads as the index has it: the library copy while it counts as in the library, the service copy after.
         playlists.Setup(item => item.ReadAsync(viewer, protocolId, It.IsAny<CancellationToken>())).Returns(async () =>
         {
@@ -70,7 +70,7 @@ public sealed partial class LibraryIndexServiceTests
         await _service.UpsertAsync(viewer, Input());
         var linkId = Guid.NewGuid();
         var protocolId = PlaylistVirtualizationService.CreateProtocolId(linkId);
-        var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var playlists = StrictPlaylists.Create();
         playlists.Setup(item => item.ReadAsync(viewer, protocolId, It.IsAny<CancellationToken>())).ReturnsAsync(
             new VirtualPlaylistReadModel(protocolId, linkId, linkId, "Synced", null, null, "spotify", "source", "1",
                 PlaylistLinkMode.Virtual, [new VirtualPlaylistTrack(0, "local-item", "Song", "Artist", "Album", null, 240_000, null,

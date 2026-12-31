@@ -108,9 +108,9 @@ public static class ApplicationCachePolicyRegistry
                 "backend:libraries:v1:",
                 "playback:route:available:v1:"))
             category = ApplicationCacheCategory.ProviderResponse;
-        // What the services add to an artist's or an album's page took several searches to find, so it has its own place
-        // beside the records those searches leave.
-        if (StartsWithAny(key, "protocol:metadata:v2:library-additions:", "protocol:metadata:v2:album-twins:"))
+        // What the services add to an artist's or an album's page took several searches to find, and a long playlist's songs
+        // took seconds, so they have their own place beside the records of single searches.
+        if (StartsWithAny(key, "protocol:metadata:v2:library-additions:", "protocol:metadata:v2:album-twins:", "protocol:metadata:v2:playlist-songs:"))
             category = ApplicationCacheCategory.CanonicalMetadata;
 
         return category != default ||

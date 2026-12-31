@@ -271,6 +271,10 @@ public interface IBackendPlaylistTarget
         string? artworkReference,
         CancellationToken cancellationToken);
 
+    /// <summary>A value that changes whenever the playlist does, read without its members; null when the server has none.</summary>
+    Task<string?> ReadRevisionAsync(BackendPlaylistTargetContext context, string backendPlaylistId, CancellationToken cancellationToken) =>
+        Task.FromResult<string?>(null);
+
     Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot>> ReadAsync(
         BackendPlaylistTargetContext context,
         string backendPlaylistId,

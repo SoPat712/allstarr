@@ -29,7 +29,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 new(2, "allstarr-unresolved-missing", "Missing", "Artist", null, null, null, null,
                     TrackMatchState.Unresolved, RouteKind: TrackRouteKind.Unresolved)
             ], TargetPlaylistId: nativeId);
-        var virtualization = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var virtualization = StrictPlaylists.Create();
         virtualization.Setup(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), nativeId,
                 It.IsAny<CancellationToken>())).ReturnsAsync(model);
         virtualization.Setup(service => service.ListAsync(It.IsAny<ProtocolExecutionContext>(),

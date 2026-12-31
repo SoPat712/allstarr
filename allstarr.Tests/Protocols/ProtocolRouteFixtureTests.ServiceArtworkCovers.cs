@@ -32,7 +32,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 ProviderAccountId: account)
         };
         Guid? reader = null;
-        var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var playlists = StrictPlaylists.Create();
         playlists.Setup(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), model.ProtocolId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((ProtocolExecutionContext context, string _, CancellationToken _) =>
             {

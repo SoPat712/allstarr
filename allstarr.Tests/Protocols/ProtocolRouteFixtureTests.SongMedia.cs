@@ -169,7 +169,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 new(1, "ext-deezer-song-42", "Sparse", "Artist", null, null, null, null,
                     TrackMatchState.Accepted, RouteKind: TrackRouteKind.External)
             ]);
-        var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var playlists = StrictPlaylists.Create();
         playlists.Setup(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(playlist);
         using var factory = new ProtocolFactory("Subsonic", request => request.RequestUri!.AbsolutePath == "/rest/ping.view"
@@ -197,7 +197,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(native, document.RootElement.GetProperty("subsonic-response")
                 .GetProperty("playlist").GetProperty("entry")[0].GetRawText());
         }
-        playlists.VerifyAll();
+        playlists.Verify(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), id, It.IsAny<CancellationToken>()), Times.Once());
         playlists.VerifyNoOtherCalls();
         gateway.VerifyNoOtherCalls();
     }

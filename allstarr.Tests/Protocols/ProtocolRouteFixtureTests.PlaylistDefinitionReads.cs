@@ -25,8 +25,8 @@ public sealed partial class ProtocolRouteFixtureTests
             var path = BackendRoute(request);
             if (path == $"/Users/user-1/Items/{id}")
             {
-                events.Enqueue("metadata");
-                return Json(200, $$"""{"Id":"{{id}}","Name":"Release Radar","Type":"Playlist"}""");
+                events.Enqueue(request.RequestUri!.Query.Contains("Fields=Etag", StringComparison.Ordinal) ? "revision" : "metadata");
+                return Json(200, $$"""{"Id":"{{id}}","Name":"Release Radar","Type":"Playlist","Etag":"unchanged"}""");
             }
             if (path == $"/Playlists/{id}/Items")
             {
@@ -61,13 +61,19 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(count, body.RootElement.GetProperty("ItemIds").GetArrayLength());
         var seen = events.ToArray();
         var trace = string.Join(", ", seen);
+        Assert.True(seen.Count(item => item == "revision") == 1, trace);
         Assert.True(seen.Count(item => item == "metadata") == 1, trace);
         Assert.True(seen.Where(item => item.StartsWith("page:", StringComparison.Ordinal)).Order(StringComparer.Ordinal)
             .SequenceEqual(["page:0", "page:200", "page:400"]), trace);
         Assert.True(seen.Count(item => item == "definition") == 1, trace);
         // The library access check is asked for while the playlist is read, not after its last page.
-        Assert.True(seen.Count(item => item == "access") == 1, trace);
-        Assert.True(Array.IndexOf(seen, "access") < Array.IndexOf(seen, "page:0"), trace);
+        Assert.Contains("access", seen);
+        Assert.True(Array.LastIndexOf(seen, "access") < Array.IndexOf(seen, "page:0"), trace);
+
+        events.Clear();
+        using var again = await client.GetAsync($"/Playlists/{id}?api_key=fixture-key");
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(["definition", "revision"], events.Where(item => item != "access").Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -80,7 +86,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 new VirtualPlaylistTrack(0, "local-song-a", "Song A", "Artist A", "Album A", "Artist A", 180_000, null,
                     TrackMatchState.Accepted, SourceProviderId: "spotify")
             ], TargetPlaylistId: "backend-target");
-        var virtualization = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var virtualization = StrictPlaylists.Create();
         virtualization.Setup(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), virtualId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(model);
         var observed = new ConcurrentQueue<string>();

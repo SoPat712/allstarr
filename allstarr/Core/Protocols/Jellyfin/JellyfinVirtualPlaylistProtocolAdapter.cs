@@ -14,11 +14,10 @@ using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using allstarr.Services.Common;
-using System.Globalization;
 
 namespace allstarr.Core.Protocols.Jellyfin;
 
-public sealed class JellyfinVirtualPlaylistProtocolAdapter(
+public sealed partial class JellyfinVirtualPlaylistProtocolAdapter(
     IPlaylistVirtualizationService playlists,
     IPlaylistMutationResolver mutationResolver,
     JellyfinProxyService? proxyService = null,
@@ -38,14 +37,7 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
     allstarr.Core.Playlists.Smart.SmartPlaylistService? smartPlaylists = null)
 {
     private readonly ApplicationCacheRequestCoalescer _readCoalescer = readCoalescer ?? new(new());
-    private sealed record PlaylistSongCacheEntry(Song Song, long? DurationTicks);
     private sealed record PlaylistFolderCacheEntry(string? Id);
-
-    // A playlist waits this long for the details of its streaming songs, the same as an artist's page. A song whose details
-    // aren't there by then is shown the way the playlist knows it.
-    internal TimeSpan SongDetailsWait { get; init; } = TimeSpan.FromSeconds(2.5);
-    private static readonly TimeSpan SongDetailsLimit = TimeSpan.FromMinutes(2);
-    private const int SongDetailsAtOnce = 8;
 
     private async Task<T?> CachedReadAsync<T>(ProtocolExecutionContext context, string scope, Func<ProtocolExecutionContext, CancellationToken, Task<T?>> read,
         CancellationToken token) where T : class
@@ -58,16 +50,6 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
             context, scope, access, httpContexts?.HttpContext, (_, execution) =>
                 read(execution, ReferenceEquals(execution, context) ? token : execution.CancellationToken)).WaitAsync(token);
     }
-
-    private const string FullItemFields =
-        "AirTime,CanDelete,CanDownload,ChannelInfo,Chapters,Trickplay,ChildCount," +
-        "CumulativeRunTimeTicks,CustomRating,DateCreated,DateLastMediaAdded,DisplayPreferencesId," +
-        "Etag,ExternalUrls,Genres,ItemCounts,MediaSourceCount,MediaSources,OriginalTitle,Overview," +
-        "ParentId,Path,People,PlayAccess,ProductionLocations,ProviderIds,PrimaryImageAspectRatio," +
-        "RecursiveItemCount,Settings,SeriesStudio,SortName,SpecialEpisodeNumbers,Studios,Taglines," +
-        "Tags,RemoteTrailers,MediaStreams,SeasonUserData,DateLastRefreshed,DateLastSaved,RefreshState," +
-        "ChannelImage,EnableMediaSourceDisplay,Width,Height,ExtraIds,LocalTrailerCount,IsHD," +
-        "SpecialFeatureCount";
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _playlistFolders = new(StringComparer.Ordinal);
 
@@ -155,22 +137,25 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
     {
         if (allstarr.Services.Local.LocalLibraryService.ParseExternalResource(id) is { isExternal: true, type: "song" or "album" or "artist" }) return null;
         using var saved = RequestTiming.Current?.Stage("saved");
-        if (readContexts == null || readCache?.IsEnabled != true || context.Actor == null || !IsVirtualPlaylistId(id))
-            return await ReadAsync();
+        if (readContexts == null || readCache?.IsEnabled != true || context.Actor == null) return await ReadAsync();
+        // One that is also a playlist in Jellyfin, which apps open by its Jellyfin id, is asked for its revision each time.
+        // That checks the listener may still open it, and saves reading all its members when nobody changed them.
+        var revision = await playlists.TargetRevisionAsync(context, id, cancellationToken);
+        if (revision == null && !IsVirtualPlaylistId(id)) return await ReadAsync();
         var access = readAccess == null ? null : await readAccess.ResolveAsync(context, cancellationToken);
         if (access?.Succeeded == false) return await ReadAsync();
         await using var db = await readContexts.CreateDbContextAsync(cancellationToken);
-        string Key() => db.FeedReadKey(context, "playlist-view:" + id, access) + ":" + db.FeedReadLibraryRevisionFor(context.Actor?.EffectiveUserId);
+        string Key() => db.FeedReadKey(context, "playlist-view:" + id, access) + ":" +
+            db.FeedReadLibraryRevisionFor(context.Actor?.EffectiveUserId) + ":" + revision;
         var key = Key();
-        if (await readCache.GetAsync<VirtualPlaylistReadModel>(key) is { } cached) return cached;
+        if (await readCache.GetPackedAsync<VirtualPlaylistReadModel>(key) is { } cached) return cached;
         return await _readCoalescer.RunAsync(key, async () =>
         {
-            if (await readCache.GetAsync<VirtualPlaylistReadModel>(key) is { } shared) return shared;
+            if (await readCache.GetPackedAsync<VirtualPlaylistReadModel>(key) is { } shared) return shared;
             var playlist = await ReadAsync();
-            // Native target permissions and membership are checked against the backend on every read.
-            if (playlist != null && playlist.TargetPlaylistId == null && key == Key())
-                await readCache.SetAsync(key, playlist, playlist.SourceProviderId == "allstarr"
-                    ? TimeSpan.FromSeconds(60) : TimeSpan.FromMinutes(10));
+            if (playlist != null && key == Key() && (playlist.TargetPlaylistId == null || revision != null))
+                await readCache.SetPackedAsync(key, playlist,
+                    playlist.SourceProviderId == "allstarr" ? TimeSpan.FromSeconds(60) : TimeSpan.FromMinutes(10));
             return playlist;
         }, cancellationToken);
 
@@ -526,10 +511,10 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
         var tracks = playlist.Tracks.Skip(startIndex).Take(limit).ToArray();
         var externalSongsTask = responseBuilder == null
             ? Task.FromResult<IReadOnlyDictionary<string, Song>>(new Dictionary<string, Song>())
-            : ReadExternalSongsAsync(context, tracks);
+            : ReadExternalSongsAsync(context, playlist, tracks);
         var originals = playlist.ProjectionMode is not (PlaylistProjectionMode.Resolved or PlaylistProjectionMode.Target)
             ? null
-            : await ReadOriginalItemsAsync(context, tracks, clientHeaders, clientQuery);
+            : await ReadOriginalItemsAsync(context, playlist, tracks, clientHeaders, clientQuery);
         var externalSongs = await externalSongsTask;
         // A matched library song the media server no longer returns would show as unplayable. A few of them are asked
         // about; once one is found gone the playlist is read again and the entry plays from its service copy.
@@ -684,130 +669,6 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
         item["SupportsSync"] = false;
         item["HasLyrics"] = false;
         item["MediaSources"] = new JsonArray();
-    }
-
-    private async Task<IReadOnlyDictionary<string, Song>> ReadExternalSongsAsync(
-        ProtocolExecutionContext context,
-        IReadOnlyCollection<VirtualPlaylistTrack> tracks)
-    {
-        using var sources = RequestTiming.Current?.Stage("sources");
-        var result = new Dictionary<string, Song>(StringComparer.Ordinal);
-        if (providerGateway == null) return result;
-
-        var external = tracks
-            .Where(track => track.RouteKind == TrackRouteKind.External &&
-                            !string.IsNullOrWhiteSpace(track.RouteProviderId) &&
-                            !string.IsNullOrWhiteSpace(track.RouteExternalId))
-            .DistinctBy(track => track.BackendItemId)
-            .ToArray();
-        if (external.Length == 0) return result;
-        await using var db = readContexts == null || readCache?.IsEnabled != true ? null :
-            await readContexts.CreateDbContextAsync(context.CancellationToken);
-        var keys = db == null ? new Dictionary<string, string>() : external.ToDictionary(track => track.BackendItemId,
-            track => db.FeedReadKey(context, "library-playlist-song:" + track.RouteProviderId + ":" + track.RouteExternalId));
-        // The lookups outlive the page, so the next visit finds what this one didn't wait for.
-        var stop = new CancellationTokenSource(SongDetailsLimit);
-        var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(SongDetailsLimit), stop.Token);
-        // Every service has places of its own: one that hangs holds up its own songs only.
-        var places = external.Select(track => track.RouteProviderId!).Distinct(StringComparer.Ordinal)
-            .ToDictionary(provider => provider, _ => new SemaphoreSlim(SongDetailsAtOnce), StringComparer.Ordinal);
-        var work = external.ToDictionary(track => track.BackendItemId, track => Task.Run(() => ReadSongAsync(track)), StringComparer.Ordinal);
-        var all = Task.WhenAll(work.Values);
-        _ = all.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
-        try { await all.WaitAsync(SongDetailsWait, context.CancellationToken); }
-        catch (TimeoutException) { }
-        foreach (var (id, read) in work)
-            if (read.IsCompletedSuccessfully && read.Result is { } song) result[id] = song;
-        return result;
-
-        async Task<Song?> ReadSongAsync(VirtualPlaylistTrack track)
-        {
-            try
-            {
-                var key = keys.GetValueOrDefault(track.BackendItemId);
-                var entry = key == null ? null : await readCache!.GetAsync<PlaylistSongCacheEntry>(key);
-                if (entry == null)
-                {
-                    var place = places[track.RouteProviderId!];
-                    await place.WaitAsync(background.CancellationToken);
-                    try
-                    {
-                        entry = key == null ? await AskAsync(track) : await _readCoalescer.RunAsync(key, async () =>
-                        {
-                            var found = await readCache!.GetAsync<PlaylistSongCacheEntry>(key) ?? await AskAsync(track);
-                            if (found != null) await readCache.SetAsync(key, found, TimeSpan.FromMinutes(10));
-                            return found;
-                        }, background.CancellationToken);
-                    }
-                    finally { place.Release(); }
-                }
-                if (entry == null) return null;
-                entry.Song.PreciseDuration = entry.DurationTicks is { } ticks ? TimeSpan.FromTicks(ticks) : null;
-                return entry.Song;
-            }
-            catch (OperationCanceledException) when (background.CancellationToken.IsCancellationRequested) { return null; }
-            catch (Exception exception)
-            {
-                logger?.LogWarning(exception,
-                    "Could not hydrate a {ProviderId} virtual playlist track", track.RouteProviderId);
-                return null;
-            }
-        }
-
-        async Task<PlaylistSongCacheEntry?> AskAsync(VirtualPlaylistTrack track) =>
-            await providerGateway.GetSongAsync(background, track.RouteProviderId!, track.RouteExternalId!) is { } song
-                ? new(song, song.PreciseDuration?.Ticks) : null;
-    }
-
-    private async Task<IReadOnlyDictionary<string, JsonObject>> ReadOriginalItemsAsync(
-        ProtocolExecutionContext context,
-        IReadOnlyList<VirtualPlaylistTrack> tracks,
-        IHeaderDictionary? clientHeaders,
-        IQueryCollection? clientQuery)
-    {
-        var originals = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        foreach (var track in tracks.Where(track => track.RouteKind == TrackRouteKind.Local && track.NativeEntryJson != null))
-            if (JsonNode.Parse(track.NativeEntryJson!) is JsonObject item)
-                originals.TryAdd(track.BackendItemId, item);
-        var ids = tracks
-            .Where(track => track.RouteKind == TrackRouteKind.Local && !originals.ContainsKey(track.BackendItemId))
-            .Select(track => track.BackendItemId)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (ids.Length == 0 || proxyService == null) return originals;
-
-        var batches = await Task.WhenAll(ids.Chunk(100).Select(async batch =>
-        {
-            var query = new Dictionary<string, string>
-            {
-                ["Ids"] = string.Join(',', batch),
-                ["UserId"] = context.VerifiedBackendPrincipalId,
-                ["Recursive"] = "true",
-                ["EnableImages"] = "true",
-                ["EnableUserData"] = "true",
-                ["Fields"] = FullItemFields,
-                ["Limit"] = batch.Length.ToString(CultureInfo.InvariantCulture)
-            };
-            foreach (var name in new[] { "api_key", "access_token", "ApiKey" })
-                if (clientQuery?.TryGetValue(name, out var value) == true && !string.IsNullOrWhiteSpace(value))
-                    query[name] = value.ToString();
-
-            var (body, statusCode) = await proxyService!.GetJsonAsync("Items", query, clientHeaders);
-            using (body)
-            {
-                if (statusCode is < 200 or >= 300 || body == null ||
-                    !body.RootElement.TryGetProperty("Items", out var items))
-                    throw new InvalidOperationException(
-                        $"Jellyfin item hydration failed with status {statusCode}.");
-                return items.EnumerateArray()
-                    .Select(item => JsonNode.Parse(item.GetRawText())!.AsObject())
-                    .ToArray();
-            }
-        }));
-
-        foreach (var item in batches.SelectMany(batch => batch).Where(item => item["Id"] is JsonValue))
-            originals[item["Id"]!.GetValue<string>()] = item;
-        return originals;
     }
 
     private static void AddSourceLabels(JsonObject item, VirtualPlaylistTrack track, string? provider, ListeningPreferences? preferences)

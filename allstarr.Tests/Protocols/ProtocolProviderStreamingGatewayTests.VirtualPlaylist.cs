@@ -229,7 +229,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             songs.Select((song, index) => new VirtualPlaylistTrack(index, "ext-deezer-song-" + song.ExternalId,
                 song.Title, song.Artist, song.Album, null, 241160 + index, null, TrackMatchState.Accepted,
                 RouteKind: TrackRouteKind.External, RouteProviderId: "deezer", RouteExternalId: song.ExternalId)).ToArray());
-        var service = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var service = StrictPlaylists.Create();
         service.Setup(item => item.ReadAsync(It.IsAny<ProtocolExecutionContext>(), protocolId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(model);
         var mutations = new Mock<IPlaylistMutationResolver>(MockBehavior.Strict);

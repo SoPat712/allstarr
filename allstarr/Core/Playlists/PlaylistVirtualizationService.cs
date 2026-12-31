@@ -104,6 +104,11 @@ public interface IPlaylistVirtualizationService
         string sourceProviderId,
         string sourcePlaylistId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Changes whenever the media server's own copy of a playlist or its owner's side of it does; null when there is no
+    /// such copy, or it can't be told.</summary>
+    Task<string?> TargetRevisionAsync(ProtocolExecutionContext context, string protocolId, CancellationToken cancellationToken) =>
+        Task.FromResult<string?>(null);
 }
 
 /// <summary>
@@ -312,6 +317,21 @@ public sealed class PlaylistVirtualizationService(
         CancellationToken cancellationToken = default) =>
         ReadCoreAsync(context, protocolId, projectionMode, cancellationToken);
 
+    public async Task<string?> TargetRevisionAsync(ProtocolExecutionContext context, string protocolId, CancellationToken cancellationToken)
+    {
+        if (context.Actor == null || targets == null) return null;
+        var virtualId = TryParseProtocolId(protocolId, out var linkId);
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        if (await CandidateLinksAsync(db, context, context.Actor.EffectiveUserId, virtualId ? linkId : null, protocolId, cancellationToken)
+            is not [{ TargetPlaylistId: { Length: > 0 } target } link]) return null;
+        var revision = await targets.Resolve(link.TargetProtocol).ReadRevisionAsync(TargetContext(context, link), target, cancellationToken);
+        return revision == null ? null : $"{revision}:{db.FeedReadPlaylistRevisionOf(link.OwnerUserId)}";
+    }
+
+    private static BackendPlaylistTargetContext TargetContext(ProtocolExecutionContext context, PlaylistLinkRecord link) =>
+        new(link.TargetBackendInstanceId, context.VerifiedBackendPrincipalId,
+            link.OwnerUserId == context.Actor?.EffectiveUserId ? link.TargetCredentialReferenceId?.ToString() : null);
+
     private async Task<VirtualPlaylistReadModel?> ReadCoreAsync(
         ProtocolExecutionContext context,
         string protocolId,
@@ -354,8 +374,7 @@ public sealed class PlaylistVirtualizationService(
         var externalMix = PersonalMixService.IsExternalLink(link);
         if (personalMixes == null ? externalMix :
             !await personalMixes.IsExternalVisibleAsync(context, link, cancellationToken)) return null;
-        var targetContext = new BackendPlaylistTargetContext(link.TargetBackendInstanceId, context.VerifiedBackendPrincipalId,
-            link.OwnerUserId == actor.EffectiveUserId ? link.TargetCredentialReferenceId?.ToString() : null);
+        var targetContext = TargetContext(context, link);
         BackendPlaylistSnapshot? authorizedTarget = null;
         Task<BackendLibraryAccess>? accessRead = null;
         if (!string.IsNullOrWhiteSpace(link.TargetPlaylistId) &&

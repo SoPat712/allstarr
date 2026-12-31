@@ -128,7 +128,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         await db.SaveChangesAsync();
         await adapter.ReadItemsAsync(context, ProtocolId, null, query, default);
         Assert.Equal(3, reads);
-        Assert.Equal(8, providerReads);
+        await WaitUntilAsync(() => providerReads == 8);
         model = model with { Tracks = [] };
         match.State = TrackMatchState.Rejected;
         await db.SaveChangesAsync();

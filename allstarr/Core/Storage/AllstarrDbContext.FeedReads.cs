@@ -19,6 +19,9 @@ public sealed partial class AllstarrDbContext
     internal long FeedReadLibraryRevision => FeedReadVersion(null, "library");
     internal long FeedReadLibraryRevisionFor(Guid? owner) => FeedReadLibraryRevision + (owner == null ? 0 : FeedReadVersion(owner, "library"));
 
+    /// <summary>Changes with the owner's playlists and matches, for somebody else who listens to one of them.</summary>
+    internal long FeedReadPlaylistRevisionOf(Guid owner) => FeedReadVersion(owner, "playlists") + FeedReadVersion(owner, "library");
+
     private long FeedReadVersion(Guid? owner, string model) =>
         FeedReadVersions.GetValueOrDefault((Database.GetConnectionString() ?? "", owner, model));
 

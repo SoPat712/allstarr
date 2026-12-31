@@ -145,7 +145,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var loads = 0;
         var readable = true;
         var model = CoverPlaylist() with { MixCover = new("mix", 1, "daily", Count: 1, Art: ["library:album"]) };
-        var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var playlists = StrictPlaylists.Create();
         playlists.Setup(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), model.ProtocolId,
             It.IsAny<CancellationToken>())).ReturnsAsync(() => readable ? model : null);
         var covers = new MixCoverImageService(MixCoverRenderer.Render, async (_, token) =>

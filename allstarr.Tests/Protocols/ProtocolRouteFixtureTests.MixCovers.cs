@@ -178,7 +178,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var model = CoverPlaylist() with { MixCover = new("mix-1", 1, "daily-1", Name: "Daily Mix", Count: 0) };
         var readable = true;
-        var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var playlists = StrictPlaylists.Create();
         playlists.Setup(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), model.ProtocolId,
             It.IsAny<CancellationToken>())).ReturnsAsync(() => readable ? model : null);
         using var factory = new ProtocolFactory(backend, request => BackendRoute(request) switch
@@ -259,7 +259,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var model = CoverPlaylist() with { ArtworkReferenceKey = "existing-art", TargetPlaylistId = "native-playlist" };
         var id = virtualPlaylist ? model.ProtocolId : "native-playlist";
-        var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+        var playlists = StrictPlaylists.Create();
         playlists.Setup(service => service.ReadAsync(It.IsAny<ProtocolExecutionContext>(), model.ProtocolId,
             It.IsAny<CancellationToken>())).ReturnsAsync(model);
         byte[] expected = [1, 2, 3, 4];

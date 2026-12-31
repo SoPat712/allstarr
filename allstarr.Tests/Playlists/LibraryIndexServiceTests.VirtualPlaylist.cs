@@ -174,7 +174,7 @@ public sealed partial class LibraryIndexServiceTests
         var membershipReads = 0;
         async Task<string> PageAsync(LibraryIndexService matcher)
         {
-            var playlists = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
+            var playlists = StrictPlaylists.Create();
             playlists.Setup(item => item.ReadAsync(viewer, protocolId, It.IsAny<CancellationToken>())).Returns(async () =>
             {
                 membershipReads++;

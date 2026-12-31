@@ -137,6 +137,16 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
     // while one read stays well inside the media server client's connection limit.
     internal const int ConcurrentMemberPages = 4;
 
+    public async Task<string?> ReadRevisionAsync(BackendPlaylistTargetContext context, string backendPlaylistId, CancellationToken cancellationToken)
+    {
+        var response = await SendAsync(context, HttpMethod.Get,
+            JellyfinItemRoutes.Item(context.VerifiedPrincipalId, backendPlaylistId) + "&Fields=Etag", null, cancellationToken);
+        if (!response.IsSuccess) return null;
+        using var playlist = JsonDocument.Parse(response.Body!);
+        return playlist.RootElement.StringOrNull("Etag") is { } etag
+            ? etag + ":" + playlist.RootElement.GetPropertyOrDefault("ImageTags").StringOrNull("Primary") : null;
+    }
+
     public async Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot>> ReadAsync(
         BackendPlaylistTargetContext context,
         string backendPlaylistId,
