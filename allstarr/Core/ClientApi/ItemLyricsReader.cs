@@ -96,9 +96,7 @@ public sealed class ItemLyricsReader(
             };
         }).Where(source => source.Rich != null || source.Candidate.State == "pending").ToArray();
         var known = sources.Where(source => source.Rich != null).ToArray();
-        // Every listed version uses the shared score (with the lift for sources listeners pick), line count, then source order.
-        var ranked = known.OrderByDescending(source => source.Score?.Ranked ?? -1)
-            .ThenByDescending(source => source.Score?.LineCount ?? 0).ThenBy(source => source.Order)
+        var ranked = known.OrderByDescending(source => source.Score).ThenBy(source => source.Order)
             .Select((source, index) => new { source.Candidate.SourceId, Rank = index + 1 })
             .ToDictionary(source => source.SourceId, source => source.Rank, StringComparer.Ordinal);
         var defaults = known.Where(source => source.Candidate.IsDefaultVersion).ToArray();

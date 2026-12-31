@@ -211,6 +211,28 @@ public sealed class ClientApiItemLyricsTests
     }
 
     [Fact]
+    public async Task SourcesPutADuetsSingersBeforeALongerVersionWithoutThem()
+    {
+        var fixture = new Fixture();
+        const string itemId = "ext-deezer-song-duet";
+        fixture.ExternalSong(itemId, "deezer", "duet", "Song");
+        fixture.Candidates = [new("lrcmux", Sung("lrcmux", null, null, null)), new("lrcred", Sung("lrcred", "v1", "v2"))];
+
+        var result = Assert.IsType<ClientLyricsSources>(Ok(await fixture.Controller().Sources(itemId)));
+
+        Assert.Equal(["lrcred", "lrcmux"], result.Sources.Select(source => source.SourceId));
+        Assert.Equal(new ClientLyricsChosen("lrcred", "automatic"), result.Chosen);
+
+        static LyricsInfo Sung(string source, params string?[] voices) => new()
+        {
+            Source = source,
+            SyncedLyrics = "[00:01]Two words",
+            TimedLines = voices.Select((voice, index) => new ProviderLyricsTimedLine("Two words", TimeSpan.FromSeconds(1 + index), TimeSpan.FromSeconds(1),
+                [new("Two ", TimeSpan.FromSeconds(1 + index)), new("words", TimeSpan.FromSeconds(1.5 + index))], voice: voice)).ToArray()
+        };
+    }
+
+    [Fact]
     public async Task SourcesScoreAutomaticAndManualCandidatesAgainstTheRecordingDuration()
     {
         var fixture = new Fixture();
