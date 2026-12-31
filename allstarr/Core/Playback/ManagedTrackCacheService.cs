@@ -13,6 +13,7 @@ using allstarr.Models.Domain;
 using allstarr.Models.Settings;
 using allstarr.Services.Local;
 using Microsoft.Extensions.Options;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Playback;
 
@@ -518,14 +519,10 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
 
     private sealed class RetainedRangeContent(RetainedRangeStream reader) : StreamContent(reader);
 
-    private sealed class RetainedRangeStream(Stream source, HttpContent original, Action started, Action closed) : Stream
+    private sealed class RetainedRangeStream(Stream source, HttpContent original, Action started, Action closed) : ReadOnlyStream
     {
         private int disposed;
         public override bool CanRead => source.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count)
         {
             var read = source.Read(buffer, offset, count);
@@ -550,10 +547,6 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             base.Dispose(disposing);
         }
         public override ValueTask DisposeAsync() { Dispose(); GC.SuppressFinalize(this); return ValueTask.CompletedTask; }
-        public override void Flush() => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static ProviderStreamLease CacheLease(ProviderMediaFormat media, bool ranges, bool progressive = false) => new(

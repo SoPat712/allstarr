@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Music;
 
@@ -353,14 +354,10 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
         return silent;
     }
 
-    private sealed class BufferedPrefix(Stream source, HttpContent owner, byte[] bytes, int available, Task<int>? pending) : Stream
+    private sealed class BufferedPrefix(Stream source, HttpContent owner, byte[] bytes, int available, Task<int>? pending) : ReadOnlyStream
     {
         private int position;
         public override bool CanRead => source.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token) => ReadAsync(buffer.AsMemory(offset, count), token).AsTask();
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
@@ -390,9 +387,5 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
             }
             base.Dispose(disposing);
         }
-        public override void Flush() => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

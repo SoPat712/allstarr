@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using allstarr.Core.Downloads;
 using allstarr.Core.ManagedFiles;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Playback;
 
@@ -368,13 +369,12 @@ public sealed partial class ManagedTrackCacheService
     internal static DateTimeOffset? CacheLastUsed(string? identityJson) =>
         ReadIdentity(identityJson) is { LastUsed: var lastUsed } && lastUsed != default ? lastUsed : null;
 
-    private sealed class PinnedAudioStream(Stream source, Action closed) : Stream
+    private sealed class PinnedAudioStream(Stream source, Action closed) : ReadOnlyStream
     {
         private int disposed;
         public Stream Source => source;
         public override bool CanRead => source.CanRead;
         public override bool CanSeek => source.CanSeek;
-        public override bool CanWrite => false;
         public override long Length => source.Length;
         public override long Position { get => source.Position; set => source.Position = value; }
         public override long Seek(long offset, SeekOrigin origin) => source.Seek(offset, origin);
@@ -392,8 +392,5 @@ public sealed partial class ManagedTrackCacheService
             { try { await source.DisposeAsync(); } finally { closed(); } }
             GC.SuppressFinalize(this);
         }
-        public override void Flush() => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

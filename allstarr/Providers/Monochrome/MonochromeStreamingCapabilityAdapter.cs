@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
+using allstarr.Services.Common;
 
 namespace allstarr.Providers.Monochrome;
 
@@ -311,14 +312,10 @@ public sealed class MonochromeStreamingCapabilityAdapter(
     // Derives from HttpRequestException so the playback relay treats it as any other failed request.
     private sealed class ContractChangedException() : HttpRequestException("The provider moved to an unknown address.");
 
-    private sealed class LimitedAudioStream(Stream source, HttpContent owner) : Stream
+    private sealed class LimitedAudioStream(Stream source, HttpContent owner) : ReadOnlyStream
     {
         private long _read;
         public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -331,9 +328,5 @@ public sealed class MonochromeStreamingCapabilityAdapter(
             return read;
         }
         protected override void Dispose(bool disposing) { if (disposing) owner.Dispose(); base.Dispose(disposing); }
-        public override void Flush() => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

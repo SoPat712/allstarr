@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
+using allstarr.Services.Common;
 using static allstarr.Core.ListeningHistory.ListeningHistoryExportFields;
 
 namespace allstarr.Core.ListeningHistory;
@@ -260,17 +261,9 @@ public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
                value[prefix.Length..].All(character => character is >= '0' and <= '9' or >= 'A' and <= 'Z' or >= 'a' and <= 'z');
     }
 
-    private sealed class ArchiveEntryStream(Stream source, ExpandedBudget budget) : Stream
+    private sealed class ArchiveEntryStream(Stream source, ExpandedBudget budget) : ReadOnlyStream
     {
         public override bool CanRead => source.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
 
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
 
@@ -289,11 +282,6 @@ public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
             if (budget.Bytes > MaximumExpandedBytes) throw ArchiveLimit();
             return read;
         }
-
-        public override void Flush() => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class ExpandedBudget

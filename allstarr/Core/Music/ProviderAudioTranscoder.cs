@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using allstarr.Providers.Contracts;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Music;
 
@@ -216,7 +217,7 @@ public static class ProviderAudioTranscoder
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => Task.CompletedTask;
     }
 
-    private sealed class ConversionStream : Stream
+    private sealed class ConversionStream : ReadOnlyStream
     {
         private readonly Process process;
         private readonly HttpContent owner;
@@ -427,10 +428,6 @@ public static class ProviderAudioTranscoder
         }
 
         public override bool CanRead => !closed;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (buffer.IsEmpty) return 0;
@@ -455,10 +452,6 @@ public static class ProviderAudioTranscoder
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
         protected override void Dispose(bool disposing) { if (disposing) CleanupAsync().GetAwaiter().GetResult(); base.Dispose(disposing); }
         public override async ValueTask DisposeAsync() { await CleanupAsync(); GC.SuppressFinalize(this); }
-        public override void Flush() => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static async Task<(bool Streamable, byte[] Prefix)> ReadMoviePrefixAsync(Stream source, CancellationToken token)

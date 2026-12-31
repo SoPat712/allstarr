@@ -1,4 +1,5 @@
 using System.Net;
+using allstarr.Services.Common;
 
 namespace allstarr.Providers.ArtistGrid;
 
@@ -41,14 +42,11 @@ internal sealed class ArtistGridAudioContent : HttpContent
         base.Dispose(disposing);
     }
 
-    private sealed class AudioReadStream(Stream inner, long maximumBytes) : Stream
+    private sealed class AudioReadStream(Stream inner, long maximumBytes) : ReadOnlyStream
     {
         private readonly CancellationTokenSource _lifetime = new(TimeSpan.FromMinutes(10));
         private long _read;
         public override bool CanRead => inner.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
         public override long Position { get => _read; set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) =>
             ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
@@ -78,8 +76,5 @@ internal sealed class ArtistGridAudioContent : HttpContent
         }
 
         public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

@@ -10,6 +10,7 @@ using allstarr.Providers.Contracts;
 using allstarr.Core.Downloads;
 using allstarr.Providers.Spotify;
 using SkiaSharp;
+using allstarr.Services.Common;
 
 namespace allstarr.Providers.Extensions;
 
@@ -605,14 +606,12 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter :
         return new HttpResponseMessage(status) { Content = content };
     }
 
-    private sealed class BoundedReadStream(Stream inner, long length) : Stream
+    private sealed class BoundedReadStream(Stream inner, long length) : ReadOnlyStream
     {
         private int disposed;
         private readonly long contentLength = length;
         private long remaining = length;
         public override bool CanRead => inner.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
         public override long Length => contentLength;
         public override long Position { get => contentLength - remaining; set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count)
@@ -644,9 +643,6 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter :
             GC.SuppressFinalize(this);
         }
         public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
 

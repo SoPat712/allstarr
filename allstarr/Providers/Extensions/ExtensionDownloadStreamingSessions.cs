@@ -1,5 +1,6 @@
 using System.Net;
 using allstarr.Providers.Contracts;
+using allstarr.Services.Common;
 
 namespace allstarr.Providers.Extensions;
 
@@ -351,11 +352,9 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
         }
     }
 
-    private sealed class ListenerStream(Stream inner, IDisposable listener) : Stream
+    private sealed class ListenerStream(Stream inner, IDisposable listener) : ReadOnlyStream
     {
         public override bool CanRead => inner.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
         public override long Length => inner.Length;
         public override long Position { get => inner.Position; set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
@@ -373,8 +372,5 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
             GC.SuppressFinalize(this);
         }
         public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

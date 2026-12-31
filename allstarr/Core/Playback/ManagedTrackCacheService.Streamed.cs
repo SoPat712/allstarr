@@ -1,6 +1,7 @@
 using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using Microsoft.Win32.SafeHandles;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Playback;
 
@@ -70,7 +71,7 @@ public sealed partial class ManagedTrackCacheService
     }
 
     /// <summary>Reads a copy at its own position.</summary>
-    private sealed class StreamedCopyReader : Stream
+    private sealed class StreamedCopyReader : ReadOnlyStream
     {
         private readonly StreamedCopy copy;
         private int disposed;
@@ -83,7 +84,6 @@ public sealed partial class ManagedTrackCacheService
 
         public override bool CanRead => true;
         public override bool CanSeek => true;
-        public override bool CanWrite => false;
         public override long Length => copy.Length;
         public override long Position { get; set; }
 
@@ -111,7 +111,5 @@ public sealed partial class ManagedTrackCacheService
         }
 
         public override void Flush() { }
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

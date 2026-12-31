@@ -1,14 +1,12 @@
+using allstarr.Services.Common;
+
 namespace allstarr.Core.Protocols;
 
 // Verify a bounded prefix before committing response headers, then replay it without buffering the song.
-internal sealed class PrefetchedStream(Stream source, HttpContent owner, ReadOnlyMemory<byte> prefix) : Stream
+internal sealed class PrefetchedStream(Stream source, HttpContent owner, ReadOnlyMemory<byte> prefix) : ReadOnlyStream
 {
     private int position;
     public override bool CanRead => source.CanRead;
-    public override bool CanSeek => false;
-    public override bool CanWrite => false;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
 
     public static async Task<bool> PrepareAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
@@ -79,10 +77,6 @@ internal sealed class PrefetchedStream(Stream source, HttpContent owner, ReadOnl
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
         ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-    public override void Flush() => throw new NotSupportedException();
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     protected override void Dispose(bool disposing)
     {
         if (disposing) owner.Dispose();

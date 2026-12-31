@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using allstarr.Services.Common;
 
 namespace allstarr.Providers.Extensions;
 
@@ -7,7 +8,7 @@ namespace allstarr.Providers.Extensions;
 /// One file read range by range, for extensions that ask for it with <c>chunked</c>: some media servers slow down or
 /// refuse a request for a whole song. A range that breaks off is asked for again from the byte it stopped at.
 /// </summary>
-internal sealed class ExtensionRangedDownload : Stream
+internal sealed class ExtensionRangedDownload : ReadOnlyStream
 {
     private const int Attempts = 3;
     private static readonly TimeSpan Stalled = TimeSpan.FromSeconds(15);
@@ -92,14 +93,9 @@ internal sealed class ExtensionRangedDownload : Stream
     }
 
     public override bool CanRead => true;
-    public override bool CanSeek => false;
-    public override bool CanWrite => false;
     public override long Length => TotalLength;
     public override long Position { get => position; set => throw new NotSupportedException(); }
     public override int Read(byte[] buffer, int offset, int count) =>
         ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
     public override void Flush() { }
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

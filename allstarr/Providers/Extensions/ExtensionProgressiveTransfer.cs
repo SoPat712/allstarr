@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using Acornima;
 using Acornima.Ast;
+using allstarr.Services.Common;
 
 namespace allstarr.Providers.Extensions;
 
@@ -293,7 +294,7 @@ internal sealed partial class ExtensionProgressiveTransfer(TimeProvider clock, b
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => Task.CompletedTask;
     }
 
-    private sealed class GrowingStream : Stream
+    private sealed class GrowingStream : ReadOnlyStream
     {
         private readonly ExtensionProgressiveTransfer owner;
         private readonly FileStream file;
@@ -359,14 +360,9 @@ internal sealed partial class ExtensionProgressiveTransfer(TimeProvider clock, b
         }
         public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
         public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
         public override long Length => length ?? throw new NotSupportedException();
         public override long Position { get => file.Position; set => throw new NotSupportedException(); }
         protected override void Dispose(bool disposing) { if (disposing) file.Dispose(); base.Dispose(disposing); }
         public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

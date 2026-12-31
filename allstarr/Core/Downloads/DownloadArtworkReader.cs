@@ -4,6 +4,7 @@ using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.NewReleases;
 using allstarr.Services.Local;
+using allstarr.Services.Common;
 using AudioTagReader = TagLib.File;
 
 namespace allstarr.Core.Downloads;
@@ -95,7 +96,7 @@ public sealed class DownloadArtworkReader(IProtocolProviderGateway gateway, IMed
         return null;
     }
 
-    private sealed class ArtworkTagFile(string path, CancellationToken token) : Stream, TagLib.File.IFileAbstraction
+    private sealed class ArtworkTagFile(string path, CancellationToken token) : ReadOnlyStream, TagLib.File.IFileAbstraction
     {
         private readonly FileStream source = System.IO.File.OpenRead(path);
         private int remaining = MaximumBytes;
@@ -105,7 +106,6 @@ public sealed class DownloadArtworkReader(IProtocolProviderGateway gateway, IMed
         public void CloseStream(Stream stream) { }
         public override bool CanRead => true;
         public override bool CanSeek => true;
-        public override bool CanWrite => false;
         public override long Length => source.Length;
         public override long Position { get => source.Position; set => source.Position = value; }
         public override long Seek(long offset, SeekOrigin origin) => source.Seek(offset, origin);
@@ -117,9 +117,6 @@ public sealed class DownloadArtworkReader(IProtocolProviderGateway gateway, IMed
             remaining -= read;
             return read;
         }
-        public override void Flush() => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         protected override void Dispose(bool disposing)
         {
             if (disposing) source.Dispose();
