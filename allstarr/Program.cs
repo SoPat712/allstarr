@@ -757,6 +757,7 @@ builder.Services.AddSingleton<MusicCatalogMerge>();
 builder.Services.AddSingleton<StreamingArtistCatalog>();
 builder.Services.AddSingleton<ArtistServicePages>();
 builder.Services.AddSingleton<EmptyServiceArtists>();
+builder.Services.AddSingleton<LibraryRadio>();
 builder.Services.AddSingleton<UnplayableSongs>();
 builder.Services.AddSingleton<ILibrarySpellings, LibrarySpellings>();
 

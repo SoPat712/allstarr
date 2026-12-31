@@ -51,6 +51,7 @@ public partial class JellyfinController : ControllerBase
     private readonly MusicSearchService _musicSearch;
     private readonly ProviderStreamOpener _streamOpener;
     private readonly MusicMixService _musicMix;
+    private readonly LibraryRadio _libraryRadio;
     private readonly JellyfinProxyService _proxyService;
     private readonly JellyfinSessionManager _sessionManager;
     private readonly IProtocolLyricsResolver _protocolLyricsResolver;
@@ -85,6 +86,7 @@ public partial class JellyfinController : ControllerBase
         MusicSearchService musicSearch,
         ProviderStreamOpener streamOpener,
         MusicMixService musicMix,
+        LibraryRadio libraryRadio,
         JellyfinProxyService proxyService,
         JellyfinSessionManager sessionManager,
         IApplicationCache cache,
@@ -123,6 +125,7 @@ public partial class JellyfinController : ControllerBase
         _musicSearch = musicSearch;
         _streamOpener = streamOpener;
         _musicMix = musicMix;
+        _libraryRadio = libraryRadio;
         _proxyService = proxyService;
         _sessionManager = sessionManager;
         _protocolLyricsResolver = protocolLyricsResolver;
@@ -614,11 +617,13 @@ public partial class JellyfinController : ControllerBase
     private JellyfinNativeMusicSearch MixNativeSearch()
     {
         var context = HttpContext.RequireProtocolExecutionContext();
+        // A read the answer no longer waits for can outlive the request, whose own headers are then used for another one.
+        var headers = new HeaderDictionary(Request.Headers.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase));
         return new JellyfinNativeMusicSearch(
             _ => Task.FromResult<(JsonDocument?, int)>((null, 200)),
             (id, token) => _proxyService.GetJsonAsync(
                 JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
-                null, Request.Headers, token));
+                null, headers, token));
     }
 
     private async Task<List<Dictionary<string, object?>>> ProjectMixSongsAsync(IReadOnlyList<Song> songs)
@@ -686,17 +691,7 @@ public partial class JellyfinController : ControllerBase
             }
         }
 
-        // Native mixes remain transparent relays, including route shape and query parameters.
-        var endpoint = Request.Path.Value!.TrimStart('/');
-
-        if (Request.QueryString.HasValue)
-        {
-            endpoint = $"{endpoint}{Request.QueryString.Value}";
-        }
-
-        var (result, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
-
-        return HandleProxyResponse(result, statusCode);
+        return await GetLibraryInstantMixAsync(itemId, limit);
     }
 
     [HttpGet("MusicGenres/InstantMix")]

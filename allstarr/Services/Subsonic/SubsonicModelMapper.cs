@@ -93,8 +93,8 @@ public class SubsonicModelMapper
         return (songs, albums, artists);
     }
 
-    /// <summary>Reads the songs of a successful native getTopSongs answer; null when it is not one.</summary>
-    public List<object>? ParseTopSongs(byte[] body, string? contentType)
+    /// <summary>The songs of an answer such as <c>topSongs</c>, or null when it isn't a readable successful one.</summary>
+    public List<object>? ParseSongList(byte[] body, string? contentType, string element)
     {
         try
         {
@@ -104,16 +104,16 @@ public class SubsonicModelMapper
                 using var document = JsonDocument.Parse(content);
                 if (!document.RootElement.TryGetProperty("subsonic-response", out var response) ||
                     !response.TryGetProperty("status", out var status) || status.GetString() != "ok" ||
-                    !response.TryGetProperty("topSongs", out var topSongs)) return null;
-                return topSongs.TryGetProperty("song", out var songs) && songs.ValueKind == JsonValueKind.Array
+                    !response.TryGetProperty(element, out var listed)) return null;
+                return listed.TryGetProperty("song", out var songs) && songs.ValueKind == JsonValueKind.Array
                     ? songs.EnumerateArray().Select(song => _responseBuilder.ConvertSubsonicJsonElement(song, true)).ToList()
                     : [];
             }
             var xml = XDocument.Parse(content);
             var ns = xml.Root?.GetDefaultNamespace() ?? XNamespace.None;
-            var top = xml.Root?.Element(ns + "topSongs");
-            if (xml.Root?.Attribute("status")?.Value != "ok" || top == null) return null;
-            return top.Elements(ns + "song").Select(song => (object)_responseBuilder.ConvertSubsonicXmlElement(song, "song")).ToList();
+            var list = xml.Root?.Element(ns + element);
+            if (xml.Root?.Attribute("status")?.Value != "ok" || list == null) return null;
+            return list.Elements(ns + "song").Select(song => (object)_responseBuilder.ConvertSubsonicXmlElement(song, "song")).ToList();
         }
         catch (Exception error) when (error is JsonException or System.Xml.XmlException)
         {

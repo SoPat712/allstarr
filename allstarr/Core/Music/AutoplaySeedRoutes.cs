@@ -1,8 +1,10 @@
 using System.Text.Json;
 using allstarr.Providers.Contracts;
+using allstarr.Core.ClientApi;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -10,7 +12,11 @@ using Microsoft.Extensions.Caching.Memory;
 namespace allstarr.Core.Music;
 
 /// <summary>A library song that may seed a service radio: its media server id and what identifies the recording.</summary>
-public sealed record AutoplayLibrarySeed(string Source, Guid? Recording, string Title, string Artist, string? Isrc);
+public sealed record AutoplayLibrarySeed(string Source, Guid? Recording, string Title, string Artist, string? Isrc)
+{
+    /// <summary>The song as the library knows it, under the id of its copy at a service.</summary>
+    public Song AsSong(string id) => new() { Id = id, Title = Title, Artist = Artist, Isrc = Isrc, CanonicalRecordingId = Recording };
+}
 
 /// <summary>A service song, named by its service and the service's own id.</summary>
 public sealed record AutoplayServiceSong(string Provider, string ExternalId)
@@ -31,7 +37,7 @@ public sealed class AutoplaySeedRoutes(IDbContextFactory<AllstarrDbContext> fact
     /// <summary>
     /// The service song each library seed can stand for, keyed by its media server id; seeds with none are left out.
     /// Reads every seed's library row and linked copies in one database visit. With <paramref name="search"/>, a seed
-    /// with no stored copy is looked for at the listener's first automatic service.
+    /// with no copy at one of the listener's automatic services is looked for at the first of them.
     /// </summary>
     public async Task<IReadOnlyDictionary<string, AutoplayServiceSong>> FindAsync(ProtocolExecutionContext context,
         IReadOnlyList<AutoplayLibrarySeed> seeds, bool search, CancellationToken token)
@@ -52,14 +58,35 @@ public sealed class AutoplaySeedRoutes(IDbContextFactory<AllstarrDbContext> fact
         foreach (var seed in unknown)
         {
             var found = stored.GetValueOrDefault(seed.Source) ?? [];
-            if (found.Length == 0 && !search) continue; // Not searched for: a later search may still find a copy.
-            if (found.Length == 0 && await SearchAsync(context, automatic, seed, token) is { } match) found = [match];
+            var song = Usable(found, automatic);
+            // A song may only be linked to the service its playlist came from, which can't play it.
+            if (song == null)
+            {
+                if (!search) continue; // Not searched for: a later search may still find a copy.
+                song = await SearchAsync(context, automatic, seed, token);
+                if (song != null) found = [song];
+            }
             cache.Set(Key(user.Value, seed.Source), found, new MemoryCacheEntryOptions
-            { Size = 1, AbsoluteExpirationRelativeToNow = found.Length > 0 ? Found : NotFound });
-            if (Usable(found, automatic) is { } song) result[seed.Source] = song;
+            { Size = 1, AbsoluteExpirationRelativeToNow = song != null ? Found : NotFound });
+            if (song != null) result[seed.Source] = song;
         }
         return result;
     }
+
+    /// <summary>A library song by its media server id, or null when the id isn't a song in the library.</summary>
+    public async Task<AutoplayLibrarySeed?> SeedAsync(ProtocolExecutionContext context, string id, CancellationToken token)
+    {
+        var user = context.Actor?.EffectiveUserId;
+        var spellings = LibraryItemAccess.Spellings(id).ToArray();
+        await using var db = await factory.CreateDbContextAsync(token);
+        return await db.LibraryTracks.AsNoTracking().Where(item => spellings.Contains(item.BackendItemId) &&
+                item.BackendInstanceId == context.BackendInstanceId && item.IndexedAt != LibraryTrackRecord.Gone)
+            .OrderByDescending(item => item.OwnerUserId == user)
+            .Select(item => new AutoplayLibrarySeed(item.BackendItemId, item.CanonicalRecordingId, item.Title, item.Artist, item.Isrc))
+            .FirstOrDefaultAsync(token);
+    }
+
+    public bool HasAutomaticService(ProtocolExecutionContext context) => AutomaticProviders(context).Count > 0;
 
     /// <summary>Something an autoplay worked out for this listener and wants to read again on its next page.</summary>
     internal bool TryRemembered<T>(string key, out T value) where T : class

@@ -21,6 +21,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("tag")]
     [InlineData("recording")]
     [InlineData("search")]
+    [InlineData("elsewhere")]
     public async Task ClientApiV2_AutoplayLibrarySeedUsesItsServiceCopyRadioWithLibraryCopiesAndInstantMixBlended(string route)
     {
         var seedSong = AutoplaySeedSong("seedsong", "Seed Song", "Seed Artist", "USSEE1200001");
@@ -30,7 +31,7 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(value => value.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seedsong", It.IsAny<int>()))
             .ReturnsAsync([owned, service]);
         gateway.Setup(value => value.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), It.IsAny<int>()))
-            .ReturnsAsync(ProviderOutcome<IReadOnlyList<Song>>.Success(route == "search" ? [seedSong] : []));
+            .ReturnsAsync(ProviderOutcome<IReadOnlyList<Song>>.Success(route is "search" or "elsewhere" ? [seedSong] : []));
         using var factory = AutoplaySeedLibraryFactory(new()
         {
             ["seed"] = ["seed", "mixA"]
@@ -39,7 +40,10 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         var recording = await SeedClientDetailsAsync(factory, "listener", "servicesong", personal: false);
         await StoreAutoplaySongAsync(factory, service);
-        var seedRecording = route == "recording" ? await SeedClientDetailsAsync(factory, "listener", "seedsong", personal: false) : (Guid?)null;
+        var seedRecording = route is "recording" or "elsewhere"
+            ? await SeedClientDetailsAsync(factory, "listener", "seedsong", personal: false) : (Guid?)null;
+        // The song came from a playlist of a service that can't be searched or played.
+        if (route == "elsewhere") await MoveIdentityAsync(factory, seedRecording!.Value, "spotify");
         await SeedAutoplayLibraryAsync(factory, ("seed", "USSEE1200001", seedRecording, route == "tag" ? """{"Deezer":"seedsong"}""" : "{}"),
             ("owned1", "USOWN1200001", null, "{}"), ("mixA", null, null, "{}"));
 
@@ -55,7 +59,14 @@ public sealed partial class ProtocolRouteFixtureTests
         var next = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/tracks/seed/autoplay?limit=3&cursor=" + page["next"]!.GetValue<string>()))!;
         Assert.DoesNotContain("Seed Song", AutoplayTitles(next));
         gateway.Verify(value => value.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), It.IsAny<int>()),
-            route == "search" ? Times.Once() : Times.Never());
+            route is "search" or "elsewhere" ? Times.Once() : Times.Never());
+    }
+
+    private static async Task MoveIdentityAsync(ProtocolFactory factory, Guid recording, string provider)
+    {
+        await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
+        await db.ProviderTrackIdentities.Where(item => item.CanonicalRecordingId == recording)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.ProviderId, provider));
     }
 
     [Theory]
@@ -330,6 +341,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Id = id,
             Type = "Audio",
             Name = id == "owned1" ? "Owned Song" : id == "mixA" ? "Mix Song" : id == "seed" ? "Seed Song" : AutoplaySeedName(id) + " song",
+            Artists = new[] { id == "owned1" ? "Other Artist" : AutoplaySeedName(id) + " artist" },
             ArtistItems = new[] { new { Id = "artist-" + id, Name = id == "owned1" ? "Other Artist" : AutoplaySeedName(id) + " artist" } },
             OfficialRating = "Clean"
         };

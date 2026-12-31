@@ -53,6 +53,32 @@ public partial class JellyfinController
             resourceType, externalId, itemId, limit, native, HttpContext.RequestAborted);
     }
 
+    // Jellyfin's own mix, asked with the app's route and query, with new songs from the services when it starts from a song.
+    // Every other mix is passed on as it is.
+    private async Task<IActionResult> GetLibraryInstantMixAsync(string itemId, int limit)
+    {
+        var context = HttpContext.RequireProtocolExecutionContext();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+        var reading = _proxyService.GetJsonAsync($"{Request.Path.Value!.TrimStart('/')}{Request.QueryString.Value}", null, Request.Headers);
+        var adding = _libraryRadio.NewSongsAsync(context, itemId, limit, MixNativeSearch(), stop.Token);
+        try
+        {
+            var (result, status) = await reading;
+            if (status != StatusCodes.Status200OK || result == null || !result.RootElement.TryGetProperty("Items", out var items) ||
+                items.ValueKind != JsonValueKind.Array || await adding is not { } added) return HandleProxyResponse(result, status);
+            _radioKeepable = added.Complete && added.Count > 0;
+            if (added.Count == 0) return HandleProxyResponse(result, status);
+            using (result)
+            {
+                var own = items.EnumerateArray().Select(item => ToNativeSearchItem(item.Deserialize<Dictionary<string, object?>>() ?? []))
+                    .OfType<NativeMusicItem<Dictionary<string, object?>>>().ToArray();
+                return CreateProtocolResponse(_interactionProtocolAdapter.ShapeInstantMix(
+                    LibraryRadio.Blend(own, added, Math.Max(limit, own.Length)).Select(RenderSearchEntry).ToList()));
+            }
+        }
+        finally { await stop.CancelAsync(); }
+    }
+
     private async Task<IActionResult> ReadRecommendationAsync(string itemId, int limit, string? fields, string? userId,
         string kind, Func<Task<IActionResult>> read)
     {

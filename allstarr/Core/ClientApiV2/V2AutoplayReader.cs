@@ -451,10 +451,10 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
 
     // Autoplay goes on after the seed the listener already has, so its radio neither checks nor leads with the seed.
     private async Task<(Candidate[] Found, bool Complete)> RadioAsync(IHeaderDictionary headers, ProtocolExecutionContext context, string provider, string externalId,
-        string publicId)
+        string publicId, Song? known = null)
     {
         var radio = await mixes.RadioAsync(context, provider, "song", externalId, publicId, 50, new NativeSearch(headers, context, jellyfin),
-            continuation: true);
+            continuation: true, known: known);
         return (radio.Select(row => (row.Native?.Id ?? row.Song?.Id) is { } id
                 ? new Candidate(id, row.Song?.Title ?? row.Origin?.Title ?? row.Native?.Name, row.Song?.Artist ?? row.Origin?.Artist ?? row.Native?.ArtistText,
                     row.Song?.Isrc ?? row.Origin?.Isrc)
@@ -572,7 +572,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
             // The radio and similar songs keep what they gathered when the budget runs out rather than failing.
             var gathering = Bounded(page, budget, CancellationToken.None);
             var (result, complete) = !found.TryGetValue(seed.Source, out var song) ? ([], true)
-                : stage == 0 ? await RadioAsync(headers, gathering, song.Provider, song.ExternalId, song.Id)
+                : stage == 0 ? await RadioAsync(headers, gathering, song.Provider, song.ExternalId, song.Id, seed.AsSong(song.Id))
                     : ((await SimilarAsync(gathering, song.Provider, song.ExternalId, song.Id)).ToArray(), true);
             // A list cut short is kept only briefly, so a later page soon asks the service again.
             routes.Remember(key, result, Kept(result, complete && clock.GetUtcNow() < budget));

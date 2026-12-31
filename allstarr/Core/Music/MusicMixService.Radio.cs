@@ -25,12 +25,13 @@ public sealed partial class MusicMixService : IDisposable
     /// <summary>
     /// A radio from a service song, album or artist. A seed that search wouldn't list is resolved first, which can take
     /// seconds; with <paramref name="continuation"/> it is neither checked nor put first, and its copies are left out.
+    /// A song that is already <paramref name="known"/> isn't asked for at its service, which may not answer or not have it.
     /// The answer says whether it is complete, so nothing keeps a radio that was cut short.
     /// </summary>
     public async Task<MusicRadio<TPayload>> RadioAsync<TPayload>(
         ProtocolExecutionContext context, string providerId, string resourceType, string externalId,
         string publicId, int limit, INativeMusicSearch<TPayload> native, CancellationToken cancellationToken = default,
-        bool continuation = false)
+        bool continuation = false, Song? known = null)
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, cancellationToken);
         caller.Token.ThrowIfCancellationRequested();
@@ -60,6 +61,7 @@ public sealed partial class MusicMixService : IDisposable
             PublicId = publicId,
             Limit = limit,
             Continuation = continuation,
+            SeedSong = known,
             Clock = clock,
             Started = started,
             Deadline = deadline,
@@ -105,7 +107,11 @@ public sealed partial class MusicMixService : IDisposable
         {
             run.BudgetCanceled = true;
         }
-        catch (Exception) when (!token.IsCancellationRequested) { run.Failed = true; }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            logger?.LogInformation("A radio could not read what it starts from at {ProviderId} ({ErrorType})", providerId, error.GetType().Name);
+            run.Failed = true;
+        }
 
         var accepted = run.Taken.Select(item => item.Song).ToList();
         var result = run.Taken.Select(item => item.Row).ToList();
@@ -232,21 +238,25 @@ public sealed partial class MusicMixService : IDisposable
     {
         if (resourceType == "song")
         {
-            Song? seed;
-            using (RequestTiming.Current?.Stage("sources")) seed = await providers.GetSongAsync(run.Context, run.ProviderId, run.ExternalId).WaitAsync(run.Token);
+            var seed = run.SeedSong;
+            if (seed == null)
+                using (RequestTiming.Current?.Stage("sources")) seed = await providers.GetSongAsync(run.Context, run.ProviderId, run.ExternalId).WaitAsync(run.Token);
             if (seed == null) return false;
             run.SeedArtist = seed.Artist;
+            run.SeedSong = seed;
             // The song the radio starts from still leads, and only when it plays; but its check, which for a download
             // source resolves a stream and could use the whole budget, runs alongside the other songs' reads.
-            run.Candidates.Add(seed);
-            run.SeedSong = seed;
-            run.Leads = [seed.Id];
             if (!run.Continuation)
+            {
+                run.Candidates.Add(seed);
+                run.Leads = [seed.Id];
                 run.SeedCheck = run.Context.Policy?.Includes(seed) == false ? Task.FromResult<MusicSearchEntry<TPayload>?>(null)
                     : CheckSeedAsync(run, seed);
+            }
             // The service's own similar songs and the Last.fm, ListenBrainz or Deezer suggestions are read side by
             // side, so a slow or cooling-down source leaves the songs the others found rather than the seed alone.
-            await GatherAsync(run, AddSimilarAsync(run, run.ProviderId, run.ExternalId, 0), AddSuggestedAsync(run, seed, 1));
+            await GatherAsync(run, run.ExternalId.Length == 0 ? Task.CompletedTask : AddSimilarAsync(run, run.ProviderId, run.ExternalId, 0),
+                AddSuggestedAsync(run, seed, 1));
         }
         else if (resourceType == "album")
         {
@@ -560,7 +570,7 @@ public sealed partial class MusicMixService : IDisposable
 
     // A mix has a song once: its clean and explicit versions, and its copies on two albums, are different recordings to
     // the services, but the same song to somebody listening. A live version or a remix says so in its title.
-    private static bool SameRadioSong(Song left, Song right) => SameRadioRecording(left, right) ||
+    internal static bool SameRadioSong(Song left, Song right) => SameRadioRecording(left, right) ||
         FuzzyMatcher.NormalizeForMatching(left.Title) is { Length: > 0 } title && title == FuzzyMatcher.NormalizeForMatching(right.Title) &&
         FuzzyMatcher.SplitCredits(left.Artist).FirstOrDefault() is { } artist &&
         MusicCatalogMerge.LeadArtistMatches(right.Artist, FuzzyMatcher.NormalizeForMatching(artist));

@@ -54,6 +54,7 @@ public partial class SubsonicController : ControllerBase
     private readonly MusicSearchService _musicSearch;
     private readonly ProviderStreamOpener _streamOpener;
     private readonly MusicMixService _musicMix;
+    private readonly LibraryRadio _libraryRadio;
     private readonly MusicCatalogMerge _catalogMerge;
     private readonly ILibraryIndexService? _libraryIndex;
     private readonly FavoriteViewReader? _favoriteViews;
@@ -79,6 +80,7 @@ public partial class SubsonicController : ControllerBase
         MusicSearchService musicSearch,
         ProviderStreamOpener streamOpener,
         MusicMixService musicMix,
+        LibraryRadio libraryRadio,
         MusicCatalogMerge catalogMerge,
         IFavoriteActionPipeline? favoriteActions = null,
         IPlaybackSignalPipeline? playbackSignals = null,
@@ -115,6 +117,7 @@ public partial class SubsonicController : ControllerBase
         _musicSearch = musicSearch;
         _streamOpener = streamOpener;
         _musicMix = musicMix;
+        _libraryRadio = libraryRadio;
         _catalogMerge = catalogMerge;
 
         if (string.IsNullOrWhiteSpace(_subsonicSettings.Url))
@@ -429,7 +432,7 @@ public partial class SubsonicController : ControllerBase
             : _responseBuilder.ConvertSongToXml(song, ns);
     }
 
-    // Provider seeds get a mix from the shared mix owner; native seeds keep the backend's answer.
+    // Provider seeds get a mix from the shared mix owner; library songs get the backend's answer with new songs added.
     [HttpGet, HttpPost]
     [Route("rest/getSimilarSongs")]
     [Route("rest/getSimilarSongs.view")]
@@ -446,16 +449,12 @@ public partial class SubsonicController : ControllerBase
         var format = parameters.GetValueOrDefault("f", "xml");
         var id = parameters.GetValueOrDefault("id", "");
         var (isExternal, provider, type, externalId) = _localLibraryService.ParseExternalId(id);
-        if (!isExternal || type is not ("song" or "album" or "artist"))
-        {
-            var relayEndpoint = Request.Path.Value?.TrimStart('/') ?? $"rest/get{char.ToUpperInvariant(element[0])}{element[1..]}";
-            var relayed = await _proxyService.RelayRawAsync(relayEndpoint, parameters, HttpContext.RequestAborted, Request.Headers);
-            return _relayProtocolAdapter.CreateResult(relayed, $"application/{format}");
-        }
-
         var count = int.TryParse(parameters.GetValueOrDefault("count"), out var requested) && requested > 0
             ? Math.Min(requested, 500)
             : 50;
+        if (!isExternal || type is not ("song" or "album" or "artist"))
+            return await GetLibraryMixAsync(element, parameters, format, id, count);
+
         IReadOnlyList<MusicSearchEntry<object>> entries;
         var native = new SubsonicNativeMusicSearch(_proxyService, _modelMapper, _responseBuilder, parameters, format);
         try
@@ -470,6 +469,29 @@ public partial class SubsonicController : ControllerBase
         }
         var rendered = _modelMapper.RenderSearchResult(new MusicSearchResult<object>(entries, [], []), format == "json");
         return CreateSongListResponse(format, element, rendered.Songs);
+    }
+
+    private async Task<IActionResult> GetLibraryMixAsync(string element, SubsonicRequestParameters parameters, string format, string id, int count)
+    {
+        var relayEndpoint = Request.Path.Value?.TrimStart('/') ?? $"rest/get{char.ToUpperInvariant(element[0])}{element[1..]}";
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+        var relaying = _proxyService.RelayRawAsync(relayEndpoint, parameters, HttpContext.RequestAborted, Request.Headers);
+        var adding = _libraryRadio.NewSongsAsync(CurrentProtocolContext, id, count,
+            new SubsonicNativeMusicSearch(_proxyService, _modelMapper, _responseBuilder, parameters, format), stop.Token);
+        try
+        {
+            var relayed = await relaying;
+            var own = relayed.IsSuccessStatusCode ? _modelMapper.ParseSongList(relayed.Body, relayed.ContentType, element) : null;
+            if (own == null || await adding is not { Count: > 0 } added)
+                return _relayProtocolAdapter.CreateResult(relayed, $"application/{format}");
+
+            var isJson = relayed.ContentType?.Contains("json") == true;
+            var songs = LibraryRadio.Blend(own.Select(song => SubsonicModelMapper.ToNativeItem(song, MusicItemKind.Song)).ToArray(),
+                added, Math.Max(count, own.Count));
+            return CreateSongListResponse(isJson ? "json" : "xml", element,
+                _modelMapper.RenderSearchResult(new MusicSearchResult<object>(songs, [], []), isJson).Songs);
+        }
+        finally { await stop.CancelAsync(); }
     }
 
     // Provider artists have no backend record; answer with the provider's similar artists, or an empty,
@@ -577,7 +599,7 @@ public partial class SubsonicController : ControllerBase
         var providerTask = SearchArtistSongsAsync(artist, Math.Min(Math.Max(count, 20) * 2, 100));
         var native = await nativeTask;
         var providerSongs = await providerTask;
-        var nativeSongs = native.IsSuccessStatusCode ? _modelMapper.ParseTopSongs(native.Body, native.ContentType) : null;
+        var nativeSongs = native.IsSuccessStatusCode ? _modelMapper.ParseSongList(native.Body, native.ContentType, "topSongs") : null;
         var added = nativeSongs == null
             ? []
             : MusicTopSongs.Extend(artist, nativeSongs.Select(SubsonicModelMapper.SongTitle), providerSongs,
