@@ -349,9 +349,10 @@ public class FuzzyMatcherTests
 
     [Theory]
     [InlineData("Khruangbin & Leon Bridges", new[] { "Khruangbin & Leon Bridges", "Khruangbin" })]
+    [InlineData("Lil Nas X, Jack Harlow", new[] { "Lil Nas X, Jack Harlow", "Lil Nas X", "Lil Nas" })]
     [InlineData("Earth, Wind & Fire", new[] { "Earth, Wind & Fire", "Earth" })]
     [InlineData(" Drake ", new[] { "Drake" })]
-    [InlineData("", new[] { "" })]
+    [InlineData("", new string[0])]
     public void ACreditIsLookedUpWholeBeforeItsFirstArtist(string credited, string[] names) =>
         Assert.Equal(names, FuzzyMatcher.ArtistLookupNames(credited));
 

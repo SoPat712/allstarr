@@ -385,10 +385,12 @@ public static partial class FuzzyMatcher
 
     /// <summary>
     /// The names to look a credited artist up by, best first. A song by two artists often carries both in one name ("Khruangbin
-    /// &amp; Leon Bridges") that no artist has, so its first artist follows. A band with such a name is found by the whole of it.
+    /// &amp; Leon Bridges") that no artist has, so its first artist follows. A band with such a name is found by the whole of it,
+    /// and "Lil Nas X, Jack Harlow" by what comes before the comma, because an "x" can also stand between two artists.
     /// </summary>
     public static IEnumerable<string> ArtistLookupNames(string credited) =>
-        SplitCredits(credited).Take(1).Prepend(credited.Trim()).Distinct(StringComparer.OrdinalIgnoreCase);
+        new[] { credited, credited.Split(',', ';')[0] }.Select(name => name.Trim()).Concat(SplitCredits(credited).Take(1))
+            .Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
 
     public static string StripDecorators(string title)
     {
