@@ -1252,16 +1252,7 @@ internal sealed partial class ExtensionSignedSessionClient
         _automaticChallenge = null;
         _pendingForRenewal = false;
         _renewalExpiresAt = null;
-        var temporary = _statePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, _protector.Protect(JsonSerializer.Serialize(record)));
-            File.Move(temporary, _statePath, overwrite);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        ExtensionStateFile.Write(_statePath, _protector.Protect(JsonSerializer.Serialize(record)), overwrite);
     }
 
     // Sessions saved before the time was stored fall back to when the file was last written, which is when the session

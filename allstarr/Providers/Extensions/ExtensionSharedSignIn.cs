@@ -167,16 +167,7 @@ internal sealed class ExtensionSharedSignIn
     private void Save(Saved saved)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, _protector.Protect(JsonSerializer.Serialize(saved)));
-            File.Move(temporary, _path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        ExtensionStateFile.Write(_path, _protector.Protect(JsonSerializer.Serialize(saved)));
         _saved = saved;
     }
 

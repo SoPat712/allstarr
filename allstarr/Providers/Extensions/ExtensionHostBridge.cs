@@ -724,19 +724,5 @@ public partial class ExtensionHostBridge
         }
     }
 
-    private void SaveStorage()
-    {
-        try
-        {
-            var txt = JsonSerializer.Serialize(_storage);
-            var temporary = _storageFile + ".tmp";
-            File.WriteAllText(temporary, txt);
-            File.Move(temporary, _storageFile, true);
-        }
-        catch
-        {
-            try { File.Delete(_storageFile + ".tmp"); } catch { }
-            throw;
-        }
-    }
+    private void SaveStorage() => ExtensionStateFile.Write(_storageFile, JsonSerializer.Serialize(_storage));
 }
