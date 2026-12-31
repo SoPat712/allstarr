@@ -615,7 +615,7 @@ public sealed class ArtistGridCatalog
         var text = Encoding.UTF8.GetString(body).TrimStart('\uFEFF');
         if (!TryParseCsv(text, out var rows) || rows.Count == 0) return false;
         var header = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (var offset = 0; offset < rows[0].Count; offset++)
+        for (var offset = 0; offset < rows[0].Length; offset++)
         {
             var name = rows[0][offset].Trim().ToLowerInvariant();
             if (name.Length > 0 && !header.TryAdd(name, offset)) return false;
@@ -952,61 +952,13 @@ public sealed class ArtistGridCatalog
         return new TimeSpan(hours, minutes, seconds);
     }
 
-    private static bool TryParseCsv(string text, out List<List<string>> rows)
+    private static bool TryParseCsv(string text, out List<string[]> rows)
     {
         rows = [];
-        var row = new List<string>();
-        var field = new StringBuilder();
-        var quoted = false;
-        var atFieldStart = true;
-        for (var index = 0; index < text.Length; index++)
+        using var reader = new StringReader(text);
+        while (CsvRecords.Read(reader, out var unclosedQuote) is { } row)
         {
-            var character = text[index];
-            if (quoted)
-            {
-                if (character == '"')
-                {
-                    if (index + 1 < text.Length && text[index + 1] == '"')
-                    {
-                        field.Append('"');
-                        index++;
-                    }
-                    else quoted = false;
-                }
-                else field.Append(character);
-                continue;
-            }
-
-            if (character == '"' && atFieldStart)
-            {
-                quoted = true;
-                atFieldStart = false;
-            }
-            else if (character == ',')
-            {
-                row.Add(field.ToString());
-                field.Clear();
-                atFieldStart = true;
-            }
-            else if (character is '\r' or '\n')
-            {
-                if (character == '\r' && index + 1 < text.Length && text[index + 1] == '\n') index++;
-                row.Add(field.ToString());
-                field.Clear();
-                if (row.Any(value => value.Length > 0)) rows.Add(row);
-                row = [];
-                atFieldStart = true;
-            }
-            else
-            {
-                field.Append(character);
-                atFieldStart = false;
-            }
-        }
-        if (quoted) return false;
-        if (field.Length > 0 || row.Count > 0)
-        {
-            row.Add(field.ToString());
+            if (unclosedQuote) return false;
             if (row.Any(value => value.Length > 0)) rows.Add(row);
         }
         return true;

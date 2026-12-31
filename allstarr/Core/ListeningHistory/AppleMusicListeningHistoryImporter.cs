@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
+using allstarr.Services.Common;
 using static allstarr.Core.ListeningHistory.ListeningHistoryExportFields;
 
 namespace allstarr.Core.ListeningHistory;
@@ -126,7 +127,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         CancellationToken cancellationToken)
     {
         using var reader = new StringReader(csv);
-        var header = ReadRecord(reader) ?? throw new ListeningHistoryImportException(
+        var header = CsvRecords.Read(reader, out _) ?? throw new ListeningHistoryImportException(
             "history_import_csv_invalid", "The Apple Music play log is empty.");
         var columns = header.Select((name, index) => (name: name.Trim(), index))
             .GroupBy(column => column.name, StringComparer.OrdinalIgnoreCase)
@@ -138,7 +139,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
             columns.TryGetValue(name, out var index) && index < record.Length && record[index].Trim() is { Length: > 0 } value ? value : null;
         var plays = new List<Play>();
         long lines = 0;
-        while (ReadRecord(reader) is { } record)
+        while (CsvRecords.Read(reader, out _) is { } record)
         {
             cancellationToken.ThrowIfCancellationRequested();
             // The log also holds start and lyric events; a play is one PLAY_END row.
@@ -280,7 +281,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         private void ReadDaily(string csv)
         {
             using var reader = new StringReader(csv);
-            var header = ReadRecord(reader);
+            var header = CsvRecords.Read(reader, out _);
             if (header == null) return;
             var columns = header.Select((name, index) => (name: name.Trim(), index))
                 .GroupBy(column => column.name, StringComparer.OrdinalIgnoreCase)
@@ -288,7 +289,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
             if (!columns.TryGetValue("Date Played", out var dateColumn) || !columns.TryGetValue("Track Description", out var descriptionColumn)) return;
             var hoursColumn = columns.TryGetValue("Hours", out var hoursIndex) ? hoursIndex : -1;
             var idColumn = columns.TryGetValue("Track Identifier", out var id) ? id : -1;
-            while (ReadRecord(reader) is { } record)
+            while (CsvRecords.Read(reader, out _) is { } record)
             {
                 if (record.Length <= Math.Max(dateColumn, descriptionColumn)) continue;
                 var description = record[descriptionColumn].Trim();
@@ -368,54 +369,6 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
     {
         var id = value?.Trim();
         return id is { Length: > 0 and <= 20 } && id.All(char.IsAsciiDigit) && id != "0" ? id : null;
-    }
-
-    // RFC 4180 records: quoted fields may hold commas, doubled quotes and line breaks.
-    private static string[]? ReadRecord(TextReader reader)
-    {
-        var fields = new List<string>();
-        var field = new StringBuilder();
-        var quoted = false;
-        var any = false;
-        while (true)
-        {
-            var next = reader.Read();
-            if (next < 0)
-            {
-                if (!any) return null;
-                fields.Add(field.ToString());
-                return fields.ToArray();
-            }
-            any = true;
-            var character = (char)next;
-            if (quoted)
-            {
-                if (character != '"') { field.Append(character); continue; }
-                if (reader.Peek() == '"') { reader.Read(); field.Append('"'); continue; }
-                quoted = false;
-                continue;
-            }
-            switch (character)
-            {
-                case '"' when field.Length == 0:
-                    quoted = true;
-                    break;
-                case ',':
-                    fields.Add(field.ToString());
-                    field.Clear();
-                    break;
-                case '\r':
-                    if (reader.Peek() == '\n') reader.Read();
-                    fields.Add(field.ToString());
-                    return fields.ToArray();
-                case '\n':
-                    fields.Add(field.ToString());
-                    return fields.ToArray();
-                default:
-                    field.Append(character);
-                    break;
-            }
-        }
     }
 
     private static bool TryTimestamp(string? value, out DateTimeOffset timestamp) =>
