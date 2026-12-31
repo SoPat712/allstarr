@@ -23,7 +23,7 @@ internal static class AdminUiConfigSections
                 helpText: item.Key == "ChallengeSolver:Url"
                     ? "Optional. Your FlareSolverr or Byparr address, for example http://flaresolverr:8191. Used only for sources that sit behind Cloudflare checks."
                     : item.Key == "ChallengeSolver:TimeoutSeconds" ? "Seconds to wait for the solver. Default: 60."
-                    : item.Key == "Cors:AllowedOrigins" ? "For web apps at another address, such as https://music.example.com; separate addresses with commas. With Jellyfin, empty lets any web app connect, as Jellyfin does, and a list allows only those. With Subsonic, each one must be listed."
+                    : item.Key == "Cors:AllowedOrigins" ? "For web apps at another address, such as https://music.example.com; separate addresses with commas. Empty lets any web app connect, as Jellyfin and Navidrome do; a list allows only those."
                     : "Saved in the data folder. Allstarr restarts after saving this setting."))
             .Append(Field("ODESLI_API_KEY", "Optional song.link API key", "password", "operatorSettings.Odesli:ApiKey",
                 sensitive: true, requiresRestart: true,
