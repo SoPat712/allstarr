@@ -133,28 +133,7 @@ public sealed class ProviderAccountCheckRunner(
         try
         {
             await using var db = await factory.CreateDbContextAsync(token);
-            var accounts = await db.ProviderAccounts.AsNoTracking()
-                .Where(row => row.Enabled && (providerId == null || row.ProviderId == providerId) &&
-                    (accountId == null || row.Id == accountId))
-                .OrderBy(row => row.ProviderId).ThenBy(row => row.Id).ToArrayAsync(token);
-            // Connections the installed extension no longer uses are only checked when one is asked for by name.
-            var leftovers = accountId == null
-                ? await ExtensionAccountLeftovers.FindAsync(db, accounts, token)
-                : new Dictionary<Guid, string>();
-            var targets = accounts.Where(account => !ProviderAccountSettings.IsRemoved(account) && !leftovers.ContainsKey(account.Id))
-                .SelectMany(account => status.GetAllManagedStatuses(account.ProviderId, account.Id,
-                    new Dictionary<string, string>(), account.Revision)
-                .OrderBy(item => item.Capability == ProviderCapabilities.Streaming)
-                .Select(item => (Status: item, Account: (ProviderAccountRecord?)account)))
-                .Concat(status.GetAllAccountFreeStatuses()
-                    .Where(item => accountId == null && (providerId == null || string.Equals(item.Provider, providerId, StringComparison.OrdinalIgnoreCase)))
-                    .Select(item => (Status: item, Account: (ProviderAccountRecord?)null)))
-                .Where(item => item.Status.IsEnabled && status.CanTestCapability(item.Status.Provider, item.Status.Capability)).ToArray();
-            if (providerId == null && accountId == null)
-            {
-                var used = await UsedAutomaticallyAsync(db, token);
-                targets = targets.Where(item => used(item.Status.Provider)).ToArray();
-            }
+            var targets = await TargetsAsync(db, providerId, accountId, token);
             var success = true;
             var correlation = Guid.NewGuid().ToString("N");
             for (var index = 0; index < targets.Length; index++)
@@ -171,46 +150,7 @@ public sealed class ProviderAccountCheckRunner(
                 }
                 var key = account == null ? ProviderRuntimeStatusKey.CreateAccountFree(target.Status.Provider, target.Status.Capability) :
                     ProviderRuntimeStatusKey.CreateManaged(target.Status.Provider, target.Status.Capability, account.Id);
-                async Task<ProviderCheckResult> CheckOnceAsync()
-                {
-                    var downloadBacked = key.Capability == ProviderCapabilities.Streaming && media != null &&
-                        registry?.TryGetCapability<IProviderStreamingCapability>(key.Provider, ProviderCapabilityKind.Streaming, out var streaming) == true &&
-                        streaming is IProviderDownloadStreamingCapability;
-                    var checkTimeout = timeout;
-                    if (downloadBacked)
-                    {
-                        var options = new ProtocolExecutionOptions();
-                        configuration.GetSection(ProtocolExecutionOptions.SectionName).Bind(options);
-                        checkTimeout = options.GetDownloadDiagnosticTimeout();
-                    }
-                    using var deadline = new CancellationTokenSource(checkTimeout, time);
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-                    try
-                    {
-                        var check = CheckAsync(key, account, target.Status, correlation, linked.Token);
-                        return downloadBacked ? await check.WaitAsync(linked.Token) : await check;
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                    catch (OperationCanceledException) when (downloadBacked && deadline.IsCancellationRequested)
-                    {
-                        return new(key, account?.Revision, target.Status with
-                        {
-                            Health = ProviderHealthState.Unknown,
-                            TestedAt = time.GetUtcNow(),
-                            ReasonCode = "sample-unavailable"
-                        });
-                    }
-                    catch (Exception exception)
-                    {
-                        return new(key, account?.Revision, target.Status with
-                        {
-                            Health = ProviderHealthState.Degraded,
-                            TestedAt = time.GetUtcNow(),
-                            ReasonCode = exception is OperationCanceledException ? "timeout" : "unreachable"
-                        });
-                    }
-                }
-                var result = await CheckOnceAsync();
+                var result = await CheckWithinTimeAsync(key, account, target.Status, correlation, token);
                 // A healthy source that fails once for a passing reason is checked again before it shows as failing. One that said
                 // to wait isn't: it would be asked again half a second later.
                 if (result.Status.Health == ProviderHealthState.Degraded && target.Status.Health == ProviderHealthState.Healthy &&
@@ -218,7 +158,7 @@ public sealed class ProviderAccountCheckRunner(
                         "lyrics-upstream-busy-or-timed-out")
                 {
                     await Task.Delay(pause, time, token);
-                    result = await CheckOnceAsync();
+                    result = await CheckWithinTimeAsync(key, account, target.Status, correlation, token);
                 }
                 result = result with
                 {
@@ -245,6 +185,72 @@ public sealed class ProviderAccountCheckRunner(
             return success;
         }
         finally { gate.Release(); }
+    }
+
+    private async Task<(ProviderRuntimeStatus Status, ProviderAccountRecord? Account)[]> TargetsAsync(AllstarrDbContext db,
+        string? providerId, Guid? accountId, CancellationToken token)
+    {
+        var accounts = await db.ProviderAccounts.AsNoTracking()
+            .Where(row => row.Enabled && (providerId == null || row.ProviderId == providerId) &&
+                (accountId == null || row.Id == accountId))
+            .OrderBy(row => row.ProviderId).ThenBy(row => row.Id).ToArrayAsync(token);
+        // Connections the installed extension no longer uses are only checked when one is asked for by name.
+        var leftovers = accountId == null
+            ? await ExtensionAccountLeftovers.FindAsync(db, accounts, token)
+            : new Dictionary<Guid, string>();
+        var targets = accounts.Where(account => !ProviderAccountSettings.IsRemoved(account) && !leftovers.ContainsKey(account.Id))
+            .SelectMany(account => status.GetAllManagedStatuses(account.ProviderId, account.Id,
+                new Dictionary<string, string>(), account.Revision)
+            .OrderBy(item => item.Capability == ProviderCapabilities.Streaming)
+            .Select(item => (Status: item, Account: (ProviderAccountRecord?)account)))
+            .Concat(status.GetAllAccountFreeStatuses()
+                .Where(item => accountId == null && (providerId == null || string.Equals(item.Provider, providerId, StringComparison.OrdinalIgnoreCase)))
+                .Select(item => (Status: item, Account: (ProviderAccountRecord?)null)))
+            .Where(item => item.Status.IsEnabled && status.CanTestCapability(item.Status.Provider, item.Status.Capability)).ToArray();
+        if (providerId != null || accountId != null) return targets;
+        var used = await UsedAutomaticallyAsync(db, token);
+        return targets.Where(item => used(item.Status.Provider)).ToArray();
+    }
+
+    private async Task<ProviderCheckResult> CheckWithinTimeAsync(ProviderRuntimeStatusKey key, ProviderAccountRecord? account,
+        ProviderRuntimeStatus known, string correlation, CancellationToken token)
+    {
+        var downloadBacked = key.Capability == ProviderCapabilities.Streaming && media != null &&
+            registry?.TryGetCapability<IProviderStreamingCapability>(key.Provider, ProviderCapabilityKind.Streaming, out var streaming) == true &&
+            streaming is IProviderDownloadStreamingCapability;
+        var checkTimeout = timeout;
+        if (downloadBacked)
+        {
+            var options = new ProtocolExecutionOptions();
+            configuration.GetSection(ProtocolExecutionOptions.SectionName).Bind(options);
+            checkTimeout = options.GetDownloadDiagnosticTimeout();
+        }
+        using var deadline = new CancellationTokenSource(checkTimeout, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        try
+        {
+            var check = CheckAsync(key, account, known, correlation, linked.Token);
+            return downloadBacked ? await check.WaitAsync(linked.Token) : await check;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (downloadBacked && deadline.IsCancellationRequested)
+        {
+            return new(key, account?.Revision, known with
+            {
+                Health = ProviderHealthState.Unknown,
+                TestedAt = time.GetUtcNow(),
+                ReasonCode = "sample-unavailable"
+            });
+        }
+        catch (Exception exception)
+        {
+            return new(key, account?.Revision, known with
+            {
+                Health = ProviderHealthState.Degraded,
+                TestedAt = time.GetUtcNow(),
+                ReasonCode = exception is OperationCanceledException ? "timeout" : "unreachable"
+            });
+        }
     }
 
     // A scheduled sweep skips sources that nobody uses on their own: Manual only (ArtistGrid's default) or Off for the
