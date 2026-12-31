@@ -78,7 +78,9 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
             ["tracks", _, "lyrics", "sources"] => new(400, null),
             ["tracks", var id, "match"] when Allowed(query, []) => await resources.MatchAsync(http, execution, id, search: false),
             ["tracks", var id, "appearances"] when Allowed(query, []) => await resources.AppearancesAsync(http, execution, id),
-            ["tracks", _, "match"] or ["tracks", _, "appearances"] => new(400, null),
+            ["tracks", var id, "share"] when Allowed(query, []) => await Get<V2TrackShare>().ReadAsync(http, execution, id),
+            ["tracks", var id, "feedback"] when Allowed(query, []) => await Get<V2TrackFeedbackEndpoints>().ReadAsync(http, execution, id),
+            ["tracks", _, "match"] or ["tracks", _, "appearances"] or ["tracks", _, "share"] or ["tracks", _, "feedback"] => new(400, null),
             ["albums", var id, "similar"] when Allowed(query, ["limit"]) && Limit(query, 12, out var similarLimit) =>
                 await Get<V2AlbumEndpoints>().SimilarAsync(http, execution, id, similarLimit),
             ["albums", _, "similar"] => new(400, null),

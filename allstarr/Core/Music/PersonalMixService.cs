@@ -881,16 +881,15 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             var document = await LoadAsync(db, user, token);
             var mix = document.Mixes.Values.SingleOrDefault(item => item.Id == id) ?? throw new KeyNotFoundException();
             var song = mix.Songs.SingleOrDefault(item => item.Song.Id == feedback.SongId)?.Song ?? throw new KeyNotFoundException();
-            var topTag = song.CanonicalRecordingId is { } recording ? (await tags.GetTags(recording, token)).Tags.FirstOrDefault()?.Tag : null;
             // A seasonal song the rules missed is marked by hand; it leaves this mix now and the others until its season.
-            if (feedback.Kind == "seasonal") await taste.MarkSeasonalAsync(owner, PersonalMixRules.Key(song), true, token);
-            else await taste.PutNudgeAsync(owner, feedback.Kind switch
+            await (feedback.Kind switch
             {
-                "notForMe" => new TasteNudgeRequest("song", PersonalMixRules.Key(song), "less", feedback.TodayOnly, document.TimeZoneId),
-                "neverArtist" => new("artist", song.Artist, "never", feedback.TodayOnly, document.TimeZoneId),
-                "moreLikeThis" => new(topTag == null ? "artist" : "tag", topTag ?? song.Artist, "more", feedback.TodayOnly, document.TimeZoneId),
+                "seasonal" => taste.MarkSeasonalAsync(owner, PersonalMixRules.Key(song), true, token),
+                "neverArtist" => taste.PutNudgeAsync(owner, new("artist", song.Artist, "never", feedback.TodayOnly, document.TimeZoneId), token),
+                "notForMe" or "moreLikeThis" => taste.ChooseForSongAsync(owner, song, feedback.Kind == "moreLikeThis", feedback.TodayOnly,
+                    document.TimeZoneId, token),
                 _ => throw new ArgumentException("Unknown feedback kind.")
-            }, token);
+            });
             // Asking for more of a song says it belongs here, so it stays; any other choice takes it out.
             if (feedback.Kind != "moreLikeThis")
                 document.Mixes[document.Mixes.First(item => item.Value.Id == id).Key] = mix with { Songs = mix.Songs.Where(item => item.Song.Id != song.Id).ToArray() };

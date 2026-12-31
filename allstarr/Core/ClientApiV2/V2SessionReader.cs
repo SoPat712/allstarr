@@ -64,6 +64,8 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["mixRows"] = true,
                 ["historyRows"] = true,
                 ["trackLyrics"] = true,
+                ["trackShare"] = true,
+                ["trackFeedback"] = true,
                 // A library artist's links list unproven same-named service artists; a service artist names its library artist.
                 ["artistCandidates"] = true,
                 ["artistIdentity"] = true,

@@ -517,6 +517,8 @@ builder.Services.AddScoped<V2TrackEndpoints>();
 builder.Services.AddScoped<V2TrackResources>();
 builder.Services.AddScoped<V2SessionReader>();
 builder.Services.AddScoped<V2AlbumEndpoints>();
+builder.Services.AddScoped<V2TrackShare>();
+builder.Services.AddScoped<V2TrackFeedbackEndpoints>();
 builder.Services.AddScoped<V2ArtistEndpoints>();
 builder.Services.AddScoped<V2LibraryEndpoints>();
 builder.Services.AddScoped<V2WantedEndpoints>();

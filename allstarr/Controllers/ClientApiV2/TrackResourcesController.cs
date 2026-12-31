@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace allstarr.Controllers.ClientApiV2;
 
 [Route("allstarr/v1/tracks/{id}")]
-public sealed class TrackResourcesController(V2TrackResources tracks) : ClientApiV2ControllerBase
+public sealed class TrackResourcesController(V2TrackResources tracks, V2TrackShare share, V2TrackFeedbackEndpoints feedback) : ClientApiV2ControllerBase
 {
     [HttpGet("lyrics")]
     [EndpointName("getTrackLyrics")]
@@ -82,4 +82,31 @@ public sealed class TrackResourcesController(V2TrackResources tracks) : ClientAp
     [ProducesResponseType<V2TrackAppearances>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Appearances(string id) => Respond(await tracks.AppearancesAsync(HttpContext, Execution, id));
+
+    [HttpGet("share")]
+    [EndpointName("getTrackShareLinks")]
+    [EndpointDescription("Links to pass a song on, from the service copies Allstarr knows (session feature trackShare). A library song without one is looked up at the listener's first service, which can take a few seconds. Answers 404 with code no_link when no service with public links is known to have it. Can also be read inside a batch.")]
+    [ProducesResponseType<V2TrackShareLinks>(200)]
+    [ProducesResponseType(304)]
+    public async Task<IActionResult> Share(string id) => Respond(await share.ReadAsync(HttpContext, Execution, id));
+
+    [HttpGet("feedback")]
+    [EndpointName("getTrackFeedback")]
+    [EndpointDescription("What the listener said about this song: more like it, less of it, or nothing (session feature trackFeedback). Can also be read inside a batch.")]
+    [ProducesResponseType<V2TrackFeedback>(200)]
+    [ProducesResponseType(304)]
+    public async Task<IActionResult> Feedback(string id) => Respond(await feedback.ReadAsync(HttpContext, Execution, id));
+
+    [HttpPut("feedback")]
+    [EndpointName("setTrackFeedback")]
+    [EndpointDescription("Asks for more music like this song or less of it. Autoplay, mixes and the taste profile go by it at once, for this listener only. It is the same choice as in the dashboard, where it can be undone too.")]
+    [ProducesResponseType<V2TrackFeedback>(200)]
+    public async Task<IActionResult> SetFeedback(string id, [FromBody] V2SetTrackFeedback request) =>
+        Respond(await feedback.SetAsync(HttpContext, Execution, id, request));
+
+    [HttpDelete("feedback")]
+    [EndpointName("clearTrackFeedback")]
+    [EndpointDescription("Takes back what the read shows, and answers with what is left.")]
+    [ProducesResponseType<V2TrackFeedback>(200)]
+    public async Task<IActionResult> ClearFeedback(string id) => Respond(await feedback.ClearAsync(HttpContext, Execution, id));
 }
