@@ -60,7 +60,7 @@ public sealed partial class LibraryPromotionService
         await using var db = await factory.CreateDbContextAsync(token);
         await AuthorizeAsync(db, context, token);
         var access = await libraryAccess.ResolveAsync(context, token);
-        if (!access.Succeeded) throw new UnauthorizedAccessException();
+        if (!access.Succeeded) throw new BackendLibraryAccessException(access);
         var libraries = access.LibraryIds.Order(StringComparer.Ordinal).ToArray();
         var profile = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values;
         var selectedRoot = (await roots.ReadAsync(token)).SingleOrDefault(item => item.Id == profile.LibraryRootId);
@@ -137,7 +137,7 @@ public sealed partial class LibraryPromotionService
                     (handoverFinishedAt == null || completed > handoverFinishedAt)) handoverFinishedAt = completed;
                 track.Steps.RemoveAll(item => item.Name is "Refresh" or "Handover");
                 track.Steps.Add(new("Refresh", trackRefresh?.State == DurableJobState.Succeeded ? "Complete" : trackRefresh?.State.ToString() ?? "Pending",
-                    trackRefresh?.State == DurableJobState.Succeeded ? "The backend accepted the refresh request." : "Waiting for the backend refresh request."));
+                    trackRefresh?.State == DurableJobState.Succeeded ? "Your media server is looking for the new songs." : trackRefresh?.LastErrorMessage ?? "Waiting for your media server to look for the new songs."));
                 track.Steps.Add(new("Handover", confirmed ? "Complete" : link?.State.ToString() ?? "Pending",
                     confirmed ? "The library links and listener handover are confirmed." : link?.LastErrorMessage ?? "Waiting for confirmed library links."));
             }

@@ -48,7 +48,7 @@ public sealed partial class LibraryPromotionService
             var confirmed = link?.State == DurableJobState.Succeeded || link != null && confirmations.Contains((link.CorrelationId, track.RecordingId));
             track.Steps.RemoveAll(item => item.Name is "Refresh" or "Handover");
             track.Steps.Add(new("Refresh", refresh.State == DurableJobState.Succeeded ? "Complete" : refresh.State.ToString(),
-                refresh.State == DurableJobState.Succeeded ? "The backend accepted the refresh request." : "Waiting for the backend refresh request."));
+                refresh.State == DurableJobState.Succeeded ? "Your media server is looking for the new songs." : refresh.LastErrorMessage ?? "Waiting for your media server to look for the new songs."));
             track.Steps.Add(new("Handover", confirmed ? "Complete" : link?.State.ToString() ?? "Pending",
                 confirmed ? "The library links and listener handover are confirmed." : link?.LastErrorMessage ?? "Waiting for confirmed library links."));
         }
@@ -69,7 +69,7 @@ public sealed partial class LibraryPromotionService
         var profile = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values;
         var root = await roots.RequireAsync(request.RootId == Guid.Empty ? profile.LibraryRootId ?? Guid.Empty : request.RootId, token);
         var library = string.IsNullOrWhiteSpace(request.BackendLibraryId) ? root.BackendLibraryId : request.BackendLibraryId;
-        if (library == null || !access.Allows(library)) throw new UnauthorizedAccessException();
+        access.Require(library);
         if (root.BackendLibraryId != library) throw new PromotionException(PromotionFailure.LibraryFolderMismatch);
         if (!profile.NamingConfirmed) throw new PromotionException(PromotionFailure.NamingPatternNotSelected);
         var songs = savedSongs ?? await promotionCatalog.ResolveAsync(context, request.RecordingId, Unit(request, profile), token);
@@ -178,7 +178,7 @@ public sealed partial class LibraryPromotionService
             return existing;
         }
         var access = await libraryAccess.ResolveAsync(context, token);
-        if (!access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
+        access.Require(request.BackendLibraryId);
         var profile = (await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token)).Values;
         var root = await roots.RequireAsync(request.RootId == Guid.Empty ? profile.LibraryRootId ?? Guid.Empty : request.RootId, token, backendLibraryId: request.BackendLibraryId);
         if (!profile.NamingConfirmed) throw new PromotionException(PromotionFailure.NamingPatternNotSelected);
@@ -352,11 +352,11 @@ public sealed partial class LibraryPromotionService
         var request = JsonSerializer.Deserialize<PromoteSongRequest>(run.RequestJson)!;
         CarryAlbumRefresh(album);
         var access = await libraryAccess.ResolveUserAsync(run.OwnerUserId, token);
-        if (access.Context == null || !access.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
+        var owner = access.Require(request.BackendLibraryId);
         var root = await roots.RequireAsync(request.RootId == Guid.Empty ? album.Profile.LibraryRootId ?? Guid.Empty : request.RootId,
             token, checkFreeSpace: false, backendLibraryId: request.BackendLibraryId);
         if (root.Path != run.RootPath) throw new PromotionException(PromotionFailure.PromotionChanged);
-        var pass = new AlbumPass(db, run, album, request, access.Context, root, execution, token);
+        var pass = new AlbumPass(db, run, album, request, owner, root, execution, token);
         run.Outcome = "Running";
         await PersistAsync(pass);
         foreach (var track in album.Tracks.Where(item => item.Outcome is not ("Skipped" or "Placed" or "Needs review")))
@@ -646,9 +646,9 @@ public sealed partial class LibraryPromotionService
             try
             {
                 var current = await libraryAccess.ResolveUserAsync(pass.Run.OwnerUserId, pass.Token);
-                if (current.Context == null || !current.Access.Allows(pass.Request.BackendLibraryId)) throw new UnauthorizedAccessException();
+                var owner = current.Require(pass.Request.BackendLibraryId);
                 await VerifyAsync(TrackPath(pass.Run.Id, track), track.ContentSha256!, track.Length, pass.Token);
-                var destination = await PromotionDestinationNaming.ResolveAsync(pass.Db, current.Context, current.Access, pass.Root, pass.Album.Profile, track.Song, pass.Request.NamingYear, pass.Token);
+                var destination = await PromotionDestinationNaming.ResolveAsync(pass.Db, owner, current.Access, pass.Root, pass.Album.Profile, track.Song, pass.Request.NamingYear, pass.Token);
                 if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
                 var relative = PromotionNaming.RenderForPromotion(pass.Album.Profile.NamingScript, PromotionSongFields.FromSong(track.Song, track.Extension, namingYear: pass.Request.NamingYear)).RelativePath
                     ?? throw new ArgumentException("The naming script does not produce a safe path.");
@@ -702,8 +702,8 @@ public sealed partial class LibraryPromotionService
         logger?.LogWarning("Addition {RunId} could not write a song to the library folder ({Kind}): {Detail}",
             pass.Run.Id, error.GetType().Name, detail ?? "no detail");
         await StepAsync(pass, track, "Placement", "Needs review", detail == null
-            ? "This song could not be written to the library folder. Check the folder, then resume the addition."
-            : $"This song could not be written to the library folder: {detail}. Check the folder, then resume the addition.");
+            ? "This song could not be written to the library folder. Check the folder, then choose Try again."
+            : $"This song could not be written to the library folder: {detail}. Check the folder, then choose Try again.");
     }
 
     // One song the library folder will not take is held on its own; the others are still placed and the addition

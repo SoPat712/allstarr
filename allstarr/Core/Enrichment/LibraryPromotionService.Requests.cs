@@ -143,7 +143,7 @@ public sealed partial class LibraryPromotionService
         if (skipIfStarted && await db.Set<PromotionRunRecord>().AsNoTracking().AnyAsync(item =>
                 item.OwnerUserId == user.Id && item.RequestKey == request.RequestKey, token)) return null;
         var access = await libraryAccess.ResolveAsync(context, token);
-        if (!access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
+        access.Require(request.BackendLibraryId);
         var mine = await (profiles ?? new PromotionProfiles(factory)).GetMineAsync(context, token);
         var profile = mine.Values;
         var root = await roots.RequireAsync(request.RootId == Guid.Empty ? profile.LibraryRootId ?? Guid.Empty : request.RootId,
@@ -215,10 +215,9 @@ public sealed partial class LibraryPromotionService
             if (pending.State is "approved" or "added") return await GetRequestAsync(context, id, token);
             if (pending.State != "pending") throw new PromotionException(PromotionFailure.PromotionChanged);
             var access = await libraryAccess.ResolveUserAsync(pending.RequesterUserId, token);
-            var ownerContext = access.Context ?? throw new UnauthorizedAccessException("The requester's library access is unavailable.");
-            await PromotionProfiles.RequireUserAsync(db, ownerContext, token);
             var start = JsonSerializer.Deserialize<PromoteSongRequest>(pending.RequestJson)!;
-            if (!access.Access.Allows(start.BackendLibraryId)) throw new UnauthorizedAccessException();
+            var ownerContext = access.Require(start.BackendLibraryId);
+            await PromotionProfiles.RequireUserAsync(db, ownerContext, token);
             var songs = JsonSerializer.Deserialize<List<Song>>(pending.SongsJson)!;
             var tracks = songs.Select(song => new PromotionTrack { RecordingId = song.CanonicalRecordingId!.Value, Song = song }).ToArray();
             var present = true;

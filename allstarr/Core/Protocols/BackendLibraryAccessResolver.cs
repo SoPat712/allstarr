@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using allstarr.Core.Caching;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,6 +14,12 @@ public sealed record BackendLibraryAccess(bool Succeeded, string[] LibraryIds, s
 {
     public static BackendLibraryAccess Unavailable { get; } = new(false, []);
     public bool Allows(string libraryId) => Succeeded && LibraryIds.Contains(libraryId, StringComparer.Ordinal);
+
+    /// <summary>Throws with the reason, which tells a library that isn't the user's from a media server that didn't answer.</summary>
+    public void Require([NotNull] string? libraryId)
+    {
+        if (libraryId == null || !Allows(libraryId)) throw new BackendLibraryAccessException(this);
+    }
 }
 
 public sealed class BackendLibraryAccessException(BackendLibraryAccess access) : UnauthorizedAccessException(
@@ -21,7 +28,7 @@ public sealed class BackendLibraryAccessException(BackendLibraryAccess access) :
         "library_index_credential_unavailable" => "Stored backend access is unavailable for background library indexing.",
         "library_index_identity_unavailable" => "The linked backend identity is unavailable.",
         "library_index_access_denied" => "The backend library is not available to this user.",
-        _ => access.Succeeded ? "The backend library is not available to this user." : "The backend library permissions are temporarily unavailable."
+        _ => access.Succeeded ? "The backend library is not available to this user." : "Your media server didn't answer, so Allstarr can't tell which libraries you may use. Try again in a minute."
     })
 {
     public string ErrorCode { get; } = access.ErrorCode ?? (access.Succeeded
@@ -39,6 +46,13 @@ public interface IBackendLibraryAccessResolver
 
 public sealed record BackendLibraryAccessContext(ProtocolExecutionContext? Context, BackendLibraryAccess Access)
 {
+    public ProtocolExecutionContext Require(string libraryId)
+    {
+        var owner = Context ?? throw new UnauthorizedAccessException("This person's account is turned off or isn't on the media server any more.");
+        Access.Require(libraryId);
+        return owner;
+    }
+
     public static BackendLibraryAccessContext Unavailable { get; } = new(null, BackendLibraryAccess.Unavailable);
 }
 

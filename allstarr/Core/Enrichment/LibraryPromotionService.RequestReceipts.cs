@@ -35,10 +35,9 @@ public sealed partial class LibraryPromotionService
         await PromotionProfiles.RequireUserAsync(db, context, token, administrator: true);
         var pending = await OwnedRequestAsync(db, context, id, token);
         var access = await libraryAccess.ResolveUserAsync(pending.RequesterUserId, token);
-        var requester = access.Context ?? throw new UnauthorizedAccessException();
-        await PromotionProfiles.RequireUserAsync(db, requester, token);
         var request = JsonSerializer.Deserialize<PromoteSongRequest>(pending.RequestJson)!;
-        if (!access.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
+        var requester = access.Require(request.BackendLibraryId);
+        await PromotionProfiles.RequireUserAsync(db, requester, token);
         var songs = JsonSerializer.Deserialize<List<Song>>(pending.SongsJson)!;
         var preview = await PreviewAlbumAsync(requester, request, token, songs);
         return preview with { CanAddDirectly = await CanAddDirectlyAsync(requester, token) };

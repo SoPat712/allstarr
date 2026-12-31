@@ -254,6 +254,10 @@ public sealed partial class LibraryPromotionService(IDbContextFactory<AllstarrDb
         {
             return DurableJobCompletion.Retry("local-capacity-unavailable", "Audio checking capacity is full; this promotion will retry.", TimeSpan.FromSeconds(5));
         }
+        catch (BackendLibraryAccessException error) when (error.Retryable)
+        {
+            return DurableJobCompletion.WaitUntil("media-server-unavailable", error.Message, (time ?? TimeProvider.System).GetUtcNow().AddMinutes(1));
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             await using var db = await factory.CreateDbContextAsync(token);

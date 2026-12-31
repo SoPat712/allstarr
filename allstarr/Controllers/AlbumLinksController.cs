@@ -82,6 +82,7 @@ public sealed class AlbumLinksController(LibraryAlbumReview review, LibraryAlbum
             return context.Protocol == ProtocolKind.Jellyfin ? await act(context) : NotFound();
         }
         catch (ArgumentException exception) { return BadRequest(new { error = exception.Message }); }
+        catch (BackendLibraryAccessException exception) when (exception.Retryable) { return StatusCode(503, new { error = exception.Message }); }
         catch (UnauthorizedAccessException) { return StatusCode(403); }
     }
 }

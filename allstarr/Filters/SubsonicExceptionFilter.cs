@@ -55,6 +55,8 @@ public sealed class SubsonicExceptionFilter(
             FileNotFoundException or KeyNotFoundException or
                 HttpRequestException { StatusCode: HttpStatusCode.NotFound } =>
                 (70, "Requested data was not found.", StatusCodes.Status404NotFound),
+            BackendLibraryAccessException { Retryable: true } away =>
+                (0, away.Message, StatusCodes.Status503ServiceUnavailable),
             UnauthorizedAccessException or
                 HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } =>
                 (50, "User is not authorized for this operation.", StatusCodes.Status403Forbidden),

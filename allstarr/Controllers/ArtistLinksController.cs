@@ -1,3 +1,4 @@
+using allstarr.Core.Protocols;
 using System.Text.Json.Serialization;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
@@ -33,6 +34,7 @@ public sealed class ArtistLinksController(LibraryArtistReview review, ILibraryAr
             return Ok(await review.ListAsync(context, filter, q, cursor, limit, cancellationToken));
         }
         catch (ArgumentException exception) { return BadRequest(new { error = exception.Message }); }
+        catch (BackendLibraryAccessException exception) when (exception.Retryable) { return StatusCode(503, new { error = exception.Message }); }
         catch (UnauthorizedAccessException) { return StatusCode(403); }
     }
 
@@ -45,6 +47,7 @@ public sealed class ArtistLinksController(LibraryArtistReview review, ILibraryAr
             var context = await contexts.CreateAsync(session!, "artist-review", cancellationToken);
             return await review.DetailAsync(context, libraryArtistId, cancellationToken) is { } row ? Ok(row) : NotFound();
         }
+        catch (BackendLibraryAccessException exception) when (exception.Retryable) { return StatusCode(503, new { error = exception.Message }); }
         catch (UnauthorizedAccessException) { return StatusCode(403); }
     }
 
@@ -79,6 +82,7 @@ public sealed class ArtistLinksController(LibraryArtistReview review, ILibraryAr
                 return BadRequest();
             return Ok(await review.DetailAsync(context, libraryArtistId, token));
         }
+        catch (BackendLibraryAccessException exception) when (exception.Retryable) { return StatusCode(503, new { error = exception.Message }); }
         catch (UnauthorizedAccessException) { return StatusCode(403); }
     }
 
@@ -92,6 +96,7 @@ public sealed class ArtistLinksController(LibraryArtistReview review, ILibraryAr
             var (queued, running) = await jobs.RequestAsync(session!.AllstarrUserId!.Value, cancellationToken);
             return Ok(new { queued, running });
         }
+        catch (BackendLibraryAccessException exception) when (exception.Retryable) { return StatusCode(503, new { error = exception.Message }); }
         catch (UnauthorizedAccessException) { return StatusCode(403); }
     }
 

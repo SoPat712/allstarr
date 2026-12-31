@@ -72,7 +72,7 @@ public class GlobalExceptionHandler : IExceptionHandler
              endpoint?.Metadata.GetMetadata<ControllerActionDescriptor>()?.ControllerName == "Subsonic");
         var jellyfin = !subsonic && httpContext.Connection.LocalPort != 5275;
         var (statusCode, subsonicErrorCode, errorMessage) = MapExceptionToResponse(exception);
-        if (jellyfin && exception is UnauthorizedAccessException) statusCode = StatusCodes.Status403Forbidden;
+        if (jellyfin && exception is UnauthorizedAccessException && statusCode == StatusCodes.Status401Unauthorized) statusCode = StatusCodes.Status403Forbidden;
         if (exception is LocalCapacityException) LocalCapacityException.MarkResponse(httpContext.Response);
         (exception as ProtocolProviderUnavailableException)?.MarkResponse(httpContext.Response);
         var routePattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched";
@@ -125,6 +125,7 @@ public class GlobalExceptionHandler : IExceptionHandler
             FileNotFoundException => (404, 70, "Resource not found"),
             DirectoryNotFoundException => (404, 70, "Directory not found"),
 
+            BackendLibraryAccessException { Retryable: true } away => (503, 0, away.Message),
             UnauthorizedAccessException => (401, 40, "Wrong username or password"),
 
             ArgumentNullException => (400, 10, "Required parameter is missing"),

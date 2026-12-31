@@ -153,6 +153,7 @@ public sealed class LibraryPromotionsController(LibraryPromotionService promotio
             return accepted ? Accepted(result) : Ok(result);
         }
         catch (PromotionException error) { return StatusCode(error.Status, new { error = error.Message, reason = error.Reason }); }
+        catch (BackendLibraryAccessException error) when (error.Retryable) { return StatusCode(503, new { error = error.Message, reason = "media-server-unavailable" }); }
         catch (UnauthorizedAccessException) { return StatusCode(403, new { error = new PromotionException(PromotionFailure.NotAuthorized).Message, reason = "not-authorized" }); }
         catch (KeyNotFoundException) { return NotFound(); }
         catch (ArgumentException) { return BadRequest(new { error = "The promotion request or root configuration is invalid.", reason = "invalid-request" }); }

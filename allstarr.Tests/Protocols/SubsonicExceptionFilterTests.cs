@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using allstarr.Core.Protocols;
 using allstarr.Filters;
 using allstarr.Services.Subsonic;
 using Microsoft.AspNetCore.Http;
@@ -19,6 +20,7 @@ public sealed class SubsonicExceptionFilterTests
         { new KeyNotFoundException("raw provider"), false, 70, 404 },
         { new HttpRequestException("raw", null, HttpStatusCode.NotFound), false, 70, 404 },
         { new UnauthorizedAccessException("raw token"), false, 50, 403 },
+        { new BackendLibraryAccessException(BackendLibraryAccess.Unavailable), false, 0, 503 },
         { new HttpRequestException("raw", null, HttpStatusCode.Forbidden), false, 50, 403 },
         { new OperationCanceledException("raw"), true, 0, 499 },
         { new OperationCanceledException("raw"), false, 0, 504 },

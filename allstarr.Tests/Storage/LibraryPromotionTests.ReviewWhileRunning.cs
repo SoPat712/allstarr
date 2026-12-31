@@ -149,6 +149,6 @@ public sealed partial class LibraryPromotionTests
         Assert.Equal("Needs review", track.Outcome);
         var placement = Assert.Single(track.Steps, step => step.Name == "Placement");
         Assert.StartsWith("This song could not be written to the library folder: ", placement.Reason);
-        Assert.EndsWith(". Check the folder, then resume the addition.", placement.Reason);
+        Assert.EndsWith(". Check the folder, then choose Try again.", placement.Reason);
     }
 }

@@ -33,6 +33,21 @@ public sealed class GlobalExceptionHandlerTests
         Assert.Equal(40, body.RootElement.GetProperty("subsonic-response").GetProperty("error").GetProperty("code").GetInt32());
     }
 
+    [Theory]
+    [InlineData("/Items")]
+    [InlineData("/rest/getPlaylists")]
+    public async Task AMediaServerThatIsAwayIsNotAWrongPassword(string path)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = path;
+        context.Response.Body = new MemoryStream();
+        var handler = new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance);
+
+        Assert.True(await handler.TryHandleAsync(context, new BackendLibraryAccessException(BackendLibraryAccess.Unavailable), default));
+
+        Assert.Equal(503, context.Response.StatusCode);
+    }
+
     [Fact]
     public async Task ClientMistakesAreWarningsAndServerFaultsStayErrors()
     {

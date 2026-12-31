@@ -218,6 +218,27 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AMediaServerThatIsAway_HoldsTheAdditionInsteadOfFailingIt()
+    {
+        await SaveBatchProfileAsync();
+        var adding = SongService(await WaveSourceAsync());
+        var run = await adding.StartAsync(Context, Request());
+        libraryAccess.Permissions[owner] = BackendLibraryAccess.Unavailable;
+        var claim = await queue.ClaimNextAsync("promotion-test", [LibraryPromotionService.JobType]);
+
+        var waiting = await adding.ExecuteAsync(new(claim!, services), default);
+
+        Assert.Equal(DurableJobCompletionKind.Deferred, waiting.Kind);
+        Assert.NotEqual("Failed", (await adding.GetAsync(Context, run.Id)).Outcome);
+        var refused = await Assert.ThrowsAsync<BackendLibraryAccessException>(() => adding.PreviewAsync(Context, Request()));
+        Assert.True(refused.Retryable);
+
+        libraryAccess.Permissions.Remove(owner);
+        await adding.ExecuteAsync(new(claim!, services), default);
+        Assert.Equal("Placed", (await adding.GetAsync(Context, run.Id)).Outcome);
+    }
+
+    [Fact]
     public async Task Preview_RefusesADestinationBehindALink()
     {
         if (OperatingSystem.IsWindows()) return;
