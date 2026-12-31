@@ -413,14 +413,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         if (!actualHash.Equals(package.ContentSha256, StringComparison.OrdinalIgnoreCase))
             throw new ExtensionSdkValidationException("Extension package contents changed after staging.");
         ValidateRuntimeFeatures(manifest);
-        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        var reviews = await db.ExtensionPermissionReviews.AsNoTracking()
-            .Where(item => item.ExtensionPackageId == package.Id)
-            .ToListAsync(cancellationToken);
-        if (reviews.Any(item => item.Decision == ExtensionPermissionDecision.Pending) ||
-            reviews.Any(item => item.Required && item.Decision != ExtensionPermissionDecision.Approved))
-            throw new InvalidOperationException("Extension permissions have not been approved for activation.");
-        var approved = reviews.Where(item => item.Decision == ExtensionPermissionDecision.Approved).ToArray();
+        var approved = await ApprovedPermissionsAsync(package.Id, cancellationToken);
         var approvedKeys = approved.Select(item => (item.PermissionKind, item.PermissionValue)).ToHashSet();
         var runtimeManifest = manifest with
         {
@@ -480,8 +473,58 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             ProviderCapabilityKind.Health => new ExtensionHealthCapabilityAdapter(sandbox, runtimeManifest, _secrets),
             _ => throw new ExtensionSdkValidationException("Unsupported extension capability.")
         })).ToArray();
+        return new RuntimeBuild(
+            new ProviderRegistration(Describe(manifest, approved, origins, cacheKeys, secretKeys), implementations),
+            sandbox);
+    }
+
+    private async Task<ExtensionPermissionReviewRecord[]> ApprovedPermissionsAsync(Guid packageId, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+        var reviews = await db.ExtensionPermissionReviews.AsNoTracking()
+            .Where(item => item.ExtensionPackageId == packageId)
+            .ToListAsync(cancellationToken);
+        if (reviews.Any(item => item.Decision == ExtensionPermissionDecision.Pending) ||
+            reviews.Any(item => item.Required && item.Decision != ExtensionPermissionDecision.Approved))
+            throw new InvalidOperationException("Extension permissions have not been approved for activation.");
+        return reviews.Where(item => item.Decision == ExtensionPermissionDecision.Approved).ToArray();
+    }
+
+    private static ProviderDescriptor Describe(ExtensionSdkManifest manifest, ExtensionPermissionReviewRecord[] approved,
+        IReadOnlyList<Uri> origins, IReadOnlySet<string> cacheKeys, IReadOnlySet<string> secretKeys)
+    {
+        var branding = manifest.IconPath == null ? null : new ProviderBrandingDescriptor(manifest.IconPath, manifest.Author);
+        return new ProviderDescriptor(manifest.Id, manifest.DisplayName,
+            manifest.Description ?? $"{manifest.DisplayName} extension provider", ProviderOrigin.Extension, manifest.SdkVersion, "1.0",
+            manifest.Capabilities.Select(item => new ProviderCapabilityDescriptor(item.Kind,
+                ProviderCapabilitySupportState.Supported,
+                item.AccountRequired || manifest.SignedSession != null
+                    ? ProviderAccountRequirement.Required
+                    : item.AccountScopes.Count > 0
+                        ? ProviderAccountRequirement.Optional
+                        : ProviderAccountRequirement.None,
+                "1.0", item.Hooks, item.AccountScopes.Count > 0 || manifest.SignedSession != null
+                    ? [ProviderAccountScope.Shared, ProviderAccountScope.Personal] : [],
+                supportsPublicRead: !item.AccountRequired && manifest.SignedSession == null &&
+                    item.Kind is ProviderCapabilityKind.Metadata or ProviderCapabilityKind.Playlist,
+                supportsPlaylistDiscovery: item.SupportsPlaylistDiscovery)),
+            new ProviderPermissionDescriptor(origins, cacheKeys.Count != 0, secretKeys),
+            Settings(manifest, approved, secretKeys),
+            branding,
+            entryPoint: manifest.EntryPoint,
+            healthProbe: manifest.Capabilities.Any(item => item.Kind == ProviderCapabilityKind.Health && item.Hooks.Count > 0))
+        {
+            UsesSignedSession = manifest.SignedSession != null,
+            DefaultUseMode = manifest.DefaultUseMode
+        };
+    }
+
+    // The settings it declares, and a field for each approved secret it declares none for.
+    private static ProviderSettingDescriptor[] Settings(ExtensionSdkManifest manifest, ExtensionPermissionReviewRecord[] approved,
+        IReadOnlySet<string> secretKeys)
+    {
         var declaredSettings = manifest.Settings ?? [];
-        var settings = declaredSettings.Select(setting => new ProviderSettingDescriptor(
+        return declaredSettings.Select(setting => new ProviderSettingDescriptor(
             setting.Key,
             SettingKind(setting),
             ProviderSettingScope.ProviderAccount,
@@ -500,33 +543,6 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
                     approved.Any(item => item.PermissionKind == "secret" &&
                                          item.PermissionValue == key && item.Required))))
             .ToArray();
-        var branding = manifest.IconPath == null ? null : new ProviderBrandingDescriptor(manifest.IconPath, manifest.Author);
-        var descriptor = new ProviderDescriptor(manifest.Id, manifest.DisplayName,
-            manifest.Description ?? $"{manifest.DisplayName} extension provider", ProviderOrigin.Extension, manifest.SdkVersion, "1.0",
-            manifest.Capabilities.Select(item => new ProviderCapabilityDescriptor(item.Kind,
-                ProviderCapabilitySupportState.Supported,
-                item.AccountRequired || manifest.SignedSession != null
-                    ? ProviderAccountRequirement.Required
-                    : item.AccountScopes.Count > 0
-                        ? ProviderAccountRequirement.Optional
-                        : ProviderAccountRequirement.None,
-                "1.0", item.Hooks, item.AccountScopes.Count > 0 || manifest.SignedSession != null
-                    ? [ProviderAccountScope.Shared, ProviderAccountScope.Personal] : [],
-                supportsPublicRead: !item.AccountRequired && manifest.SignedSession == null &&
-                    item.Kind is ProviderCapabilityKind.Metadata or ProviderCapabilityKind.Playlist,
-                supportsPlaylistDiscovery: item.SupportsPlaylistDiscovery)),
-            new ProviderPermissionDescriptor(origins, cacheKeys.Count != 0, secretKeys),
-            settings,
-            branding,
-            entryPoint: manifest.EntryPoint,
-            healthProbe: manifest.Capabilities.Any(item => item.Kind == ProviderCapabilityKind.Health && item.Hooks.Count > 0))
-        {
-            UsesSignedSession = manifest.SignedSession != null,
-            DefaultUseMode = manifest.DefaultUseMode
-        };
-        return new RuntimeBuild(
-            new ProviderRegistration(descriptor, implementations),
-            sandbox);
     }
 
     internal static readonly IReadOnlySet<string> SupportedRuntimeFeatures = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
