@@ -1,4 +1,5 @@
 using allstarr.Core.ListeningHistory;
+using allstarr.Core.Operations;
 using System.Net;
 using allstarr.Providers.Contracts;
 using allstarr.Providers.Extensions;
@@ -12,7 +13,7 @@ public sealed class HistoryRequestBudgetTests
     public async Task FiveThousandSongsNeverExceedSixtyActualRequestsPerMinute()
     {
         var clock = new ManualTimeProvider();
-        var rate = new HistoryRequestRate(clock);
+        var rate = new RequestRate(clock, TimeSpan.FromSeconds(1));
         var outbound = new Outbound(clock);
         using var client = new HttpClient(new HistoryRequestBudgetHandler { InnerHandler = outbound });
         using var budget = new HistoryRequestBudget(rate);
@@ -41,7 +42,7 @@ public sealed class HistoryRequestBudgetTests
     public async Task RetryAfterIsHonoredAndInteractiveRequestDoesNotWaitForHistory(bool absolute)
     {
         var clock = new ManualTimeProvider();
-        var rate = new HistoryRequestRate(clock);
+        var rate = new RequestRate(clock, TimeSpan.FromSeconds(1));
         var outbound = new Outbound(clock, true, absolute);
         using var client = new HttpClient(new HistoryRequestBudgetHandler { InnerHandler = outbound });
         using (var budget = new HistoryRequestBudget(rate))
@@ -66,7 +67,7 @@ public sealed class HistoryRequestBudgetTests
         var clock = new ManualTimeProvider();
         var outbound = new Outbound(clock);
         using var client = new HttpClient(new HistoryRequestBudgetHandler { InnerHandler = outbound });
-        var budget = new HistoryRequestBudget(new(clock));
+        var budget = new HistoryRequestBudget(new(clock, TimeSpan.FromSeconds(1)));
         using var first = await client.GetAsync("https://catalog.example.test/track");
         var pending = client.GetAsync("https://catalog.example.test/track");
         await clock.NextTimerAsync();
@@ -103,7 +104,7 @@ public sealed class HistoryRequestBudgetTests
                 true, false, true, ["deezer"]), "history-search", "history-search", DateTimeOffset.UtcNow.AddMinutes(1), default);
         var history = Task.Run(async () =>
         {
-            using var budget = new HistoryRequestBudget(new(clock));
+            using var budget = new HistoryRequestBudget(new(clock, TimeSpan.FromSeconds(1)));
             return await adapter.SearchTracksAsync(context, new("Song", new()));
         });
         try

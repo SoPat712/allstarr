@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Models.Settings;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Jellyfin;
 using Microsoft.Extensions.Options;
 
@@ -60,6 +61,8 @@ public sealed class ScopedPlaybackScrobbleDelivery(IDbContextFactory<AllstarrDbC
     ILogger<ScopedPlaybackScrobbleDelivery>? logger = null,
     IOptions<ScrobblingSettings>? scrobbling = null) : IScopedPlaybackScrobbleDelivery
 {
+    private static readonly TimeSpan JustPlayed = TimeSpan.FromMinutes(30);
+
     public async Task DeliverAsync(PlaybackSignalPayload payload, CancellationToken cancellationToken)
     {
         // With local scrobbling off, songs from the server's own library are left to its scrobbler
@@ -163,6 +166,8 @@ public sealed class ScopedPlaybackScrobbleDelivery(IDbContextFactory<AllstarrDbC
 
     private async Task SendAsync(AllstarrDbContext db, Delivery delivery, IExactScopePlaybackScrobbleTarget target, CancellationToken cancellationToken)
     {
+        // A listen somebody just made goes ahead of background requests to the same service; an old one waits like they do.
+        using var ahead = DateTimeOffset.UtcNow - delivery.OccurredAt < JustPlayed ? ProviderRequestPriority.SomebodyWaits() : null;
         try
         {
             ScopedPlaybackScrobbleResult result;

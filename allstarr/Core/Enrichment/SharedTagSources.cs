@@ -19,11 +19,8 @@ public sealed class SharedTagSources(
     private const string LastFmClientName = nameof(SharedTagSources);
     private const int MaximumLastFmResponseBytes = 256 * 1024;
     private static readonly TimeSpan LastFmTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan LastFmInterval = TimeSpan.FromSeconds(1);
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly LastFmReadAccess _readAccess = readAccess ?? new(timeProvider);
-    private readonly SemaphoreSlim _lastFmRateLimit = new(1, 1);
-    private DateTimeOffset _lastLastFmRequestAt = DateTimeOffset.MinValue;
 
     public async Task<SharedRecordingTags> CollectRecordingAsync(
         string? mbid, string? isrc, string artist, string title, CancellationToken cancellationToken)
@@ -123,7 +120,6 @@ public sealed class SharedTagSources(
     private async Task<IReadOnlyList<allstarr.Core.Music.SimilarTrackSuggestion>> ReadTagChartAsync(string tag, string key, CancellationToken token)
     {
         if (_readAccess.IsRefused(key)) return [];
-        await LastFmTurnAsync(token);
         using var timeout = new CancellationTokenSource(LastFmTimeout, _timeProvider);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         using var response = await clients.CreateClient(LastFmClientName).GetAsync(
@@ -141,24 +137,10 @@ public sealed class SharedTagSources(
             .Where(track => track.Artist.Length > 0 && track.Title.Length > 0).Take(100).ToArray();
     }
 
-    private async Task LastFmTurnAsync(CancellationToken cancellationToken)
-    {
-        await _lastFmRateLimit.WaitAsync(cancellationToken);
-        try
-        {
-            var delay = LastFmInterval - (_timeProvider.GetUtcNow() - _lastLastFmRequestAt);
-            if (delay > TimeSpan.Zero) await Task.Delay(delay, _timeProvider, cancellationToken);
-            _lastLastFmRequestAt = _timeProvider.GetUtcNow();
-        }
-        finally { _lastFmRateLimit.Release(); }
-    }
-
     private async Task<SharedTagBatch?> GetLastFmBatchAsync(string method, string firstKey, string firstValue,
         string? secondKey, string? secondValue, string source, string apiKey, CancellationToken cancellationToken)
     {
         if (_readAccess.IsRefused(apiKey)) return null;
-        await LastFmTurnAsync(cancellationToken);
-
         using var timeout = new CancellationTokenSource(LastFmTimeout, _timeProvider);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.Diagnostics;
 using allstarr.Core.Enrichment;
 using allstarr.Providers.LastFm;
 using allstarr.Models.Settings;
@@ -206,19 +205,6 @@ public sealed class SharedTagSourcesTests
 
         Assert.True(error.Retryable);
         Assert.DoesNotContain("Rate limit", error.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task CollectArtist_SpacesRequestsForTheSource()
-    {
-        var handler = new QueueHandler("""{"toptags":{"tag":[]}}""", """{"toptags":{"tag":[]}}""");
-        var source = Create(Mock.Of<IMusicBrainzCatalogClient>(),
-            new ScrobblingSettings { LastFm = new() { ApiKey = "fixture-key" } }, new ClientFactory(handler), DateTimeOffset.UnixEpoch);
-        var started = Stopwatch.StartNew();
-        await source.CollectArtistAsync(null, "First", default);
-        await source.CollectArtistAsync(null, "Second", default);
-        Assert.True(started.Elapsed >= TimeSpan.FromMilliseconds(900));
-        Assert.Equal(2, handler.RequestUris.Count);
     }
 
     [Fact]

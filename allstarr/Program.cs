@@ -341,7 +341,9 @@ builder.Services.ConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions
     http.AdditionalHandlers.Add(new RequestTimingHandler(http.Name is "JellyfinBackend" or "SubsonicBackend" or "BackendLibraryAccess" or
         "JellyfinLibraryCatalog" or "SubsonicLibraryCatalog" or "MatchLibrary" or "JellyfinLibraryRefresh" or "SubsonicLibraryRefresh" or
         LibraryBackendBrandResolver.HttpClientName or BackendConnectionVerifier.HttpClientName))));
-builder.Services.ConfigureHttpClientDefaults(client => client.AddHttpMessageHandler(() => new HistoryRequestBudgetHandler()));
+builder.Services.ConfigureHttpClientDefaults(client => client.AddHttpMessageHandler(() => new HistoryRequestBudgetHandler())
+    .AddHttpMessageHandler(services => new ListeningServicePacingHandler(services.GetRequiredService<ListeningServicePace>())));
+builder.Services.AddSingleton<ListeningServicePace>();
 builder.Services.Configure<OdesliSettings>(builder.Configuration.GetSection("Odesli"));
 builder.Services.Configure<MusicLinkSettings>(builder.Configuration.GetSection("MusicLink"));
 builder.Services.Configure<SongPortSettings>(builder.Configuration.GetSection("SongPort"));
@@ -515,10 +517,10 @@ builder.Services.AddScoped<V2TrackViewReader>();
 builder.Services.AddScoped<V2TrackCredits>();
 builder.Services.AddScoped<V2TrackEndpoints>();
 builder.Services.AddScoped<V2TrackResources>();
-builder.Services.AddScoped<V2SessionReader>();
-builder.Services.AddScoped<V2AlbumEndpoints>();
 builder.Services.AddScoped<V2TrackShare>();
 builder.Services.AddScoped<V2TrackFeedbackEndpoints>();
+builder.Services.AddScoped<V2SessionReader>();
+builder.Services.AddScoped<V2AlbumEndpoints>();
 builder.Services.AddScoped<V2ArtistEndpoints>();
 builder.Services.AddScoped<V2LibraryEndpoints>();
 builder.Services.AddScoped<V2WantedEndpoints>();
@@ -755,11 +757,11 @@ builder.Services.AddSingleton<IDurableJobHandler, SmartPlaylistJobHandler>();
 builder.Services.AddSingleton<IDurableJobHandler, ServiceFeedPreparationJobHandler>();
 builder.Services.AddSingleton<MusicMixService>();
 builder.Services.AddSingleton<AutoplaySeedRoutes>();
+builder.Services.AddSingleton<LibraryRadio>();
 builder.Services.AddSingleton<MusicCatalogMerge>();
 builder.Services.AddSingleton<StreamingArtistCatalog>();
 builder.Services.AddSingleton<ArtistServicePages>();
 builder.Services.AddSingleton<EmptyServiceArtists>();
-builder.Services.AddSingleton<LibraryRadio>();
 builder.Services.AddSingleton<UnplayableSongs>();
 builder.Services.AddSingleton<ILibrarySpellings, LibrarySpellings>();
 

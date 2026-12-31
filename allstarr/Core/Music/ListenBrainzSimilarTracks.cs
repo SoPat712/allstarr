@@ -23,10 +23,7 @@ public sealed class ListenBrainzSimilarTracks(
     IScopedRecommendationAccountAccessor? accounts = null)
 {
     private const string Algorithm = "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30_top_n_listeners_1000";
-    private static readonly TimeSpan RequestInterval = TimeSpan.FromMilliseconds(250);
     private readonly PlaybackSettings _playback = playback?.Value ?? new();
-    private readonly SemaphoreSlim _pace = new(1, 1);
-    private DateTimeOffset _lastRequestAt = DateTimeOffset.MinValue;
 
     internal bool Enabled => _playback.ListenBrainzSimilarEnabled;
 
@@ -125,7 +122,6 @@ public sealed class ListenBrainzSimilarTracks(
     private async Task<JsonDocument> GetAsync(ProtocolExecutionContext? context, string url, CancellationToken token)
     {
         var listenerToken = await ListenerTokenAsync(context, token);
-        await PaceAsync(token);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd(AppIdentity.ContactUserAgent);
         if (listenerToken != null) request.Headers.TryAddWithoutValidation("Authorization", "Token " + listenerToken);
@@ -152,19 +148,6 @@ public sealed class ListenBrainzSimilarTracks(
                     value.GetString()?.Trim() is { Length: > 0 } text ? text : null : null), token);
         }
         catch (Exception error) when (error is KeyNotFoundException or UnauthorizedAccessException or NotSupportedException) { return null; }
-    }
-
-    // ListenBrainz asks clients to keep to a few requests per second.
-    private async Task PaceAsync(CancellationToken token)
-    {
-        await _pace.WaitAsync(token);
-        try
-        {
-            var delay = RequestInterval - (DateTimeOffset.UtcNow - _lastRequestAt);
-            if (delay > TimeSpan.Zero) await Task.Delay(delay, token);
-            _lastRequestAt = DateTimeOffset.UtcNow;
-        }
-        finally { _pace.Release(); }
     }
 
     private static string? Text(JsonElement row, string property) =>
