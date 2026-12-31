@@ -501,6 +501,53 @@ public sealed partial class ListeningHistoryImportIntegrationTests : IAsyncLifet
         Assert.Equal(2, await saved.ListeningEvents.CountAsync());
     }
 
+    [Fact]
+    public async Task APlayAnotherSourceAlreadyBroughtInCountsOnceAndASongHeardTwiceInARowStaysTwo()
+    {
+        var firstStart = new DateTimeOffset(2026, 7, 3, 11, 57, 4, TimeSpan.Zero);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            // As Last.fm has it: only when the song began, four seconds after Spotify's clock.
+            db.ListeningEvents.Add(new ListeningEventRecord
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = _scope.OwnerUserId,
+                Protocol = _scope.Protocol,
+                BackendInstanceId = _scope.BackendInstanceId,
+                OccurrenceKey = "from-another-service",
+                State = ListeningEventState.Completed,
+                StartedAt = firstStart,
+                ListenedAt = firstStart,
+                UpdatedAt = _clock.UtcNow,
+                SourceKind = "import",
+                TrackReference = "lastfm:song",
+                Title = "Song",
+                Artist = "Artist"
+            });
+            await db.SaveChangesAsync();
+        }
+        var importers = new ListeningHistoryImporterRegistry([new SpotifyListeningHistoryImporter()]);
+        var service = new ListeningHistoryImportService(_factory, importers, _artifacts, _importOptions, _clock, _jobs);
+        var source = JsonSerializer.SerializeToUtf8Bytes(new[]
+        {
+            Row("2026-07-03T12:00:00Z", "Song", "7777777777777777777777", 180_000, "trackdone", false),
+            Row("2026-07-03T12:03:00Z", "Song", "7777777777777777777777", 180_000, "trackdone", false)
+        });
+        await using var stream = new MemoryStream(source);
+        var preview = await service.PreviewAsync(_scope, "Streaming_History_Audio_2026.json", stream, source.Length, CancellationToken.None);
+        await service.ApplyAsync(_scope, preview.ImportId, preview.Revision, CancellationToken.None);
+        var claim = await _jobs.ClaimNextAsync("history-twice-test", [ListeningHistoryImportJobHandler.JobTypeName], CancellationToken.None);
+        var handler = new ListeningHistoryImportJobHandler(_factory, importers, _artifacts, _importOptions, _clock, _jobs);
+        using var services = new ServiceCollection().BuildServiceProvider();
+        await _jobs.CompleteAsync(claim!, await handler.ExecuteAsync(new(claim!, services), CancellationToken.None), CancellationToken.None);
+
+        await using var saved = await _factory.CreateDbContextAsync();
+        var import = await saved.ListeningHistoryImports.SingleAsync();
+        Assert.Equal((1, 1), (import.ImportedRows, import.DuplicateRows));
+        Assert.Equal([firstStart, new DateTimeOffset(2026, 7, 3, 12, 0, 0, TimeSpan.Zero)],
+            (await saved.ListeningEvents.ToListAsync()).Select(play => play.StartedAt!.Value).Order());
+    }
+
     private async Task<ListeningHistoryImportPreviewResult> PreviewAsync(
         ListeningHistoryImportService service,
         string title,

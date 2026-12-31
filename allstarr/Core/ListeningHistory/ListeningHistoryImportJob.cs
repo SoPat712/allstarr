@@ -381,13 +381,13 @@ public sealed class ListeningHistoryImportJobHandler(
             var libraryByCanonical = libraryTracks.GroupBy(item => item.CanonicalRecordingId!.Value)
                 .ToDictionary(group => group.Key, group => group.First());
 
-            // A play another source already brought in counts once, when this export's times are too rough to tell them apart.
-            var nearby = await NearbyPlaysAsync(db, import.Format, retainedRows, own, cancellationToken);
+            var window = ListeningHistoryDuplicateWindows.For(import.Format);
+            var otherPlays = await OtherPlaysAsync(db, retainedRows, own, window, cancellationToken);
             long imported = 0, duplicates = 0, resolved = 0, unresolved = 0;
             foreach (var row in retainedRows)
             {
                 var occurrenceKey = ListeningHistoryImportService.OccurrenceKey(payload.Scope, row);
-                if (existing.Contains(occurrenceKey) || nearby?.Invoke(row) == true)
+                if (existing.Contains(occurrenceKey) || TakeNearest(otherPlays, row, window))
                 {
                     duplicates++;
                     continue;
@@ -427,24 +427,35 @@ public sealed class ListeningHistoryImportJobHandler(
             _rows.Clear();
         }
 
-        private async Task<Func<ListeningHistoryImportRow, bool>?> NearbyPlaysAsync(AllstarrDbContext db, string format,
-            IReadOnlyList<ListeningHistoryImportRow> rows, string own, CancellationToken cancellationToken)
+        private sealed record Play(DateTimeOffset? StartedAt, DateTimeOffset? ListenedAt)
         {
-            if (ListeningHistoryDuplicateWindows.For(format) is not { } window || rows.Count == 0) return null;
-            var from = rows.Min(row => row.ListenedAt) - window;
+            // Spotify writes down when a play ended, most others when it began, so whichever of the two is closer decides.
+            public TimeSpan From(ListeningHistoryImportRow row) => new[] { StartedAt - row.StartedAt, ListenedAt - row.ListenedAt }
+                .Min(gap => gap?.Duration()) ?? TimeSpan.MaxValue;
+        }
+
+        // Each song's plays according to the other sources: Allstarr itself and earlier imports.
+        private async Task<Dictionary<string, List<Play>>> OtherPlaysAsync(AllstarrDbContext db,
+            IReadOnlyList<ListeningHistoryImportRow> rows, string own, TimeSpan window, CancellationToken cancellationToken)
+        {
+            if (rows.Count == 0) return [];
+            var from = rows.Min(row => row.StartedAt) - window;
             var to = rows.Max(row => row.ListenedAt) + window;
             var scope = payload.Scope;
-            var plays = (await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == scope.OwnerUserId &&
+            return (await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == scope.OwnerUserId &&
                     item.Protocol == scope.Protocol && item.BackendInstanceId == scope.BackendInstanceId &&
                     (item.ImportProvenance == null || !item.ImportProvenance.StartsWith(own)) &&
                     (item.ListenedAt >= from && item.ListenedAt <= to || item.StartedAt >= from && item.StartedAt <= to))
                 .Select(item => new { item.Title, item.Artist, item.ListenedAt, item.StartedAt }).ToListAsync(cancellationToken))
                 .GroupBy(item => SongKey(item.Title, item.Artist), StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.Select(item => item.ListenedAt ?? item.StartedAt).OfType<DateTimeOffset>().ToArray(),
+                .ToDictionary(group => group.Key, group => group.Select(item => new Play(item.StartedAt, item.ListenedAt)).ToList(),
                     StringComparer.Ordinal);
-            return row => plays.TryGetValue(SongKey(row.Title, row.Artist), out var times) &&
-                times.Any(time => (time - row.ListenedAt).Duration() <= window);
         }
+
+        // A play two sources know of counts once. Each one stands for a single row, so a song heard twice in a row stays two.
+        private static bool TakeNearest(Dictionary<string, List<Play>> plays, ListeningHistoryImportRow row, TimeSpan window) =>
+            plays.TryGetValue(SongKey(row.Title, row.Artist), out var others) &&
+            others.MinBy(play => play.From(row)) is { } nearest && nearest.From(row) <= window && others.Remove(nearest);
 
         private static string SongKey(string? title, string? artist) =>
             FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(title ?? "")) + "\u001f" +

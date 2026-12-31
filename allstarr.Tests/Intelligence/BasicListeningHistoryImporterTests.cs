@@ -58,7 +58,7 @@ public sealed class BasicListeningHistoryImporterTests
     }
 
     [Fact]
-    public async Task OtherExportsAreLeftToTheirOwnReadersAndTheRoughExportsGetDuplicateWindows()
+    public async Task OtherExportsAreLeftToTheirOwnReadersAndTheRoughExportsGetWiderWindows()
     {
         var extended = Json(new object[] { new { ts = "2026-07-01T12:00:00Z", ms_played = 1000, master_metadata_track_name = "Song" } });
         Assert.Null(await new SpotifyBasicListeningHistoryImporter().ScanAsync(extended, new(Now)));
@@ -66,7 +66,7 @@ public sealed class BasicListeningHistoryImporterTests
             { new { endTime = "2026-07-01 12:04", artistName = "A", trackName = "B", msPlayed = 1 } }), new(Now)));
         Assert.Equal(TimeSpan.FromSeconds(90), ListeningHistoryDuplicateWindows.For(SpotifyBasicListeningHistoryImporter.FormatName));
         Assert.Equal(TimeSpan.FromSeconds(240), ListeningHistoryDuplicateWindows.For(YouTubeMusicListeningHistoryImporter.FormatName));
-        Assert.Null(ListeningHistoryDuplicateWindows.For("spotify-extended-streaming-history"));
+        Assert.Equal(TimeSpan.FromSeconds(10), ListeningHistoryDuplicateWindows.For("spotify-extended-streaming-history"));
     }
 
     private static MemoryStream Json(object[] rows) => new(JsonSerializer.SerializeToUtf8Bytes(rows));

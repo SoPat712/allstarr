@@ -105,14 +105,15 @@ public sealed class ListeningHistoryImporterRegistry(IEnumerable<IListeningHisto
 public static class ListeningHistoryDuplicateWindows
 {
     /// <summary>
-    /// How near in time a play from an export without exact times may sit to a play already in history and still be that
-    /// play: Spotify's basic export rounds to the minute and YouTube Music's Takeout keeps no lengths.
+    /// How near in time an exported play may sit to one another source brought in and still be the same play. Spotify's basic
+    /// export rounds to the minute and YouTube Music's Takeout keeps no lengths. The rest have exact times, but every app
+    /// starts its clock a few seconds apart.
     /// </summary>
-    public static TimeSpan? For(string format) => format switch
+    public static TimeSpan For(string format) => format switch
     {
         SpotifyBasicListeningHistoryImporter.FormatName => TimeSpan.FromSeconds(90),
         YouTubeMusicListeningHistoryImporter.FormatName => TimeSpan.FromSeconds(240),
-        _ => null
+        _ => TimeSpan.FromSeconds(10)
     };
 }
 
