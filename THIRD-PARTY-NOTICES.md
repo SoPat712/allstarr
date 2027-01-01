@@ -165,7 +165,7 @@ Code that arrives inside the packages above or the base image and carries its ow
 | --- | --- | --- | --- |
 | [mcr.microsoft.com/dotnet/aspnet](https://github.com/dotnet/dotnet-docker) | 10.0.16 (Ubuntu 24.04) | MIT (image); Ubuntu packages under their own licenses | Base of the `allstarr` image |
 | [python](https://github.com/docker-library/python) | 3.12.16-slim-bookworm (Debian 12) | PSF-2.0 (Python); Debian packages under their own licenses | Base of the `session-verifier` and `apple-gateway` images |
-| [node](https://github.com/nodejs/docker-node) | 22.23.1-alpine3.23 | MIT | Build stage only: builds the dashboard; nothing from it is in the final image |
+| [node](https://github.com/nodejs/docker-node) | 22.24.0-alpine3.25 | MIT | Build stage only: builds the dashboard; nothing from it is in the final image |
 | [mcr.microsoft.com/dotnet/sdk](https://github.com/dotnet/dotnet-docker) | 10.0.405 | MIT | Build stage only: compiles Allstarr; nothing from it is in the final image |
 
 System packages installed in the images by their Dockerfiles, at the version the base image's distribution

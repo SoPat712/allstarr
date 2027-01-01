@@ -95,7 +95,7 @@
     },
     {
       "name": "node",
-      "version": "22.23.1-alpine3.23",
+      "version": "22.24.0-alpine3.25",
       "license": "MIT",
       "url": "https://github.com/nodejs/docker-node",
       "where": "Build stage only: builds the dashboard; nothing from it is in the final image"

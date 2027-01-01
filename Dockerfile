@@ -5,7 +5,7 @@ ARG ALLSTARR_VERSION=development
 # never finished.
 
 # Replacement WebUI build stage
-FROM --platform=$BUILDPLATFORM node:22.23.1-alpine3.23@sha256:8516dce0483394d5708d4b2ee6cacb79fb1d617ea4e2787c2120bcca92ce372e AS webui
+FROM --platform=$BUILDPLATFORM node:22.24.0-alpine3.25@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS webui
 WORKDIR /src/webui
 
 COPY webui/package.json webui/package-lock.json ./

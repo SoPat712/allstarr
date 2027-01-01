@@ -16,7 +16,7 @@ permissions:
 
 env:
   DOTNET_VERSION: "10.0.405"
-  NODE_VERSION: "22.23.1"
+  NODE_VERSION: "22.24.0"
 
 jobs:
   build-and-test:
