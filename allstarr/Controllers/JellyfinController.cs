@@ -323,7 +323,7 @@ public partial class JellyfinController : ControllerBase
         using var merging = type == "album" ? RequestTiming.Current?.Stage("merge") : null;
         var items = await ReadExternalChildRowsAsync(provider, type, externalId, includeItemTypes,
             cancellationToken, selectedArtistId, artistRelation);
-        if (items != null && type == "album") items = await WithLibraryCopiesAsync(items, cancellationToken);
+        if (items != null) items = await WithLibraryCopiesAsync(items, cancellationToken);
         return items == null ? _responseBuilder.CreateError(404, "Album not found") :
             await ShapeProviderQueryAsync(items, "ParentIndexNumber,IndexNumber,SortName", oneAlbum: type == "album");
     }

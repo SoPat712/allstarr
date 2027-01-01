@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Providers.Contracts;
-using allstarr.Core.Matching;
+using allstarr.Core.Music;
 using allstarr.Core.Operations;
+using allstarr.Core.Playback;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;
 using allstarr.Core.Protocols;
@@ -40,16 +41,16 @@ public partial class JellyfinController
         return await ResolveKnownNativeTrackAsync(publicId);
     }
 
-    // A page never waits longer than this for the listener's copies of a service album's songs.
+    // A page never waits longer than this for the listener's copies of a service's songs.
     private static readonly TimeSpan LibraryCopyWait = TimeSpan.FromSeconds(3);
 
-    // A service album's songs the listener has are their library copies, as search and the item route read them: the
-    // media server's own object, unchanged, so its plays and hearts are the library's and its id is the one copy every
-    // route reads. A copy stands in only where the media server returns it to this listener. A lookup that fails or
-    // takes too long leaves the album as the service lists it; only a listener who left ends the request.
+    // The songs of a service's album or artist that the listener has are their library copies, as search and the item
+    // route read them: the media server's own object, unchanged, so its plays and hearts are the library's and its id is
+    // the one copy every route reads. A copy stands in only where the media server returns it to this listener. A lookup
+    // that fails or takes too long leaves the list as the service gives it; only a listener who left ends the request.
     private async Task<List<Dictionary<string, object?>>> WithLibraryCopiesAsync(List<Dictionary<string, object?>> rows, CancellationToken cancellationToken)
     {
-        var places = rows.Where(_albumSongs.ContainsKey).ToArray();
+        var places = rows.Where(_serviceSongs.ContainsKey).ToArray();
         if (_libraryIndex == null || places.Length == 0 ||
             HttpContext.GetProtocolExecutionContext() is not { VerifiedBackendPrincipalId: { Length: > 0 } principal } context) return rows;
         using var library = RequestTiming.Current?.Stage("library");
@@ -59,26 +60,43 @@ public partial class JellyfinController
         Dictionary<string, Dictionary<string, object?>> native;
         try
         {
-            copies = await _libraryIndex.ResolveKnownTracksAsync(context, places.Select(row => _albumSongs[row]).Where(song => !song.IsLocal)
-                .Select(song => new LibraryRecordingLookup(song.Id, song.CanonicalRecordingId, song.Isrc, song.ExternalProvider, song.ExternalId))
-                .ToArray(), limit.Token);
+            copies = await _libraryIndex.ResolveKnownTracksAsync(context, places.Select(row => _serviceSongs[row]).Where(song => !song.IsLocal)
+                .Select(MusicSearchService.LibraryLookup).ToArray(), limit.Token);
             if (copies.Count == 0) return rows;
             native = await ReadLibraryCopiesAsync(context, principal, copies.Values.Distinct(JellyfinItemIdComparer.Instance).ToArray(), limit.Token);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is OperationCanceledException or TimeoutException)
         {
-            _logger.LogDebug("Library copies of a service album were not read in time");
+            _logger.LogDebug("Library copies of a service's songs were not read in time");
             return rows;
         }
-        // A copy stands in for one song: another place on the album with the same recording stays the service's, so the
-        // list keeps its length.
-        return rows.Select(row =>
+        // A copy stands in for one song. Another place on an album with the same recording stays the service's, so the
+        // album keeps its length; an artist's list names a song once.
+        var used = new HashSet<string>(JellyfinItemIdComparer.Instance);
+        var result = new List<Dictionary<string, object?>>(rows.Count);
+        foreach (var row in rows)
         {
-            if (!_albumSongs.TryGetValue(row, out var song) || !copies.TryGetValue(song.Id, out var id) || !native.Remove(id, out var copy)) return row;
-            _albumPlaces[copy] = _albumPlaces[row];
-            return copy;
-        }).ToList();
+            var onAlbum = _albumPlaces.TryGetValue(row, out var place);
+            if (!_serviceSongs.TryGetValue(row, out var song) || !copies.TryGetValue(song.Id, out var id) || !native.TryGetValue(id, out var copy))
+                result.Add(row);
+            else if (used.Add(id))
+            {
+                if (onAlbum) _albumPlaces[copy] = place;
+                result.Add(copy);
+            }
+            else if (onAlbum) result.Add(row);
+        }
+        if (_albumPlaces.Count > 0 && used.Count > 0)
+        {
+            var added = result.Where(_serviceSongs.ContainsKey).ToArray();
+            var discs = AlbumSongs.DiscsBeside(result.Except(added).Select(DiscOf), [.. added.Select(DiscOf)]);
+            foreach (var (row, disc) in added.Zip(discs)) row["ParentIndexNumber"] = disc;
+        }
+        return result;
     }
+
+    private static int? DiscOf(Dictionary<string, object?> row) =>
+        int.TryParse(JellyfinProviderQuery.Text(row, "ParentIndexNumber"), out var disc) ? disc : null;
 
     private async Task<Dictionary<string, Dictionary<string, object?>>> ReadLibraryCopiesAsync(ProtocolExecutionContext context, string principal,
         string[] wanted, CancellationToken cancellationToken)

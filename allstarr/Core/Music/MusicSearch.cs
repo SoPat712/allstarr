@@ -772,17 +772,18 @@ public sealed partial class MusicSearchService(
         songs.RemoveAll(song => owned.ContainsKey(song.Id));
     }
 
+    // Title, main artist and length tie a service song to a library song when no identifier does.
+    internal static LibraryRecordingLookup LibraryLookup(Song song) =>
+        new(song.Id, song.CanonicalRecordingId, song.Isrc, song.ExternalProvider, song.ExternalId,
+            new LibraryRecordingFacts(song.Title, song.Artist, song.Album, RecordingDuration(song)));
+
     private async Task<IReadOnlyDictionary<string, NativeMusicItem<TPayload>>> ResolveOwnedSongsAsync<TPayload>(
         ProtocolExecutionContext context, IReadOnlyList<Song> songs,
         IReadOnlyList<NativeMusicItem<TPayload>> existing,
         INativeMusicSearch<TPayload> native, CancellationToken cancellationToken, bool cacheSearch = false)
     {
         if (libraryIndex == null || songs.Count == 0) return new Dictionary<string, NativeMusicItem<TPayload>>();
-        // Search also ties a service song to a library song by title, main artist and length when no identifier does.
-        var lookups = songs.Select(song =>
-                new LibraryRecordingLookup(song.Id, song.CanonicalRecordingId, song.Isrc, song.ExternalProvider, song.ExternalId,
-                    cacheSearch ? new LibraryRecordingFacts(song.Title, song.Artist, song.Album, RecordingDuration(song)) : null))
-            .ToArray();
+        var lookups = songs.Select(song => cacheSearch ? LibraryLookup(song) : LibraryLookup(song) with { Facts = null }).ToArray();
         var matches = cacheSearch
             ? await FindOwnedSearchTracksAsync(context, lookups, cancellationToken)
             : await libraryIndex.FindKnownRecordingTracksAsync(context, lookups, cancellationToken);

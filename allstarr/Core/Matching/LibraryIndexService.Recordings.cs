@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
 
-// Facts are given by search only: the song's title, artist and length tie it to a library song with the same ones when no
+// Facts are given for songs on a screen: title, artist and length tie a song to a library song with the same ones when no
 // identifier does.
 public sealed record LibraryRecordingLookup(
     string PublicId, Guid? RecordingId, string? Isrc, string? ProviderId, string? ExternalId, LibraryRecordingFacts? Facts = null);
@@ -55,15 +55,16 @@ public sealed partial class LibraryIndexService
                 var recording = recordings[song.PublicId]!;
                 var parsed = LocalLibraryService.ParseExternalResource(song.PublicId);
                 if (parsed.provider == "allstarr") parsed = LocalLibraryService.ParseExternalResource(recording.PublicId);
-                return new LibraryRecordingLookup(song.PublicId, recording.Id, recording.Isrc, parsed.provider, parsed.externalId);
+                return new LibraryRecordingLookup(song.PublicId, recording.Id, recording.Isrc, parsed.provider, parsed.externalId, song.Facts);
             }).ToArray();
             if (known.Length > 0)
                 foreach (var pair in await FindKnownRecordingTracksAsync(context, known, cancellationToken)) result[pair.Key] = pair.Value;
-            // A song its recording leaves without a copy is still the listener's when its ISRC names a library song,
-            // as the native track reads take it.
-            var unowned = requested.Where(song => !result.ContainsKey(song.PublicId) && CleanIsrc(song.Isrc) != null &&
+            // A song its recording leaves without a copy is still the listener's when its ISRC names a library song, as the
+            // native track reads take it. Without a recording yet, its facts can name one as well.
+            var unowned = requested.Where(song => !result.ContainsKey(song.PublicId) &&
                 song.ProviderId is { Length: > 0 } provider && provider != "allstarr" && !string.IsNullOrWhiteSpace(song.ExternalId))
-                .Select(song => song with { RecordingId = null, Facts = null }).ToArray();
+                .Select(song => song with { RecordingId = null, Facts = recordings.GetValueOrDefault(song.PublicId) == null ? song.Facts : null })
+                .Where(song => CleanIsrc(song.Isrc) != null || song.Facts != null).ToArray();
             if (unowned.Length > 0)
                 foreach (var pair in await FindKnownRecordingTracksAsync(context, unowned, cancellationToken)) result.TryAdd(pair.Key, pair.Value);
             return result;

@@ -113,6 +113,42 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.All(JsonNode.Parse(text)!["Items"]!.AsArray(), item => Assert.StartsWith("5e11", item!["Id"]!.GetValue<string>()));
     }
 
+    [Fact]
+    public async Task JellyfinServiceArtist_SongsTheListenerHasAreTheLibrarysOwnAndListedOnce()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(
+            new[] { "single", "album", "other" }.Select(id => new Song
+            {
+                Id = "ext-deezer-song-" + id,
+                ExternalProvider = "deezer",
+                ExternalId = id,
+                Title = id == "other" ? "Gabriela" : "Animal",
+                Artist = "Artist",
+                ArtistId = "ext-deezer-artist-7",
+                Album = id,
+                Duration = 158
+            }).ToList());
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync([]);
+        var index = new Mock<ILibraryIndexService>();
+        index.Setup(item => item.ResolveKnownTracksAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<LibraryRecordingLookup> songs, CancellationToken _) =>
+                songs.Where(song => song.Facts?.Title == "Animal").ToDictionary(song => song.PublicId, _ => "5e110c0de25a1b2c3d4e5f6a7b8c9d00"));
+        using var factory = new ProtocolFactory("Jellyfin", request => BackendRoute(request) == "/Users/Me" ? Json(200, """{"Id":"user-1"}""") : CopyRows(request), services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+            services.RemoveAll<ILibraryIndexService>();
+            services.AddSingleton(index.Object);
+        });
+        using var client = factory.CreateClient();
+
+        var body = JsonNode.Parse(await client.GetStringAsync("/Items?userId=user-1&artistIds=ext-deezer-artist-7&recursive=true&includeItemTypes=Audio&api_key=fixture-key"))!;
+
+        // The library's row is the media server's own, so it has no mark of a service.
+        Assert.Equal(["Copy 00", "Gabriela [A]"], body["Items"]!.AsArray().Select(item => item!["Name"]!.GetValue<string>()).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     // One song of six is in the library. The list keeps all six with and without the barcode every song shares, and
     // before (no copy known) and after the library copy stands in for its song.

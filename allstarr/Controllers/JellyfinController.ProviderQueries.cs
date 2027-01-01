@@ -32,8 +32,8 @@ public partial class JellyfinController
 
     private const int ArtistsSearched = 200;
 
-    // The service album rows of this request with their songs, so a listener's own copies can stand in for them.
-    private readonly Dictionary<Dictionary<string, object?>, Song> _albumSongs = new(ReferenceEqualityComparer.Instance);
+    // The rows of this request's service albums and artists with their songs, so a listener's own copies can stand in for them.
+    private readonly Dictionary<Dictionary<string, object?>, Song> _serviceSongs = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<string, Guid> _queryRecordings = new(JellyfinItemIdComparer.Instance);
 
@@ -164,8 +164,8 @@ public partial class JellyfinController
             QueryIdentities(item).Any(group.Value.Contains) ||
             nativeIds[group.Key].Length > 0 && (!IsProviderQueryItem(item) || MatchesNativeRelation(item, group.Key, nativeIds[group.Key])))).ToList();
         // A song listed both by the album and by one of its artists is its place on the album.
-        var onAlbum = selected.Where(_albumSongs.ContainsKey).SelectMany(QueryIdentities).ToHashSet(StringComparer.Ordinal);
-        selected.RemoveAll(item => IsProviderQueryItem(item) && !_albumSongs.ContainsKey(item) && QueryIdentities(item).Any(onAlbum.Contains));
+        var onAlbum = selected.Where(_albumPlaces.ContainsKey).SelectMany(QueryIdentities).ToHashSet(StringComparer.Ordinal);
+        selected.RemoveAll(item => IsProviderQueryItem(item) && !_albumPlaces.ContainsKey(item) && QueryIdentities(item).Any(onAlbum.Contains));
         // The listener's copies stand in last: until then a song is matched by the ids its service gives it.
         selected = await WithLibraryCopiesAsync(selected, HttpContext.RequestAborted);
         return await ShapeProviderQueryAsync(selected, "ParentIndexNumber,IndexNumber,SortName", nativeAlreadyFiltered: true,
@@ -265,7 +265,7 @@ public partial class JellyfinController
                 row["SortName"] = JellyfinSortName.Song(discNumber, trackNumber, JellyfinProviderQuery.Text(row, "Name"));
                 if (!row.ContainsKey("AlbumPrimaryImageTag") || row["AlbumPrimaryImageTag"] == null)
                     row["AlbumPrimaryImageTag"] = JellyfinItemArtwork.AlbumImageTag(requestedAlbumId, false);
-                _albumSongs[row] = song;
+                _serviceSongs[row] = song;
                 _albumPlaces[row] = (discNumber, trackNumber);
                 rows.Add(row);
             }
@@ -343,7 +343,12 @@ public partial class JellyfinController
             var item = _responseBuilder.ConvertAlbumForQuery(album);
             result.Add(item);
         }
-        result.AddRange((includeTracks ? tracks : []).Select(QuerySong));
+        foreach (var track in includeTracks ? tracks : [])
+        {
+            var row = QuerySong(track);
+            _serviceSongs[row] = track;
+            result.Add(row);
+        }
         return result;
     }
 }
