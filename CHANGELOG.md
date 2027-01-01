@@ -71,6 +71,13 @@
 - One dead sign-in doesn't block a good one any more. If a service refuses your own sign-in and the household has one that works, Allstarr uses that for search, playing, downloads and lyrics. **Connect account** replaces a sign-in that stopped working instead of adding a second one next to it, and when an extension moves to another catalog, Allstarr removes the old connection it had made.
 - A song from a service that wants a new sign-in plays from your other services. Extensions like Amazon Music and Tidal ask for one now and then, and until they had it, a song you picked from them could fail even though Apple Music or Deezer had it too. A copy that's already saved plays without the sign-in as well.
 - A remix with a guest doesn't play your copy of the original any more. "bad guy" with Justin Bieber started the one without him if that's the one in your library. A song on the same album still counts as yours, also when your file leaves the guest out.
+- Songs start on the first try in iPhone apps like Finer. Those apps ask for a song's size before they play it. Some services only know it once the whole song is there, and sometimes one service gave the size and another one the song, so the app gave up and you had to press play again.
+- An artist from one of your services shows the songs you own as your own, each one once and without `[A]`.
+- An album you own a part of stays in one piece. Deezer's songs came without a disc number, so some apps moved your own song to a second disc. Deezer albums with two discs are in order now, too.
+- Open an album straight from your search results, and its missing songs are there the first time.
+- **Appears On** in Jellyfin apps only has albums the artist is a guest on. Allstarr added their own albums from your services.
+- The internet radio stations saved on your media server show up in Subsonic apps.
+- A play counts when an app says the song starts before zero, and a song without an artist in its tags isn't by "Jellyfin" in your history any more.
 - Finding a song's links on other services doesn't wait for one that is down. Squigly isn't asked any more, since it wants a partner key now.
 - Lyrics sources that take long still get to answer: Allstarr keeps asking in the background, and the next time you open the song its lyrics are there.
 - LRCLIB has word-for-word lyrics for some songs now, and Allstarr uses them.
