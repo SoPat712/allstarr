@@ -2,7 +2,7 @@ namespace allstarr.Services.Subsonic;
 
 /// <summary>
 /// The Subsonic methods relayed to the media server unchanged. Those Allstarr answers have routes of their own, and the
-/// rest (video, podcasts, radio, shares, chat, administration) is refused.
+/// rest (video, podcasts, shares, chat, administration, changing radio stations) is refused.
 /// </summary>
 public static class SubsonicMusicEndpointPolicy
 {
@@ -20,6 +20,7 @@ public static class SubsonicMusicEndpointPolicy
         "getArtists",
         "getAvatar",
         "getBookmarks",
+        "getInternetRadioStations",
         "getLicense",
         "getMusicFolders",
         "getScanStatus",

@@ -149,6 +149,7 @@
     "getArtists",
     "getAvatar",
     "getBookmarks",
+    "getInternetRadioStations",
     "getLicense",
     "getMusicFolders",
     "getScanStatus",
@@ -180,7 +181,6 @@
     "internetRadio": [
       "createInternetRadioStation",
       "deleteInternetRadioStation",
-      "getInternetRadioStations",
       "updateInternetRadioStation"
     ],
     "shares": [
