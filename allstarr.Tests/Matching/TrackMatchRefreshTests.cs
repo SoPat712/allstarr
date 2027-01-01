@@ -82,6 +82,33 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
             (await saved.TrackMatches.OrderByDescending(item => item.DecisionVersion).FirstAsync()).State);
     }
 
+    // A nightly run matches thousands of songs, and reading the whole library for each of them took most of it.
+    [Fact]
+    public async Task SongsOfOneRunShareTheLibraryUntilAFileIsAdded()
+    {
+        await using var fixture = await Fixture.CreateAsync(ExplicitPayload("IsExplicit", "false"));
+        async Task<TrackMatchState> RematchAsync()
+        {
+            Assert.True((await fixture.Service.RematchSnapshotAsync(new(fixture.Owner, false), fixture.SnapshotId, "run")).Succeeded);
+            await using var saved = fixture.Factory.CreateDbContext();
+            return (await saved.TrackMatches.OrderByDescending(item => item.DecisionVersion).FirstAsync()).State;
+        }
+
+        Assert.Equal(TrackMatchState.Unresolved, await RematchAsync());
+        fixture.Reads.Libraries = 0;
+        await RematchAsync();
+        Assert.Equal(0, fixture.Reads.Libraries);
+
+        var local = Local(fixture.Owner, "native", "Track Melodies");
+        local.CanonicalRecordingId = fixture.Recording;
+        await using (var db = fixture.Factory.CreateDbContext())
+        {
+            db.LibraryTracks.Add(local);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(TrackMatchState.Accepted, await RematchAsync());
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(true)]
@@ -995,10 +1022,12 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
     private sealed class QueryCounter : DbCommandInterceptor
     {
         public int Count { get; set; }
+        public int Libraries { get; set; }
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Count++;
+            if (command.CommandText.Contains("FROM \"library_tracks\"", StringComparison.Ordinal)) Libraries++;
             return ValueTask.FromResult(result);
         }
     }

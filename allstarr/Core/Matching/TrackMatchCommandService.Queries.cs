@@ -398,6 +398,8 @@ public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
     {
         var before = clock.UtcNow - SharedLibraryLifetime;
         foreach (var stale in _sharedLibraries.Where(item => item.Value.LoadedAt <= before).ToArray()) _sharedLibraries.TryRemove(stale);
+        before = clock.UtcNow - RematchLibraryLifetime;
+        foreach (var stale in _rematchLibraries.Where(item => item.Value.LoadedAt <= before).ToArray()) _rematchLibraries.TryRemove(stale);
         return false;
     }
 

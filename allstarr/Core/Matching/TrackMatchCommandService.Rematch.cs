@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists;
@@ -89,6 +90,7 @@ public sealed partial class TrackMatchCommandService
         public int LatestVersion => LatestDecision?.DecisionVersion ?? 0;
 
         public IReadOnlyList<LibraryTrackRecord> Library { get; set; } = [];
+        public TrackMatchCandidateSet LibraryCandidates { get; set; } = null!;
         public string? Isrc { get; set; }
         public ExternalTrackMatchSnapshot Source { get; set; } = null!;
         public bool AutomaticSource { get; set; }
@@ -260,12 +262,40 @@ public sealed partial class TrackMatchCommandService
         {
             return false;
         }
-        var library = await LibraryTrackAccess.Query(song.Db, access)
-            .Where(item => item.BackendInstanceId == song.Snapshot.BackendInstanceId)
-            .ToListAsync(cancellationToken);
-        song.Library = library;
+        (song.Library, song.LibraryCandidates) = await RematchLibraryAsync(song.Db, song.Snapshot.BackendInstanceId, access, cancellationToken);
         return song.ExistingSelection?.LibraryTrackId is not { } existingLocalId ||
-            await LocalLibraryAvailableAsync(song.Db, song.Snapshot, existingLocalId, access, library, cancellationToken);
+            await LocalLibraryAvailableAsync(song.Db, song.Snapshot, existingLocalId, access, song.Library, cancellationToken);
+    }
+
+    // The songs of one run are compared with the same library. Reading and indexing thousands of files for each of them took
+    // most of the nightly run, so they share a copy for a moment, or until a file changes.
+    private static readonly TimeSpan RematchLibraryLifetime = TimeSpan.FromSeconds(30);
+    private readonly ConcurrentDictionary<string, RematchLibrary> _rematchLibraries = new(StringComparer.Ordinal);
+    private sealed record RematchLibrary(long Revision, DateTimeOffset LoadedAt, IReadOnlyList<LibraryTrackRecord> Tracks,
+        TrackMatchCandidateSet Candidates);
+
+    private async Task<(IReadOnlyList<LibraryTrackRecord> Tracks, TrackMatchCandidateSet Candidates)> RematchLibraryAsync(
+        AllstarrDbContext db, string backendInstanceId, BackendLibraryAccessContext access, CancellationToken cancellationToken)
+    {
+        if (access.Context == null || !access.Access.Succeeded) return ([], decisionEngine.PrepareCandidates([]));
+        var key = $"{access.Context.Protocol}|{access.Context.BackendInstanceId}|{backendInstanceId}|" +
+            string.Join(',', access.Access.LibraryIds.Order(StringComparer.Ordinal));
+        var (revision, now) = (db.LibraryReadRevision, clock.UtcNow);
+        if (_rematchLibraries.TryGetValue(key, out var shared) && shared.Revision == revision && now - shared.LoadedAt < RematchLibraryLifetime)
+            return (shared.Tracks, shared.Candidates);
+        var tracks = await LibraryTrackAccess.Query(db, access).Where(item => item.BackendInstanceId == backendInstanceId)
+            .ToListAsync(cancellationToken);
+        var recordingIds = tracks.Where(item => item.CanonicalRecordingId.HasValue)
+            .Select(item => item.CanonicalRecordingId!.Value).Distinct().ToArray();
+        var explicitness = await db.CanonicalRecordings.AsNoTracking().Where(item => recordingIds.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, item => item.IsExplicit, cancellationToken);
+        var candidates = decisionEngine.PrepareCandidates(tracks.Select(item => LocalCopyPreference.ToCandidate(item) with
+        {
+            IsExplicit = item.CanonicalRecordingId is { } recordingId ? explicitness.GetValueOrDefault(recordingId) : null
+        }));
+        if (_rematchLibraries.Count >= 8) _rematchLibraries.Clear();
+        _rematchLibraries[key] = new(revision, now, tracks, candidates);
+        return (tracks, candidates);
     }
 
     private async Task DescribeSourceAsync(RematchedSong song, CancellationToken cancellationToken)
@@ -304,7 +334,7 @@ public sealed partial class TrackMatchCommandService
     // Returns an answer when the match the song has stays as it is.
     private async Task<TrackRematchCommandResult?> DecideAsync(RematchedSong song, CancellationToken cancellationToken)
     {
-        await PrepareLibraryCandidatesAsync(song, cancellationToken);
+        PrepareLibraryCandidates(song);
         var snapshot = song.Snapshot;
         var rejectsEveryCopy = song.Manual is { Decision: ManualOverrideDecision.Reject, LibraryTrackId: null };
         var engine = await DecisionEngineAsync(cancellationToken, snapshot.OwnerUserId);
@@ -337,17 +367,10 @@ public sealed partial class TrackMatchCommandService
             : null;
     }
 
-    private async Task PrepareLibraryCandidatesAsync(RematchedSong song, CancellationToken cancellationToken)
+    private void PrepareLibraryCandidates(RematchedSong song)
     {
         var (snapshot, library, manual) = (song.Snapshot, song.Library, song.Manual);
-        var recordingIds = library.Where(item => item.CanonicalRecordingId.HasValue)
-            .Select(item => item.CanonicalRecordingId!.Value).Distinct().ToArray();
-        var explicitness = await song.Db.CanonicalRecordings.AsNoTracking().Where(item => recordingIds.Contains(item.Id))
-            .ToDictionaryAsync(item => item.Id, item => item.IsExplicit, cancellationToken);
-        song.LocalCandidates = decisionEngine.PrepareCandidates(song.AutomaticSource ? library.Select(item => LocalCopyPreference.ToCandidate(item) with
-        {
-            IsExplicit = item.CanonicalRecordingId is { } recordingId ? explicitness.GetValueOrDefault(recordingId) : null
-        }) : []);
+        song.LocalCandidates = song.AutomaticSource ? song.LibraryCandidates : decisionEngine.PrepareCandidates([]);
         song.Scope = new TrackMatchScope(
             snapshot.OwnerUserId,
             snapshot.BackendInstanceId,
