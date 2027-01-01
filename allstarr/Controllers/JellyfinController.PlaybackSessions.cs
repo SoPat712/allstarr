@@ -862,17 +862,13 @@ public partial class JellyfinController
         TryReadStringProperty(payload, "PlaySessionId") ??
         (payload.TryGetProperty("PlaySession", out var playSession) ? TryReadStringProperty(playSession, "Id") : null);
 
-    // Apps send the position as a whole number, a fraction or text.
+    // Apps send the position as a whole number, a fraction or text, and some send one below zero while a song starts.
     private static long? ParsePlaybackPositionTicks(JsonElement payload)
     {
         if (!payload.TryGetProperty("PositionTicks", out var value)) return null;
-        if (value.ValueKind == JsonValueKind.Number)
-            return value.TryGetInt64(out var ticks) ? ticks : value.TryGetDouble(out var fraction) ? (long)fraction : null;
-        if (value.ValueKind != JsonValueKind.String) return null;
-
-        var text = value.GetString();
-        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)) return parsed;
-        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedFraction) ? (long)parsedFraction : null;
+        var text = value.ValueKind == JsonValueKind.Number ? value.GetRawText() : value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks)) return Math.Max(0, ticks);
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var fraction) ? (long)Math.Max(0, fraction) : null;
     }
 
     private static string? TryReadStringProperty(JsonElement element, string propertyName) =>

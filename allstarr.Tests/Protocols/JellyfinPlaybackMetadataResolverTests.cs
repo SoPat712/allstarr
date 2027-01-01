@@ -49,6 +49,13 @@ public sealed class JellyfinPlaybackMetadataResolverTests
     }
 
     [Fact]
+    public void ASongWithoutAnArtistIsByAnUnknownOne()
+    {
+        using var item = JsonDocument.Parse("""{"Id":"track-1","Name":"Home recording","Artists":[]}""");
+        Assert.Equal("Unknown artist", JellyfinPlaybackMetadataResolver.ParseMetadata(item.RootElement, "track-1").Artist);
+    }
+
+    [Fact]
     public async Task ResolveAsyncUsesAlbumArtworkWhenAudioItemHasNoPrimaryImage()
     {
         var resolver = CreateResolver(_ => Json("""

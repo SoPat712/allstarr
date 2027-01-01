@@ -50,7 +50,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         using var start = await client.SendAsync(PlaybackRequest(
             "/Sessions/Playing",
-            """{"ItemId":"ext-deezer-song-42","ItemName":"Forged client title","Item":{"Id":"forged-item","Name":"Forged item","Artists":["Forged artist"]},"PositionTicks":12500000,"PlaySessionId":"play-1"}""",
+            """{"ItemId":"ext-deezer-song-42","ItemName":"Forged client title","Item":{"Id":"forged-item","Name":"Forged item","Artists":["Forged artist"]},"PositionTicks":-10000,"PlaySessionId":"play-1"}""",
             deviceId));
         using var progress = await client.SendAsync(PlaybackRequest(
             "/Sessions/Playing/Progress",
@@ -73,6 +73,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(string.IsNullOrWhiteSpace(ghostId));
         Assert.Equal(ghostId, progressPayload.GetProperty("ItemId").GetString());
         Assert.Equal(ghostId, stopPayload.GetProperty("ItemId").GetString());
+        // Some apps report a position just below zero while a song starts.
+        Assert.Equal([0L, 25_000_000L], new[] { startPayload, progressPayload }.Select(payload => payload.GetProperty("PositionTicks").GetInt64()));
 
         foreach (var payload in new[] { startPayload, progressPayload, stopPayload })
         {

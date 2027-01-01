@@ -127,7 +127,7 @@ public sealed class JellyfinPlaybackMetadataResolver : IPlaybackMetadataResolver
         var title = TryGetString(root, "Name") ?? "Local Jellyfin track";
         var artist = TryGetFirstArrayString(root, "Artists") ??
                      TryGetString(root, "AlbumArtist") ??
-                     "Jellyfin";
+                     "Unknown artist";
         var albumArtist = TryGetString(root, "AlbumArtist");
         var album = TryGetString(root, "Album");
         var artworkItemId = JellyfinItemArtwork.PrimaryImageItemId(root, itemId);
