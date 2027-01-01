@@ -3,6 +3,7 @@ using System.Text.Json;
 using allstarr.Core.Protocols;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
 
 namespace allstarr.Tests;
 
@@ -36,7 +37,7 @@ public sealed partial class ProtocolRouteFixtureTests
     // Request parameters from Jellyfin Web's itemDetails controller and Finamp issue #1537.
     [Theory]
     [InlineData("album", "ParentId=native-parent&Fields=ItemCounts,PrimaryImageAspectRatio,CanDelete,MediaSourceCount&SortBy=ParentIndexNumber,IndexNumber,SortName")]
-    [InlineData("artist", "IncludeItemTypes=MusicAlbum&Recursive=true&ExcludeItemIds=native-parent&SortBy=PremiereDate,ProductionYear,SortName&SortOrder=Descending&ContributingArtistIds=native-parent")]
+    [InlineData("artist", "IncludeItemTypes=MusicAlbum&Recursive=true&ExcludeItemIds=native-parent&SortBy=PremiereDate,ProductionYear,SortName&SortOrder=Descending&AlbumArtistIds=native-parent")]
     [InlineData("album", "IncludeItemTypes=Audio&ParentId=native-parent&Recursive=true&SortBy=ParentIndexNumber%2CIndexNumber%2CSortName&Fields=ChildCount%2CDateCreated%2CDateLastMediaAdded%2CEtag%2CGenres%2CIndexNumber%2CParentId%2CProviderIds%2CTags%2CalbumPrimaryImageTag%2CparentPrimaryImageItemId%2CsongCount")]
     [InlineData("album", "ParentId=native-parent&SortBy=SortName&SortOrder=Ascending&CollapseBoxSetItems=false&ExcludeLocationTypes=Virtual&IsMissing=false")]
     [InlineData("artist", "AlbumArtistIds=native-parent&IncludeItemTypes=MusicAlbum&SortBy=DateCreated&SortOrder=Descending&CollapseBoxSetItems=true&ExcludeLocationTypes=Virtual&IsMissing=false")]
@@ -73,6 +74,23 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(rows.Single(row => row.GetProperty("Id").GetString() == "native-z").GetProperty("Future").GetBoolean());
         Assert.Equal(3, body.RootElement.GetProperty("TotalRecordCount").GetInt32());
         gateway.VerifyAll();
+    }
+
+    // What Feishin and Jellyfin Web ask for their "Appears on" list. The artist's own albums are in the other list.
+    [Fact]
+    public async Task JellyfinCatalog_AlbumsAnArtistAppearsOnAreTheMediaServersOwn()
+    {
+        const string native = """{"Items":[{"Id":"native-guest","Name":"Somebody Else","Type":"MusicAlbum","Future":true}],"TotalRecordCount":1,"StartIndex":0}""";
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        using var factory = JellyfinCatalogFactory(gateway.Object, "artist", native);
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync(
+            "/Users/user-1/Items?ContributingArtistIds=native-parent&IncludeItemTypes=MusicAlbum&Recursive=true&api_key=fixture-key");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        using var expected = JsonDocument.Parse(native);
+        Assert.Equal(CanonicalJson(expected.RootElement), CanonicalJson(body.RootElement));
+        gateway.VerifyNoOtherCalls();
     }
 
     [Fact]

@@ -87,7 +87,10 @@ public partial class JellyfinController
                 is { } libraryRoot) return libraryRoot;
         if (await TryReadExternalQueryAsync(includeItemTypes, userId) is { } externalQuery) return externalQuery;
         if (!string.IsNullOrWhiteSpace(parentId) && await TryReadParentAsync(parentId, includeItemTypes, searching) is { } children) return children;
-        if (!searching && await TryReadNativeCatalogAsync(effectiveArtistIds, parentId, includeItemTypes, userId) is { } catalog) return catalog;
+        // The services only add albums the artist leads, so what they appear on is the media server's own list.
+        var appearsOn = string.IsNullOrWhiteSpace(albumArtistIds) && !string.IsNullOrWhiteSpace(contributingArtistIds);
+        if (!searching && !appearsOn &&
+            await TryReadNativeCatalogAsync(effectiveArtistIds, parentId, includeItemTypes, userId) is { } catalog) return catalog;
 
         if (!string.IsNullOrWhiteSpace(effectiveArtistIds))
         {
