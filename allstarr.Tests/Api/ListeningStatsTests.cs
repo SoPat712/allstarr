@@ -389,7 +389,7 @@ public sealed class ListeningStatsTests : IAsyncLifetime
         await Add(Play("2025-02-01T12:00:00Z"));
         var second = await stats.GetAsync(Session(), null, 2025, default);
         Assert.Equal(2, second.PlayCount);
-        clock.UtcNow = clock.UtcNow.AddMinutes(11);
+        clock.UtcNow = clock.UtcNow.AddMinutes(31);
         Assert.NotSame(second, await stats.GetAsync(Session(), null, 2025, default));
         await using (var db = factory.CreateDbContext())
         {
@@ -413,7 +413,7 @@ public sealed class ListeningStatsTests : IAsyncLifetime
         Assert.Equal("Song", Assert.Single(visit.TopSongs).Title);
         Assert.Same(visit, await stats.GetAsync(Session(), null, 2025, default));
 
-        clock.UtcNow = clock.UtcNow.AddMinutes(9);
+        clock.UtcNow = clock.UtcNow.AddMinutes(29);
         await stats.WarmAsync(default);
         var refreshed = await stats.GetAsync(Session(), null, 2025, default);
         Assert.Equal(2, refreshed.PlayCount);

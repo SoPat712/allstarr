@@ -62,13 +62,14 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
 {
     private const int TopLimit = 50;
     public static readonly TimeSpan WarmEvery = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(10);
+    // New plays make a recap be read again right away. Corrected names and artists wait for this.
+    private static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(30);
     // A visit waits only this long for a recap read after new plays, in case it is about done, then answers from the
     // last one while the read finishes. A read takes seconds, so a longer wait only made every such visit slow.
     internal TimeSpan FreshWait { get; init; } = TimeSpan.FromMilliseconds(40);
     /// <summary>Told the listener whose recap was just read again, so what apps show beside it can be made ready too.</summary>
     public Action<Guid>? Rebuilt { get; set; }
-    private static readonly TimeSpan StaleFor = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan StaleFor = TimeSpan.FromHours(1);
     private static readonly TimeSpan BuildLimit = TimeSpan.FromMinutes(2);
     // Recaps opened lately are read again in the background; the list is bounded so odd years cannot pile up work.
     private const int RememberedRecaps = 24;
@@ -131,7 +132,7 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
         if (!string.IsNullOrWhiteSpace(timeZoneId)) await RememberTimeZoneAsync(db, scope, principalId, zone.Id, token);
         opened[new(scope, period, year, zone)] = clock.UtcNow;
         if (opened.Count > RememberedRecaps) opened.TryRemove(opened.MinBy(item => item.Value));
-        return await CachedAsync(db, scope, interval, zone, actor, TimeSpan.Zero, true, token, headers);
+        return await CachedAsync(db, scope, interval, zone, actor, await CountPlaysAsync(db, owner, token), TimeSpan.Zero, true, token, headers);
     }
 
     /// <summary>
@@ -196,6 +197,7 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
     // visit answers from memory even right after listening. A visit before that still reads it fresh.
     public async Task WarmAsync(CancellationToken token)
     {
+        var counted = new Dictionary<Guid, (long Plays, long Finished)>();
         foreach (var (recap, at) in opened)
         {
             if (at <= clock.UtcNow - RememberedFor)
@@ -211,12 +213,21 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
                 continue;
             }
             var interval = CreatePeriod(recap.Period, recap.Year, clock.UtcNow, recap.Zone);
-            await CachedAsync(db, recap.Scope, interval, recap.Zone, listener, 2 * WarmEvery, false, token);
+            if (!counted.TryGetValue(listener.Id, out var plays)) counted[listener.Id] = plays = await CountPlaysAsync(db, listener.Id, token);
+            await CachedAsync(db, recap.Scope, interval, recap.Zone, listener, plays, 2 * WarmEvery, false, token);
         }
     }
 
+    private static async Task<(long Plays, long Finished)> CountPlaysAsync(AllstarrDbContext db, Guid owner, CancellationToken token)
+    {
+        var counts = await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == owner)
+            .GroupBy(item => item.OwnerUserId).Select(group => new
+            { Plays = group.LongCount(), Finished = group.LongCount(item => item.State == ListeningEventState.Completed) }).SingleOrDefaultAsync(token);
+        return (counts?.Plays ?? 0, counts?.Finished ?? 0);
+    }
+
     private async Task<ListeningStats> CachedAsync(AllstarrDbContext db, IntelligenceScope scope, ListeningStatsPeriod interval,
-        TimeZoneInfo zone, UserRecord listener, TimeSpan ahead, bool visit, CancellationToken token, IHeaderDictionary? headers = null)
+        TimeZoneInfo zone, UserRecord listener, (long Plays, long Finished) counted, TimeSpan ahead, bool visit, CancellationToken token, IHeaderDictionary? headers = null)
     {
         // Only the library's artist credits use a sign-in, so it matters only where they are read.
         var readsLibrary = scope.Protocol == "jellyfin" && jellyfin != null && libraryAccess != null;
@@ -227,11 +238,7 @@ public sealed partial class ListeningStatsService(IDbContextFactory<AllstarrDbCo
         var owner = scope.OwnerUserId;
         var policy = policies == null ? null : await policies.ResolveForUserAsync(owner, token);
         var cleanOnly = policy?.Preferences.ExplicitFilter == "CleanOnly";
-        var stamp = await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == owner)
-            .GroupBy(item => item.OwnerUserId).Select(group => new
-            { Plays = group.LongCount(), Finished = group.LongCount(item => item.State == ListeningEventState.Completed) }).SingleOrDefaultAsync(token);
-        var plays = stamp?.Plays ?? 0;
-        var finished = stamp?.Finished ?? 0;
+        var (plays, finished) = counted;
         // Private listening and left-out playlists change what a recap counts, so a kept recap is only reused under the same ones.
         var exclusions = await allstarr.Core.Music.TasteService.ExclusionsAsync(db, owner, token);
         var key = new RecapKey(scope, interval, listener.IsSynthetic, cleanOnly,
