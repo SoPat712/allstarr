@@ -107,9 +107,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(["ext-deezer-song-first", "disc-one", "disc-two", "ext-deezer-song-last"], rows.Select(row => row["id"]));
         Assert.Equal("kept", rows[1]["futureField"]);
         Assert.Equal("kept", rows[2]["futureField"]);
-        Assert.False(rows[1].ContainsKey("discNumber"));
-        if (firstDisc.HasValue) Assert.Equal("1", rows[0]["discNumber"]);
-        else Assert.False(rows[0].ContainsKey("discNumber"));
+        // The file on disc one names no disc, and an app would put a song that does under another heading.
+        Assert.All(rows[..2], row => Assert.False(row.ContainsKey("discNumber")));
         gateway.VerifyAll();
     }
 

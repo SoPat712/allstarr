@@ -175,7 +175,8 @@ public class AlbumSongsTests
     [Theory]
     [InlineData("1", "-,1,2", "1,1,2")]
     [InlineData("-", "-,1", "-,-")]
-    [InlineData("-", "-,2", "1,2")]
+    [InlineData("-,2", "1,2", "-,2")]
+    [InlineData("2", "-,2", "1,2")]
     public void DiscsBeside_FollowTheFilesSoAnAppKeepsTheAlbumTogether(string library, string added, string expected)
     {
         static int?[] Discs(string list) => [.. list.Split(',').Select(disc => disc == "-" ? (int?)null : int.Parse(disc))];

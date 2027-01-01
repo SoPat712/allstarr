@@ -137,12 +137,13 @@ internal static class AlbumSongs
 
     /// <summary>
     /// The discs a service's songs name beside the library's own. Apps put songs with a disc number and songs without one
-    /// under separate headings, so on an album of one disc the service's songs follow the files.
+    /// under separate headings, and many files name none on the first disc, so there the service's songs follow the files.
     /// </summary>
     internal static IReadOnlyList<int?> DiscsBeside(IEnumerable<int?> library, IReadOnlyList<int?> added)
     {
-        var bare = !library.Any(disc => disc is > 0) && added.All(disc => disc is not > 1);
-        return [.. added.Select(disc => bare ? null : disc is > 0 ? disc : 1)];
+        var files = library.ToArray();
+        int? first = files.Contains(1) || files.All(disc => disc is > 1) ? 1 : null;
+        return [.. added.Select(disc => disc is > 1 ? disc : first)];
     }
 
     /// <summary>
