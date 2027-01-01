@@ -34,7 +34,7 @@ between two releases, their images share their layers and you download next to n
 and the first release of each month picks up Debian's current one.
 
 To run your own changes, `./tools/develop.sh up` in source mode builds the helper from this folder, together with
-Allstarr. See [the development setup](../../CONTRIBUTING.md#development-setup).
+Allstarr. See [source development](../../docs/operations/deployment-profiles.md#source-development).
 
 ## When it runs
 

@@ -10,7 +10,7 @@ If `docs/notes/AGENTS.md` exists on your machine, read it before anything else: 
 
 Allstarr is a self-hosted music gateway in front of a Jellyfin or Subsonic/OpenSubsonic backend. It preserves the listener's normal client while adding provider-neutral search, matching, playback, playlists, lyrics, scrobbling, history, and discovery.
 
-Version 3 is the stable release, and people run it every day. Favor changes that make ordinary setup and daily use clearer, safer, faster, and easier to verify. Do not add speculative frameworks, duplicate owners, or edge-case machinery without a demonstrated user or protocol need.
+Version 3 is in public beta. Favor changes that make ordinary setup and daily use clearer, safer, faster, and easier to verify. Do not add speculative frameworks, duplicate owners, or edge-case machinery without a demonstrated user or protocol need.
 
 ## Start with the right source of truth
 

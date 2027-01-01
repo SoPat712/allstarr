@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-## 3.0.0 (2027-01-01)
-
 - One listener can't be taken for another any more. If a Jellyfin app sent its sign-in token without quotes around it, Allstarr could mix it up with somebody else's for up to two minutes. Every beta of version 3 has this, version 2 doesn't, so update if more than one person uses your server.
 - You can replace a song in your library with another version. If one of your files turns out to be the clean version, a bad rip or damaged, **Library → Replace songs** gets the one you pick from your sources and gives it tags, lyrics and your album's cover. The versions stand next to the player with their length, sound and size, so you can try one after another. You hear the old and the new one at the same spot, with the lyrics moving along, and nothing changes until you choose **Replace my file**. The old file waits in a holding folder, so you can put it back, until you delete it. Playlists, plays and hearts stay with the song. It works with Jellyfin only, like adding songs.
 - Search puts what you meant first. "Hotel California" used to lead with an artist nobody knows who's called that. Now the answers of all your services are read together, famous songs and albums come first, misspelt words get corrected, and "pink" finds P!nk. When two of your own songs fit just as well, the one you play more leads. The first result also changes far less while the slower services answer.

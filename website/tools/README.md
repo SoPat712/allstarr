@@ -40,7 +40,7 @@ GitHub, and stops with a list when a guide links to a page, heading or picture t
 ## Publish
 
 `.github/workflows/pages.yml` publishes `website/` (without `tools/`) and the built guides when a change to either
-reaches `main`, and can be
+reaches `main` (or `dev`, for as long as `main` still holds version 2), and can be
 run by hand from the Actions tab. The repository's **Settings → Pages → Build and deployment → Source** must be
 set to **GitHub Actions**.
 
