@@ -34,6 +34,7 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
     private PromotionRoots roots = null!;
     private readonly Mock<IDurableRuntimeSettings> settings = new();
     private readonly Mutator mutator = new();
+    private readonly List<IDisposable> caches = [];
     private ProtocolExecutionContext Context => new(ProtocolKind.Jellyfin, "backend", "principal",
         new AllstarrPrincipal(owner, "jellyfin", "backend", "principal", "Owner", false), "promotion-test",
         DateTimeOffset.UtcNow.AddMinutes(10), default);
@@ -323,6 +324,8 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
     {
         await services.DisposeAsync();
         await database.DisposeAsync();
+        // A cache still writes for a moment after its last use; closing it waits for that.
+        foreach (var cache in caches) cache.Dispose();
         Directory.Delete(directory, true);
     }
 

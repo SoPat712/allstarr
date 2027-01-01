@@ -740,6 +740,7 @@ public sealed partial class LibraryPromotionTests
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(directory, "workspaces") };
         var cache = new allstarr.Core.Caching.FileMediaApplicationCache(new allstarr.Core.Caching.FileMediaCacheOptions(Path.Combine(directory, "batch-cache")),
             new SystemPlatformClock(), Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Core.Caching.FileMediaApplicationCache>.Instance);
+        caches.Add(cache);
         return new(factory, queue, promotionRoots ?? roots, options, services.GetRequiredService<IServiceScopeFactory>(),
             writer ?? new TagLibManagedMetadataWriter(new TagLibManagedTagFileMutator(), new PhysicalManagedFileOperations()), new allstarr.Core.Playback.AudioQualityAnalyzer(cache), libraryAccess, catalog, acquisition,
             identities: identityService, lyrics: lyricsResolver, events: clientEvents,

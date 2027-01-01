@@ -352,6 +352,7 @@ public sealed class ProviderTryServiceTests
         private readonly string root = Path.Combine(Path.GetTempPath(), "provider-try-tests", Guid.NewGuid().ToString("N"));
         public string WorkspaceRoot => Path.Combine(root, "workspaces");
         private ProviderTryMediaStore tickets = null!;
+        private FileMediaApplicationCache? qualityCache;
         public ProviderTryMediaStore Tickets => tickets;
         private ProviderCtsTrackSelector selector = null!;
         private SqliteTestDatabase database = null!;
@@ -402,11 +403,12 @@ public sealed class ProviderTryServiceTests
                 Options.Create(new QobuzSettings()), services: services);
             var cts = new ProviderCtsDiagnosticRunner(fixture.registry.Object, Mock.Of<IProviderRouteAccountResolver>(), fixture.selector,
                 Mock.Of<IProviderOutcomeObserver>(), timeProvider: fixture.Clock);
+            if (withQualityCheck)
+                fixture.qualityCache = new(new FileMediaCacheOptions(Path.Combine(fixture.WorkspaceRoot, "quality-cache")),
+                    new allstarr.Core.Operations.SystemPlatformClock(), NullLogger<FileMediaApplicationCache>.Instance);
             fixture.Service = new(fixture.registry.Object, execution, operations, fixture.Status, fixture.tickets, cts,
                 fixture.Artifacts, fixture.factory, null!, timeProvider: fixture.Clock,
-                qualityAnalyzer: withQualityCheck ? new AudioQualityAnalyzer(new FileMediaApplicationCache(
-                    new FileMediaCacheOptions(Path.Combine(fixture.WorkspaceRoot, "quality-cache")),
-                    new allstarr.Core.Operations.SystemPlatformClock(), NullLogger<FileMediaApplicationCache>.Instance)) : null);
+                qualityAnalyzer: fixture.qualityCache == null ? null : new AudioQualityAnalyzer(fixture.qualityCache));
             return fixture;
         }
 
@@ -430,6 +432,7 @@ public sealed class ProviderTryServiceTests
         {
             tickets.Dispose();
             selector.Dispose();
+            qualityCache?.Dispose();
             await database.DisposeAsync();
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }

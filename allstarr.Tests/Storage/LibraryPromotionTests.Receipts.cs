@@ -372,7 +372,7 @@ public sealed partial class LibraryPromotionTests
     public async Task PromotionQuality_ExposesMeasuredBandsAndKeepsOldChecksCompatible()
     {
         var source = await WaveSourceAsync(42000);
-        var cache = new allstarr.Core.Caching.FileMediaApplicationCache(new allstarr.Core.Caching.FileMediaCacheOptions(Path.Combine(directory, "band-cache")),
+        using var cache = new allstarr.Core.Caching.FileMediaApplicationCache(new allstarr.Core.Caching.FileMediaCacheOptions(Path.Combine(directory, "band-cache")),
             new allstarr.Core.Operations.SystemPlatformClock(), Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Core.Caching.FileMediaApplicationCache>.Instance);
         var check = await new allstarr.Core.Playback.AudioQualityAnalyzer(cache).AnalyzeAsync(source.SourcePath);
         Assert.Equal(22000, check.FrequencyMaxHz);
