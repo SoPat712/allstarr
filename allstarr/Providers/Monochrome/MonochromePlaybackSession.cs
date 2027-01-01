@@ -32,7 +32,7 @@ public sealed class MonochromePlaybackSession : IMonochromeSessionSource
     public const string ProviderId = "monochrome";
     // Renew well before the end, as extension sign-ins do: the renewal loop runs every 15 minutes.
     internal static readonly TimeSpan RenewalMargin = TimeSpan.FromHours(1);
-    // A stream that keeps answering SESSION_REQUIRED queues at most one check in this time.
+    // A missing session, or a stream that keeps answering SESSION_REQUIRED, queues at most one check in this time.
     internal static readonly TimeSpan RequestSpacing = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan QuickRejection = TimeSpan.FromMinutes(30);
@@ -54,7 +54,8 @@ public sealed class MonochromePlaybackSession : IMonochromeSessionSource
     private bool _loaded;
     private DateTimeOffset _lastRequest = DateTimeOffset.MinValue;
     private DateTimeOffset _savedAt = DateTimeOffset.MinValue;
-    private int _quickRejections;
+    // How many checks in a row failed or earned a session that was refused soon after. Each doubles the spacing.
+    private int _setbacks;
 
     private sealed record Saved(Guid ReferenceId, string Session, DateTimeOffset ExpiresAt, bool Rejected = false);
     private sealed record StoredSession(string Session, long Expires);
@@ -103,7 +104,7 @@ public sealed class MonochromePlaybackSession : IMonochromeSessionSource
             _current = current with { Rejected = true };
             // A session refused soon after the helper earned it will likely be refused again: wait longer each time
             // instead of opening a browser every few minutes.
-            _quickRejections = _time.GetUtcNow() - _savedAt < QuickRejection ? Math.Min(_quickRejections + 1, 6) : 0;
+            _setbacks = _time.GetUtcNow() - _savedAt < QuickRejection ? Math.Min(_setbacks + 1, 6) : 0;
         }
         await RequestRenewalAsync(cancellationToken);
     }
@@ -114,21 +115,18 @@ public sealed class MonochromePlaybackSession : IMonochromeSessionSource
         if (!HelperEnabled || _storage?.GetSnapshot().Readiness is not (null or DurableStorageReadiness.Ready) ||
             !await MonochromeEnabledAsync(cancellationToken)) return;
         var current = await LoadAsync(cancellationToken);
-        if (current == null || current.ExpiresAt - RenewalMargin <= _time.GetUtcNow())
-            await RequestRenewalAsync(cancellationToken, spaced: false);
-        else if (current.Rejected)
+        if (current == null || current.Rejected || current.ExpiresAt - RenewalMargin <= _time.GetUtcNow())
             await RequestRenewalAsync(cancellationToken);
     }
 
-    /// <summary>Queues one helper check unless one is already waiting or running.</summary>
-    /// <param name="spaced">Requests from streams are spaced out; the renewal loop already runs on its own clock.</param>
-    public async Task<bool> RequestRenewalAsync(CancellationToken cancellationToken, bool spaced = true)
+    /// <summary>Queues one helper check unless one was asked for lately or is already waiting or running.</summary>
+    public async Task<bool> RequestRenewalAsync(CancellationToken cancellationToken)
     {
         if (!HelperEnabled) return false;
         var now = _time.GetUtcNow();
         lock (_spacing)
         {
-            if (spaced && now - _lastRequest < RequestSpacing * (1 << _quickRejections)) return false;
+            if (now - _lastRequest < RequestSpacing * (1 << _setbacks)) return false;
             _lastRequest = now;
         }
         try
@@ -161,7 +159,15 @@ public sealed class MonochromePlaybackSession : IMonochromeSessionSource
         var current = await LoadAsync(cancellationToken);
         if (current is { Rejected: false } && current.ExpiresAt - RenewalMargin > _time.GetUtcNow())
             return DurableJobCompletion.Success();
-        var (session, expiresAt) = await _verifier!.VerifyMonochromeAsync(cancellationToken);
+        string session;
+        DateTimeOffset expiresAt;
+        try { (session, expiresAt) = await _verifier!.VerifyMonochromeAsync(cancellationToken); }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Monochrome can be down for days. Checks go up to 80 minutes apart then, instead of opening a browser all day.
+            _setbacks = Math.Max(_setbacks, Math.Min(_setbacks + 1, 4));
+            throw;
+        }
         if (expiresAt <= _time.GetUtcNow() + TimeSpan.FromMinutes(1))
             return DurableJobCompletion.Retry("session_verification_unusable", "Monochrome issued a session that had already ended.", RetryDelay);
         await SaveAsync(session, expiresAt, cancellationToken);

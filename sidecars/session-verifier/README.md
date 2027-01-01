@@ -56,9 +56,9 @@ in** is still there if the helper can't get through.
 Monochrome uses the same job (Activity calls it **Verify source sign-in**), with the same three attempts and
 five-minute delays. Allstarr queues it while Monochrome is on and has no session, or one that ends within the hour
 (the renewal check runs every 15 minutes), and when a stream answers `SESSION_REQUIRED`, which is also what happens
-when you press **Test** on Monochrome's page. Refused streams queue at most one check every five minutes, and a
-session that gets refused soon after the helper fetched it waits longer each time, so a check that can't work doesn't
-keep opening a browser. If the helper is off, Monochrome's page keeps saying **Needs a browser check** and your other
+when you press **Test** on Monochrome's page. There's at most one check every five minutes. After a failed one, or a
+session that gets refused soon after the helper fetched it, the next waits longer each time, so a check that can't
+work doesn't keep opening a browser. If the helper is off, Monochrome's page keeps saying **Needs a browser check** and your other
 sources play its songs.
 
 ## What it can and can't touch

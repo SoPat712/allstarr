@@ -20,6 +20,7 @@ public sealed class MonochromePlaybackSessionTests : IAsyncLifetime
     private readonly string _root = Path.Combine(Path.GetTempPath(), "allstarr-tests", Guid.NewGuid().ToString("N"));
     private readonly Clock _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly List<string> _helperRequests = [];
+    private HttpStatusCode _helperAnswer = HttpStatusCode.OK;
     private SqliteTestDatabase _database = null!;
     private TestDbContextFactory _factory = null!;
     private EncryptedSecretStore _secrets = null!;
@@ -125,6 +126,27 @@ public sealed class MonochromePlaybackSessionTests : IAsyncLifetime
         Assert.Equal(Session, await session.CurrentAsync(default));
     }
 
+    // While Monochrome was down, the loop opened a browser three times every 15 minutes, all day.
+    [Fact]
+    public async Task FailingChecks_AreSpacedFurtherApart()
+    {
+        var session = Create();
+        _helperAnswer = HttpStatusCode.ServiceUnavailable;
+        await session.RenewIfDueAsync(default);
+        for (var attempt = 0; attempt < 3; attempt++)
+            await Assert.ThrowsAsync<HttpRequestException>(() => session.RenewAsync(default));
+        var claim = (await _queue.ClaimNextAsync("fixture", [ExtensionSessionVerificationJobHandler.Type]))!;
+        await _queue.CompleteAsync(claim, DurableJobCompletion.Failure("session_verification_http_error", "The helper answered HTTP 503."));
+
+        _clock.Now = _clock.Now.AddMinutes(30);
+        await session.RenewIfDueAsync(default);
+        Assert.Equal(0, await OpenJobCountAsync());
+
+        _clock.Now = _clock.Now.AddMinutes(15);
+        await session.RenewIfDueAsync(default);
+        Assert.Equal(1, await OpenJobCountAsync());
+    }
+
     [Fact]
     public async Task WithoutTheHelper_MonochromeStaysDegradedAndQueuesNothing()
     {
@@ -148,7 +170,7 @@ public sealed class MonochromePlaybackSessionTests : IAsyncLifetime
         {
             using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             _helperRequests.Add(body.RootElement.GetProperty("verification_url").GetString()!);
-            return new(HttpStatusCode.OK)
+            return new(_helperAnswer)
             {
                 Content = new StringContent(JsonSerializer.Serialize(new { session = Session, expires = _clock.Now.AddHours(12).ToUnixTimeSeconds() }),
                     Encoding.UTF8, "application/json")
