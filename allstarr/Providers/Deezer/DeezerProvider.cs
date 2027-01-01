@@ -625,6 +625,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
                 ? duration.GetInt32()
                 : null,
             Track = trackNumber,
+            DiscNumber = DeezerPositive(track, "disk_number"),
             CoverArtUrl = track.TryGetProperty("album", out var albumForCover) &&
                           albumForCover.TryGetProperty("cover_medium", out var cover)
                 ? cover.GetString()
@@ -666,7 +667,6 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
         song.Artists = contributors;
         song.ArtistIds = contributorIds;
         song.Contributors = contributors;
-        song.DiscNumber = track.TryGetProperty("disk_number", out var disc) ? disc.GetInt32() : null;
         song.TotalTracks = DeezerPositive(track, "total_tracks") ?? DeezerPositive(album, "nb_tracks");
         song.TotalDiscs = DeezerPositive(track, "total_discs") ?? DeezerPositive(album, "nb_disk");
         song.Upc = DeezerText(track, "upc") ?? DeezerText(album, "upc");

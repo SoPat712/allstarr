@@ -90,6 +90,9 @@ public partial class JellyfinController
                     foreach (var song in await merge.MissingAlbumSongsAsync(context, name.GetString() ?? "", artist ?? "", titles, parent,
                         AlbumMusicBrainzIds.Of(detail.RootElement)?.Release))
                         additions.Add(QuerySong(song));
+                    var discs = AlbumSongs.DiscsBeside(owned.Select(row => row["ParentIndexNumber"]?.GetValue<int>()),
+                        [.. additions.Select(DiscOf)]);
+                    foreach (var (row, disc) in additions.Zip(discs)) row["ParentIndexNumber"] = disc;
                 }
                 if (additions.Count == 0) return new ProtocolRelayResponseResult(upstream);
                 var combined = owned.Select(row => row.Deserialize<Dictionary<string, object?>>() ?? []).Concat(additions).ToList();
@@ -155,6 +158,10 @@ public partial class JellyfinController
         var context = HttpContext.RequireProtocolExecutionContext();
         return $"jellyfin:catalog-type:{Uri.EscapeDataString(context.BackendInstanceId)}:{Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}:{Uri.EscapeDataString(id)}";
     }
+
+    private static bool AreSongsOfAlbum(JsonElement list, string id) =>
+        list.TryGetProperty("Items", out var items) && items.ValueKind == JsonValueKind.Array && items.GetArrayLength() > 0 &&
+        items.EnumerateArray().All(item => JellyfinItemIdComparer.Instance.Equals(TryReadStringProperty(item, "AlbumId"), id));
 
     private readonly HashSet<string> _rememberedNativeCatalogTypes = new(StringComparer.Ordinal);
 

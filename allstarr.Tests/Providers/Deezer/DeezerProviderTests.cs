@@ -559,15 +559,16 @@ public class DeezerProviderTests
     }
 
     [Fact]
-    public async Task GetAlbumAsync_EnrichesCompleteEmbeddedTracksWithRecordingIdentifiers()
+    public async Task GetAlbumAsync_EnrichesCompleteEmbeddedTracksWithRecordingIdentifiersAndDiscs()
     {
         SetupHttpResponse(request => CreateJsonResponse(request.RequestUri!.AbsolutePath.EndsWith("/tracks", StringComparison.Ordinal)
-            ? """{"data":[{"id":111,"title":"KGB","duration":180,"isrc":"USUM72601922","artist":{"id":123,"name":"ADÉLA"}}]}"""
+            ? """{"data":[{"id":111,"title":"KGB","duration":180,"isrc":"USUM72601922","disk_number":2,"artist":{"id":123,"name":"ADÉLA"}}]}"""
             : """{"id":456789,"title":"PRIMA","nb_tracks":1,"artist":{"id":123,"name":"ADÉLA"},"tracks":{"data":[{"id":111,"title":"KGB","duration":180,"artist":{"id":123,"name":"ADÉLA"}}]}}"""));
 
         var result = await _service.GetAlbumAsync("deezer", "456789");
 
-        Assert.Equal("USUM72601922", Assert.Single(result!.Songs).Isrc);
+        var song = Assert.Single(result!.Songs);
+        Assert.Equal(("USUM72601922", 2), (song.Isrc, song.DiscNumber));
     }
 
     [Fact]

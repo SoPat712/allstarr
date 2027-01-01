@@ -136,6 +136,16 @@ internal static class AlbumSongs
     internal static string TitleKey(string title) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.WithoutCreditNotes(title));
 
     /// <summary>
+    /// The discs a service's songs name beside the library's own. Apps put songs with a disc number and songs without one
+    /// under separate headings, so on an album of one disc the service's songs follow the files.
+    /// </summary>
+    internal static IReadOnlyList<int?> DiscsBeside(IEnumerable<int?> library, IReadOnlyList<int?> added)
+    {
+        var bare = !library.Any(disc => disc is > 0) && added.All(disc => disc is not > 1);
+        return [.. added.Select(disc => bare ? null : disc is > 0 ? disc : 1)];
+    }
+
+    /// <summary>
     /// The release that stands for the album when the services disagree about its songs: titled most like the library's, with
     /// the most of the library's songs, and then the one the others agree with. A bonus track only one service has is
     /// outvoted that way, and so is a service that lacks a song. Only equals go by the order they come in.

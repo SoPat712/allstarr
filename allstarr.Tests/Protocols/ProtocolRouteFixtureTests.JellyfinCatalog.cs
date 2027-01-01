@@ -52,6 +52,22 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.VerifyAll();
     }
 
+    // An app can list an album straight from a search result, and it splits an album whose songs don't all name a disc.
+    [Theory]
+    [InlineData("\"ParentIndexNumber\":1,", 1)]
+    [InlineData("", null)]
+    public async Task JellyfinNativeCatalog_AnAlbumNobodyOpenedIsCompletedOnTheDiscItsFilesName(string named, int? disc)
+    {
+        using var factory = JellyfinCatalogFactory(JellyfinCatalogGateway("album", false).Object, "album",
+            $$"""{"Items":[{ {{named}}"Id":"native-child","Name":"Oblivion","Type":"Audio","AlbumId":"native-parent"}],"TotalRecordCount":1}""");
+        using var client = factory.CreateClient();
+
+        using var body = JsonDocument.Parse(await client.GetStringAsync("/Items?ParentId=native-parent&api_key=fixture-key"));
+
+        Assert.Equal([disc, disc], body.RootElement.GetProperty("Items").EnumerateArray().Select(song =>
+            song.TryGetProperty("ParentIndexNumber", out var place) && place.ValueKind == JsonValueKind.Number ? place.GetInt32() : (int?)null));
+    }
+
     // Apps ask for compressed answers. The page is read all the same, and the app still gets it compressed.
     [Theory]
     [InlineData("artist")]

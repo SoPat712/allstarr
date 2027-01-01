@@ -18,9 +18,9 @@ public sealed partial class ProtocolRouteFixtureTests
     private const string NativeArtistXml =
         """<subsonic-response xmlns="http://subsonic.org/restapi" status="ok" version="1.16.1"><artist id="native-artist" name="Grimes" albumCount="1" futureField="kept"><album id="native-album-1" name="Visions" upc="012345678905" futureField="kept"/></artist></subsonic-response>""";
     private const string NativeAlbumJson =
-        """{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"native-album-1","name":"Visions","artist":"Grimes","songCount":1,"futureField":"kept","song":[{"id":"native-song-1","title":"Oblivion","futureField":"kept"}]}}}""";
+        """{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"native-album-1","name":"Visions","artist":"Grimes","songCount":1,"futureField":"kept","song":[{"id":"native-song-1","discNumber":1,"title":"Oblivion","futureField":"kept"}]}}}""";
     private const string NativeAlbumXml =
-        """<subsonic-response xmlns="http://subsonic.org/restapi" status="ok" version="1.16.1"><album id="native-album-1" name="Visions" artist="Grimes" songCount="1" futureField="kept"><song id="native-song-1" title="Oblivion" futureField="kept"/></album></subsonic-response>""";
+        """<subsonic-response xmlns="http://subsonic.org/restapi" status="ok" version="1.16.1"><album id="native-album-1" name="Visions" artist="Grimes" songCount="1" futureField="kept"><song id="native-song-1" discNumber="1" title="Oblivion" futureField="kept"/></album></subsonic-response>""";
 
     [Theory]
     [InlineData("json")]
@@ -145,6 +145,7 @@ public sealed partial class ProtocolRouteFixtureTests
             var songs = album.GetProperty("song").EnumerateArray().ToList();
             Assert.Equal(expected, songs.Select(song => song.GetProperty("id").GetString()));
             Assert.Equal("kept", songs[0].GetProperty("futureField").GetString());
+            Assert.All(songs, song => Assert.Equal(1, song.GetProperty("discNumber").GetInt32()));
         }
         else
         {
@@ -155,6 +156,7 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.All(songs, song => Assert.Equal(XName.Get("song", "http://subsonic.org/restapi"), song.Name));
             Assert.Equal(expected, songs.Select(song => song.Attribute("id")?.Value));
             Assert.Equal("kept", songs[0].Attribute("futureField")?.Value);
+            Assert.All(songs, song => Assert.Equal("1", song.Attribute("discNumber")?.Value));
         }
         Assert.Single(observed);
         gateway.VerifyAll();

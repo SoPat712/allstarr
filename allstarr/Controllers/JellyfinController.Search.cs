@@ -183,6 +183,12 @@ public partial class JellyfinController
 
         if (oneLevel) browseResult = KeepMusicRows(browseResult, folders: true);
         await RememberNativeCatalogTypesAsync(browseResult.RootElement);
+        // An app can list an album straight from a search result, before anything said that it is one. Its songs do.
+        if (parentId != null && AreSongsOfAlbum(browseResult.RootElement, parentId))
+        {
+            await _cache.SetStringAsync(NativeCatalogTypeKey(parentId), "MusicAlbum", TimeSpan.FromDays(1));
+            if (await TryReadNativeCatalogAsync(null, parentId, browseTypes.ToString(), userId) is { } album) return album;
+        }
 
         if (browseResult.RootElement.TryGetProperty("Items", out var browseItems) && browseItems.EnumerateArray().Any(item =>
                 item.TryGetProperty("Type", out var type) && type.GetString() == "Playlist"))

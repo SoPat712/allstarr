@@ -172,6 +172,16 @@ public class AlbumSongsTests
         Assert.Equal("clean", Chosen(Rated("clean", false), Rated("unsaid", null))?.ExternalId);
     }
 
+    [Theory]
+    [InlineData("1", "-,1,2", "1,1,2")]
+    [InlineData("-", "-,1", "-,-")]
+    [InlineData("-", "-,2", "1,2")]
+    public void DiscsBeside_FollowTheFilesSoAnAppKeepsTheAlbumTogether(string library, string added, string expected)
+    {
+        static int?[] Discs(string list) => [.. list.Split(',').Select(disc => disc == "-" ? (int?)null : int.Parse(disc))];
+        Assert.Equal(Discs(expected), AlbumSongs.DiscsBeside(Discs(library), Discs(added)));
+    }
+
     private static Album? Chosen(params Album[] releases) => AlbumSongs.MostAgreed(releases, album => album,
         album => new[] { "hit", "ballad" }.Except(album.Songs.Select(song => AlbumSongs.TitleKey(song.Title))).Count(), "Album", cleanOnly: false);
 }

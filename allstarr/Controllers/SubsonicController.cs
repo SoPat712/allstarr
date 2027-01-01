@@ -888,8 +888,16 @@ public partial class SubsonicController : ControllerBase
                     .Select(child => (object)(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(child) ?? [])), name) : [];
                 var missing = await FindMissingSafelyAsync(findMissing, name, artist, titles, nativeAlbums);
                 if (missing.Count == 0) return passthrough;
-                foreach (var item in missing)
-                    children.Add(System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(item)));
+                var added = missing.Select(item => System.Text.Json.JsonSerializer.SerializeToNode(item)!.AsObject()).ToArray();
+                if (childElement == "song")
+                {
+                    var discs = AlbumSongs.DiscsBeside(children.Select(child => DiscOf(child?["discNumber"]?.ToString())),
+                        [.. added.Select(child => DiscOf(child["discNumber"]?.ToString()))]);
+                    foreach (var (child, disc) in added.Zip(discs))
+                        if (disc == null) child.Remove("discNumber");
+                        else child["discNumber"] = disc;
+                }
+                foreach (var child in added) children.Add(child);
                 if (childElement == "song")
                     children = new System.Text.Json.Nodes.JsonArray(children
                         .OrderBy(child => AlbumTrackOrder(child?["discNumber"]?.ToString(), 1))
@@ -910,6 +918,13 @@ public partial class SubsonicController : ControllerBase
                 parentXml.Attribute("artist")?.Value, xmlTitles, childElement == "album"
                     ? DescribeNativeAlbums(parentXml.Elements(ns + childElement).Cast<object>(), parentXml.Attribute("name")?.Value ?? "") : []);
             if (xmlMissing.Count == 0) return passthrough;
+            if (childElement == "song")
+            {
+                var added = xmlMissing.OfType<XElement>().ToArray();
+                var discs = AlbumSongs.DiscsBeside(parentXml.Elements(ns + childElement).Select(child => DiscOf(child.Attribute("discNumber")?.Value)),
+                    [.. added.Select(child => DiscOf(child.Attribute("discNumber")?.Value))]);
+                foreach (var (child, disc) in added.Zip(discs)) child.SetAttributeValue("discNumber", disc);
+            }
             foreach (var element in xmlMissing.OfType<XElement>())
             {
                 element.Name = ns + childElement;
@@ -965,6 +980,8 @@ public partial class SubsonicController : ControllerBase
         if (string.IsNullOrWhiteSpace(album.Artist)) album.Artist = artist;
         return album;
     }).ToArray();
+
+    private static int? DiscOf(string? value) => int.TryParse(value, out var disc) ? disc : null;
 
     private static int AlbumTrackOrder(string? value, int fallback = 0) =>
         int.TryParse(value, out var number) && number > 0 ? number : fallback;
