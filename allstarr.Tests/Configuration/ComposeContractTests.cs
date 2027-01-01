@@ -23,7 +23,7 @@ public sealed class ComposeContractTests
         Assert.Contains("/health/ready", compose, StringComparison.Ordinal);
         Assert.Contains("${ALLSTARR_DATA_PATH:-./data}:/app/data", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("./.env:/app/.env", compose, StringComparison.Ordinal);
-        Assert.Contains("ghcr.io/sopat712/allstarr:3.0.0-beta.21", compose, StringComparison.Ordinal);
+        Assert.Contains("ghcr.io/sopat712/allstarr:3.0.0", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("spotify-lyrics:", compose, StringComparison.Ordinal);
         Assert.Matches("(?s)apple-gateway:.*?profiles:\\s*- apple", compose);
         Assert.Matches("(?s)apple-wrapper:.*?profiles:\\s*- apple", compose);
@@ -215,7 +215,7 @@ public sealed class ComposeContractTests
                 Assert.Equal($"ghcr.io/sopat712/allstarr:{AppVersion.Version}", core.GetProperty("image").GetString());
                 Assert.Equal($"ghcr.io/sopat712/allstarr-session-verifier:{AppVersion.Version}", helper.GetProperty("image").GetString());
                 // One downloaded file has no folders beside it, so the fallback can't be a local path.
-                Assert.Equal("https://github.com/SoPat712/allstarr.git#beta:sidecars/session-verifier", helperSource);
+                Assert.Equal("https://github.com/SoPat712/allstarr.git#main:sidecars/session-verifier", helperSource);
             }
             Assert.False(core.TryGetProperty("depends_on", out _));
             Assert.False(core.TryGetProperty("profiles", out _));
