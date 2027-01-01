@@ -57,7 +57,7 @@ public sealed class DurableProviderRouteAccountResolver(
             foreach (var candidate in candidates)
                 if (sessions != null && await sessions.IsSignedInAsync(request.ProviderId, candidate.Account.Id, cancellationToken))
                     signedIn.Add(candidate);
-            candidates = signedIn;
+            if (signedIn.Count > 0 || !request.EvenSignedOut) candidates = signedIn;
         }
         // A sign-in the service refused answers nothing until somebody renews it, so one that still works takes over.
         // Playlists stay with the listener's own account: another sign-in would show somebody else's.

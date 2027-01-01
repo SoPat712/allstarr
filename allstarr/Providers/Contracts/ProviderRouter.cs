@@ -180,7 +180,8 @@ public sealed class ProviderRouter(
                     request.Capability,
                     state.RequestedAccountId,
                     AllowedScopes: state.AllowedAccountScopes,
-                    AllowSharedAccount: request.Policy.AllowSharedAccount),
+                    AllowSharedAccount: request.Policy.AllowSharedAccount,
+                    EvenSignedOut: true),
                 request.CancellationToken);
         }
         catch (UnauthorizedAccessException)
@@ -392,7 +393,8 @@ public sealed class ProviderRouter(
                         state.RequestedAccountId,
                         state.AllowedAccountScopes == null ? descriptor.AllowedAccountScopes :
                             descriptor.AllowedAccountScopes.Intersect(state.AllowedAccountScopes).ToArray(),
-                        request.Policy.AllowSharedAccount);
+                        request.Policy.AllowSharedAccount,
+                        EvenSignedOut: cacheOnly);
                     resolved = await (request.Batch?.AccountAsync(accountRequest, () => router.accounts.ResolveAsync(accountRequest, request.CancellationToken)) ??
                         router.accounts.ResolveAsync(accountRequest, request.CancellationToken));
                 }

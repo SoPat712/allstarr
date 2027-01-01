@@ -2,6 +2,8 @@ using allstarr.Core.Storage;
 
 namespace allstarr.Providers.Contracts;
 
+/// <param name="EvenSignedOut">The account is only needed to read what Allstarr stored under it, so one whose sign-in ran
+/// out will do when none is signed in.</param>
 public sealed record ProviderRouteAccountRequest(
     ProviderActorContext Actor,
     string ProviderId,
@@ -9,7 +11,8 @@ public sealed record ProviderRouteAccountRequest(
     Guid? RequestedAccountId,
     IReadOnlyCollection<ProviderAccountScope>? AllowedScopes = null,
     bool AllowSharedAccount = true,
-    bool AllowManagedDiagnosticAccount = false);
+    bool AllowManagedDiagnosticAccount = false,
+    bool EvenSignedOut = false);
 
 public sealed record ProviderRouteAccountResolution(
     ProviderAccountContext Account,

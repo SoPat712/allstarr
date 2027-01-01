@@ -9,13 +9,13 @@ namespace allstarr.Providers.Contracts;
 /// </summary>
 public sealed class ProviderRouteBatch(IReadOnlyCollection<Guid> recordings)
 {
-    private readonly ConcurrentDictionary<(string, ProviderCapabilityKind, Guid?, bool, string), Lazy<Task<ProviderRouteAccountResolution?>>> accounts = new();
+    private readonly ConcurrentDictionary<(string, ProviderCapabilityKind, Guid?, bool, bool, string), Lazy<Task<ProviderRouteAccountResolution?>>> accounts = new();
     private readonly object sync = new();
     private Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>>? links;
 
     internal Task<ProviderRouteAccountResolution?> AccountAsync(ProviderRouteAccountRequest request,
         Func<Task<ProviderRouteAccountResolution?>> read) => accounts.GetOrAdd(
-        (request.ProviderId, request.Capability, request.RequestedAccountId, request.AllowSharedAccount,
+        (request.ProviderId, request.Capability, request.RequestedAccountId, request.AllowSharedAccount, request.EvenSignedOut,
             string.Join(',', (request.AllowedScopes ?? Array.Empty<ProviderAccountScope>()).Order())),
         _ => new(read)).Value;
 

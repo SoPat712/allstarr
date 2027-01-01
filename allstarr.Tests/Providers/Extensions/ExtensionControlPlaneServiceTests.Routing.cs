@@ -10,6 +10,7 @@ using allstarr.Providers.Extensions;
 using allstarr.Core.Health;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.AspNetCore.DataProtection;
@@ -128,6 +129,50 @@ public sealed partial class ExtensionControlPlaneServiceTests
         var resolved = await fixture.Accounts.ResolveAsync(new(fixture.Protocol.RequireActor(), fixture.Signed.ExtensionId,
             ProviderCapabilityKind.Metadata, null));
         Assert.Equal(fixture.Account.Id, resolved?.Account.AccountId);
+    }
+
+    // The sign-in is for asking the service. What Allstarr stored under its account, such as where else a song is, stays readable.
+    [Fact]
+    public async Task SignedConnections_ASongOfASignedOutServiceStillFindsItsOtherSources()
+    {
+        var fixture = await SignedRoutesAsync("tidal-web", false);
+        await using var runtime = fixture.Runtime;
+        var (actor, signedOut, other) = (fixture.Protocol.RequireActor(), fixture.Expired.ExtensionId, fixture.Signed.ExtensionId);
+        ProviderAccountRecord owner;
+        await using (var db = await _factory.CreateDbContextAsync())
+            owner = await db.ProviderAccounts.SingleAsync(item => item.ProviderId == signedOut && item.OwnerUserId == null);
+        Assert.Null(await fixture.Accounts.ResolveAsync(new(actor, signedOut, ProviderCapabilityKind.Streaming, null)));
+        var storage = new DurableStorageState(_database.StorageOptions);
+        storage.Set(DurableStorageReadiness.Ready, "fixture");
+        var identities = new TrackIdentityService(_factory, storage, new SystemPlatformClock());
+        var recording = (await identities.CreateRecordingAsync(actor, "signed-out-song")).Recording.Id;
+        var song = await LinkAsync(signedOut, owner);
+        await LinkAsync(other, fixture.Account);
+        var router = new ProviderRouter(fixture.Registry, fixture.Accounts, new RuntimeProviderRouteHealthSource(new ProviderRuntimeHealth()),
+            Mock.Of<IProviderRouteSidecarSource>(), identities);
+
+        Assert.Equal([other], await SourcesAsync(savedOnly: false));
+        // A copy that is saved already needs nothing from its service either.
+        Assert.Equal([other, signedOut], await SourcesAsync(savedOnly: true));
+
+        async Task<ProviderExternalResourceId> LinkAsync(string provider, ProviderAccountRecord account)
+        {
+            var track = new ProviderExternalResourceId(provider, ProviderResourceKind.Track, "track");
+            var context = new ProviderExecutionContext(actor, provider, new(account.Id, provider, account.Scope, account.Revision, true,
+                account.OwnerUserId, "fixture"), new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
+                ProviderExplicitContentPolicy.Allow, true, true, true, [provider]), "link", "signed-out-song", fixture.Protocol.Deadline, default);
+            var link = await identities.LinkAsync(context, new(recording, track, ProviderIdentityScope.Account,
+                ProviderIdentityVerification.Verified, "availability", 1));
+            Assert.Equal(TrackIdentityLinkStatus.Created, link.Status);
+            return track;
+        }
+
+        async Task<string[]> SourcesAsync(bool savedOnly) => (await router.PlanAsync<IProviderStreamingCapability>(new(
+            ProviderCapabilityKind.Streaming, actor, new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
+                ProviderExplicitContentPolicy.Allow, true, true, true, [other, signedOut]), "play", "signed-out-song",
+            fixture.Protocol.Deadline, [other, signedOut],
+            [new(other, availableQualities: [ProviderAudioQuality.Any]), new(signedOut, availableQualities: [ProviderAudioQuality.Any])], song)
+        { CacheOnly = savedOnly })).Candidates.Select(candidate => candidate.Provider.Id).ToArray();
     }
 
     [Theory]
