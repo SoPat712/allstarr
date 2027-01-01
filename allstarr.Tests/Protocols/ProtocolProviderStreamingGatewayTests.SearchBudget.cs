@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using allstarr.Core.Caching;
 using System.Threading.Channels;
 using allstarr.Providers.Contracts;
@@ -324,6 +325,27 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             Assert.Empty(matching.Songs);
             Assert.Empty(automatic);
         }
+    }
+
+    // A weekly playlist of new songs had every source searched for each, and storing all the songs that were only compared
+    // pushed a day of listeners' searches out of the cache.
+    [Fact]
+    public async Task MatchingSearchDoesntStoreTheSongsItOnlyCompares()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var stored = new ConcurrentQueue<string>();
+        var cache = new Mock<IApplicationCache>();
+        cache.SetupGet(item => item.IsEnabled).Returns(true);
+        cache.Setup(item => item.SetStringAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>()))
+            .Callback((string key, string _, TimeSpan? _) => stored.Enqueue(key)).ReturnsAsync(true);
+        var gateway = BudgetGateway(clock, cache.Object, DelayedSearchProvider("deezer", clock, TimeSpan.Zero).Object);
+
+        Assert.Single((await gateway.SearchMatchingSongsAsync(Context(), "Track Artist", 15)).Songs);
+        Assert.NotEmpty(stored);
+        Assert.DoesNotContain(stored, key => key.StartsWith("protocol:metadata:", StringComparison.Ordinal));
+
+        await gateway.SearchPlayableSongsAsync(Context(), "Track Artist", 15);
+        Assert.Contains(stored, key => key.StartsWith("protocol:metadata:", StringComparison.Ordinal));
     }
 
     [Fact]

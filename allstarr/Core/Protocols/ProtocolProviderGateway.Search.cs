@@ -145,6 +145,9 @@ public sealed partial class ProtocolProviderGateway
         var snapshot = JsonSerializer.Deserialize<SearchSnapshot>(serialized)!;
         for (var index = 0; index < snapshot.Result.Songs.Count; index++)
             snapshot.Result.Songs[index].PreciseDuration = snapshot.Durations[index];
+        // Matching compares up to fifteen songs per source and keeps one. Storing them all pushed out what listeners had
+        // searched for.
+        if (backgroundWork) return snapshot;
         await CacheSongsAsync(context, snapshot.Result.Songs);
         await CacheResourcesAsync(context, snapshot.Result.Albums, snapshot.Result.Artists);
         return snapshot;
