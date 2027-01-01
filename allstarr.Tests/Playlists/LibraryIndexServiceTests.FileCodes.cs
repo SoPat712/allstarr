@@ -86,6 +86,70 @@ public sealed partial class LibraryIndexServiceTests
         Assert.Equal("local-item", (await fresh.FindKnownRecordingTracksAsync(context, [lookup])).GetValueOrDefault("song"));
     }
 
+    private const string FileRecording = "00000000-0000-4000-8000-000000000001", OtherRecording = "00000000-0000-4000-8000-000000000002";
+
+    [Theory]
+    // The remix with a guest, named in the artists or only in the title. MusicBrainz lists the two as two recordings.
+    [InlineData("bad guy", "Billie Eilish & Justin Bieber", "Makeup Music", "USUM71900764", OtherRecording, false)]
+    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "bad guy (with Justin Bieber)", "USUM71900764", OtherRecording, false)]
+    // The clean version of a track of the same album is a recording of its own too.
+    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "Album", "USUM71900764", OtherRecording, true)]
+    // A file that only leaves the guest out: MusicBrainz has one recording, or none yet.
+    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "Hits", "USUM71900764", FileRecording, true)]
+    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "Hits", "USUM71900764", null, true)]
+    // Without a code in the file, or with the same artists, a second MusicBrainz recording is only another release.
+    [InlineData("bad guy", "Billie Eilish & Justin Bieber", "Hits", null, OtherRecording, true)]
+    [InlineData("bad guy", "Billie Eilish", "Hits", "USUM71900764", OtherRecording, true)]
+    public async Task ASongWithAGuestIsNotTheLibrarySongWithoutOneWhenMusicBrainzTellsThemApart(
+        string title, string artist, string album, string? fileCode, string? musicBrainz, bool owned)
+    {
+        var viewer = Context(_userA, "principal-a");
+        var song = await _service.UpsertAsync(viewer, Input() with { Title = "bad guy", Artist = "Billie Eilish", Album = "Album", Isrc = null });
+        var recording = await _identities.CreateRecordingAsync(viewer.RequireActor(), "playback", "USUM71912813", musicBrainz);
+        var identity = ReadIdentity(recording.Recording.Id, "deezer", "remix");
+        var snapshot = ReadSnapshot(identity);
+        snapshot.PayloadJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Title = title,
+            Artist = artist,
+            Album = album,
+            Isrc = "USUM71912813",
+            DurationMilliseconds = 195000
+        });
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.ProviderTrackIdentities.Add(identity);
+            db.ExternalMetadataSnapshots.Add(snapshot);
+            await db.LibraryTracks.Where(item => item.Id == song.Id).ExecuteUpdateAsync(update => update
+                .SetProperty(item => item.FileIsrc, fileCode).SetProperty(item => item.DurationMilliseconds, 194087)
+                .SetProperty(item => item.MusicBrainzRecordingId, FileRecording));
+            await db.SaveChangesAsync();
+        }
+
+        var found = await _service.FindKnownRecordingTracksAsync(viewer, [new("song", recording.Recording.Id, "USUM71912813", "deezer", "remix")]);
+
+        Assert.Equal(owned ? "local-item" : null, found.GetValueOrDefault("song"));
+    }
+
+    [Theory]
+    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "USUM71912813", false)]
+    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "USUM71900764", true)]
+    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", null, true)]
+    [InlineData("bad guy", "Billie Eilish", "USUM71912813", true)]
+    public async Task SearchDoesNotTakeASongWithAGuestAndItsOwnCodeForTheLibrarySongWithoutOne(string title, string artist, string? code, bool owned)
+    {
+        var viewer = Context(_userA, "principal-a");
+        var song = await _service.UpsertAsync(viewer, Input() with { Title = "bad guy", Artist = "Billie Eilish", Album = "Album", Isrc = null });
+        await using (var db = await _factory.CreateDbContextAsync())
+            await db.LibraryTracks.Where(item => item.Id == song.Id).ExecuteUpdateAsync(update => update
+                .SetProperty(item => item.FileIsrc, "USUM71900764").SetProperty(item => item.DurationMilliseconds, 194087));
+
+        var found = await _service.FindKnownRecordingTracksAsync(viewer,
+            [new("song", null, code, "deezer", "remix", new LibraryRecordingFacts(title, artist, null, 195))]);
+
+        Assert.Equal(owned ? "local-item" : null, found.GetValueOrDefault("song"));
+    }
+
     [Fact]
     public async Task ARetaggedFileGivesItsNewCodeAndOneWithoutACodeGivesNone()
     {

@@ -181,7 +181,8 @@ internal sealed class LibraryTrackWords
             var track = tracks[index];
             // A copy tied to another recording, or carrying another ISRC, is proven to be something else.
             if (recording.HasValue && track.CanonicalRecordingId.HasValue && track.CanonicalRecordingId != recording ||
-                isrc != null && LibraryIndexService.CleanIsrc(track.Isrc) is { } trackIsrc && trackIsrc != isrc) continue;
+                isrc != null && LibraryIndexService.CleanIsrc(track.Isrc) is { } trackIsrc && trackIsrc != isrc ||
+                LocalCopyPreference.GuestUnderAnotherCode(isrc, facts.Title, facts.Artist, facts.Album, track)) continue;
             if (MusicSearchService.SameRecordingFacts(AsSong(track), song, allowSparse: false)) return track;
         }
         return null;

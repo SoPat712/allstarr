@@ -35,6 +35,9 @@ public sealed partial class LibraryIndexService
             .Select(item => item.Id.ToString("N")).ToArray();
         var promoted = copyIds.Length == 0 ? [] : await db.AuditEvents.Where(item => item.Action == "promotion.library-linked" &&
             item.SubjectType == "library-track" && copyIds.Contains(item.SubjectId)).Select(item => item.SubjectId).ToArrayAsync(cancellationToken);
+        var coded = recordings.Where(item => CleanIsrc(item.Isrc) != null).Select(item => item.RecordingId).OfType<Guid>().ToArray();
+        var musicBrainzIds = coded.Length == 0 ? [] : await db.RecordingIdentifiers.AsNoTracking()
+            .Where(item => coded.Contains(item.RecordingId) && item.Kind == RecordingIdentifierKinds.MusicBrainz).ToArrayAsync(cancellationToken);
         var engine = new TrackMatchDecisionEngine(new TrackMatchPolicy
         {
             LocalPriorityWindow = policy?.LocalPreferenceWindow ?? .07,
@@ -48,6 +51,7 @@ public sealed partial class LibraryIndexService
             Snapshots = snapshots,
             SnapshotsByRecording = snapshotsByRecording,
             Overrides = overrides,
+            MusicBrainzIds = musicBrainzIds.ToLookup(item => item.RecordingId, item => item.Value),
             Engine = engine,
             Candidates = prepared?.Candidates ?? engine.PrepareCandidates(tracks.Select(LocalCopyPreference.ToCandidate)),
             Words = recordings.Any(item => item.Facts != null)
@@ -68,6 +72,7 @@ public sealed partial class LibraryIndexService
         public required Dictionary<(string, string), ExternalMetadataSnapshotRecord> Snapshots { get; init; }
         public required Dictionary<Guid, ExternalMetadataSnapshotRecord> SnapshotsByRecording { get; init; }
         public required Dictionary<(string, string), ManualTrackOverrideRecord> Overrides { get; init; }
+        public required ILookup<Guid, string> MusicBrainzIds { get; init; }
         public required TrackMatchDecisionEngine Engine { get; init; }
         public required TrackMatchCandidateSet Candidates { get; init; }
         public required LibraryTrackWords? Words { get; init; }
@@ -96,6 +101,7 @@ public sealed partial class LibraryIndexService
             {
                 if (isrc != null && CleanIsrc(stored.Isrc) is { } storedIsrc && isrc != storedIsrc) return null;
                 track = Compare(snapshot, stored with { Isrc = stored.Isrc ?? isrc }, track);
+                if (track != null && IsAnotherVersion(recording.RecordingId, CleanIsrc(stored.Isrc) ?? isrc, stored, track)) return null;
             }
             // Without a shared identifier, search takes the library song with the same title, main artist and
             // length. The matcher's own decision on a stored copy of the service song stands.
@@ -103,6 +109,12 @@ public sealed partial class LibraryIndexService
                 track = Words?.SameRecording(facts, recording.RecordingId, isrc);
             return track;
         }
+
+        // The matcher lets a file leave out a guest. MusicBrainz tells when the song without the guest is a recording of its own.
+        private bool IsAnotherVersion(Guid? recordingId, string? isrc, ExternalTrackMatchSnapshot source, LibraryTrackRecord track) =>
+            recordingId is { } id && !string.IsNullOrWhiteSpace(track.MusicBrainzRecordingId) && MusicBrainzIds[id].Any() &&
+            !MusicBrainzIds[id].Contains(track.MusicBrainzRecordingId, StringComparer.OrdinalIgnoreCase) &&
+            LocalCopyPreference.GuestUnderAnotherCode(isrc, source.Title, source.Artist, source.Album, track);
 
         private LibraryTrackRecord? ByIdentifier(Guid? recordingId, string? isrc)
         {

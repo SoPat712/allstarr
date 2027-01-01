@@ -72,6 +72,7 @@
 - MusicBrainz is busy a lot, so Allstarr also asks VideoLAN's copy of it now, whichever of the two is free sooner. You can change or remove the second one under **Sources → Services → MusicBrainz enrichment**.
 - One dead sign-in doesn't block a good one any more. If a service refuses your own sign-in and the household has one that works, Allstarr uses that for search, playing, downloads and lyrics. **Connect account** replaces a sign-in that stopped working instead of adding a second one next to it, and when an extension moves to another catalog, Allstarr removes the old connection it had made.
 - A song from a service that wants a new sign-in plays from your other services. Extensions like Amazon Music and Tidal ask for one now and then, and until they had it, a song you picked from them could fail even though Apple Music or Deezer had it too. A copy that's already saved plays without the sign-in as well.
+- A remix with a guest doesn't play your copy of the original any more. "bad guy" with Justin Bieber started the one without him if that's the one in your library. A song on the same album still counts as yours, also when your file leaves the guest out.
 - Finding a song's links on other services doesn't wait for one that is down. Squigly isn't asked any more, since it wants a partner key now.
 - Lyrics sources that take long still get to answer: Allstarr keeps asking in the background, and the next time you open the song its lyrics are there.
 - LRCLIB has word-for-word lyrics for some songs now, and Allstarr uses them.

@@ -22,6 +22,12 @@ internal static class LocalCopyPreference
          TrackMatchSignals.WeakDurationIdentityMatches(source, candidate) && TrackMatchSignals.WeakDurationAlbumMatches(source, candidate)) &&
         TrackMatchSignals.RecordingVersionsMatch(source, candidate, durationToleranceSeconds);
 
+    // Files often leave out a guest, and a clean version or a re-release has a code of its own, so neither alone makes it
+    // another song. Both together leave that open, unless the two are the same track of one album.
+    internal static bool GuestUnderAnotherCode(string? isrc, string title, string artist, string? album, LibraryTrackRecord track) =>
+        isrc != null && TrackMatchDecisionEngine.SameAlbumEdition(album, track.Album) != true && LibraryIndexService.CleanIsrc(track.Isrc ?? track.FileIsrc) is { } fileIsrc && fileIsrc != isrc &&
+        TrackMatchSignals.OnlyOneNamesAGuest(title, artist, track.Title, track.Artist);
+
     internal static int FormatRank(string? format) => format?.ToLowerInvariant() switch
     {
         ".flac" or ".wav" or ".wave" or ".aiff" or ".aif" or ".ape" or ".wv" => 2,

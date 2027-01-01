@@ -914,6 +914,15 @@ internal static class TrackMatchSignals
                (pairs.All(pair => InsideAsWords(pair.First, pair.Second)) || pairs.All(pair => InsideAsWords(pair.Second, pair.First)));
     }
 
+    /// <summary>Whether one copy credits everybody the other does and somebody more, in the artists or in the title.</summary>
+    public static bool OnlyOneNamesAGuest(string title, string artist, string otherTitle, string otherArtist)
+    {
+        var (left, right) = (ArtistsWithTitleCredits(artist, title), ArtistsWithTitleCredits(otherArtist, otherTitle));
+        var (names, others) = (CreditNames(left, right), CreditNames(right, left));
+        var (fewer, more) = names.Count <= others.Count ? (names, others) : (others, names);
+        return fewer.Count < more.Count && fewer.All(name => more.Any(other => SameName(name, other)));
+    }
+
     public static double ArtistSimilarity(string? left, string? right)
     {
         if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return 0;
