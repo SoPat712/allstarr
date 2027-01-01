@@ -898,7 +898,11 @@ for (const { width, theme } of variants.filter(variant => variant.width === 1280
     await expect(headings).toHaveCount(3);
     await expect(headings.nth(0)).toHaveText("Today");
     await expect(headings.nth(1)).toHaveText("Yesterday");
-    await expect(headings.nth(2)).toHaveText(earlier.toLocaleDateString("en-US", { month: "long", day: "numeric" }));
+    // In the first days of January, three days ago was last year and the heading says so.
+    const year = earlier.getFullYear() === today.getFullYear() ? undefined : "numeric";
+    await expect(headings.nth(2)).toHaveText(
+      earlier.toLocaleDateString("en-US", { month: "long", day: "numeric", year }),
+    );
     const day = page.locator(".history-days .event-log-day").first();
     const title = (await day.locator("h2").boundingBox())!,
       rows = (await day.locator(".event-log-list").boundingBox())!;
