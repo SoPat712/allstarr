@@ -592,6 +592,33 @@ public sealed partial class TasteServiceTests
         Assert.Empty((await fixture.Service.GetAsync(fixture.User)).Usually.Tags);
     }
 
+    // An app reports a song several times while it plays. Going through the whole history for each of those read hundreds of
+    // megabytes per song, so a report leaves the revision alone and the next ranking goes by the taste it has.
+    [Fact]
+    public async Task PlaybackReportsDontHaveTheWholeHistoryReadAgain()
+    {
+        await using var fixture = await Fixture.Create();
+        var pop = await fixture.Song("pop", "First");
+        var rock = await fixture.Song("rock", "Second");
+        await fixture.Play(pop);
+        await fixture.Service.GetAsync(fixture.User);
+        async Task<long> Revision()
+        {
+            await using var db = fixture.Factory.CreateDbContext();
+            return (await db.TasteProfiles.AsNoTracking().SingleAsync(item => item.OwnerUserId == fixture.User)).Revision;
+        }
+        var before = await Revision();
+
+        fixture.Session = "second";
+        await fixture.Play(rock);
+        Assert.Equal(before, await Revision());
+        Assert.Equal(["pop"], (await fixture.Service.GetCachedAsync(fixture.User)).Usually.Tags.Select(tag => tag.Name));
+        Assert.Equal(2, (await fixture.Service.GetAsync(fixture.User)).Usually.Tags.Count);
+
+        await fixture.Service.PutNudgeAsync(fixture.User, new("tag", "pop", "less"));
+        Assert.NotEqual(before, await Revision());
+    }
+
     // The history job asks to keep what earlier plays taught each time it runs. A new revision has the whole history read
     // again, so it only gets one when there was something to keep or plays were matched.
     [Fact]

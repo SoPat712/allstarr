@@ -64,11 +64,14 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
     private static readonly TimeSpan RecentFor = 4 * LatelyHalfLife;
     private static readonly TimeSpan LoadedFor = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan RankingPatience = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan TagRefreshSpacing = TimeSpan.FromMinutes(1);
-    private sealed record LoadedTaste(long Revision, int Plays, long Tags, DateTimeOffset At, TasteDocument Document);
+    // Reading the taste again goes through every play there is, and one more play or tag hardly moves it.
+    private static readonly TimeSpan RefreshSpacing = TimeSpan.FromMinutes(5);
+    private sealed record LoadedTaste(long Revision, int Plays, long Learned, long Tags, DateTimeOffset At, TasteDocument Document);
     private readonly ConcurrentDictionary<Guid, LoadedTaste> loaded = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> loading = new();
     private readonly SemaphoreSlim writes = new(1, 1);
+    // How many live plays taught something since the start, per listener.
+    private readonly ConcurrentDictionary<Guid, long> learnedPlays = new();
 
     public static double Decay(double value, TimeSpan age, TimeSpan halfLife) =>
         value * Math.Pow(.5, Math.Max(0, age.TotalSeconds) / halfLife.TotalSeconds);
@@ -102,7 +105,8 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         TasteDocument? Known()
         {
             var now = clock.UtcNow;
-            return loaded.TryGetValue(user, out var known) && known.Revision == revision && known.Plays == plays && known.Tags == tags.Changes && now - known.At < LoadedFor &&
+            return loaded.TryGetValue(user, out var known) && known.Revision == revision && known.Plays == plays &&
+                known.Learned == learnedPlays.GetValueOrDefault(user) && known.Tags == tags.Changes && now - known.At < LoadedFor &&
                 !known.Document.Nudges.Any(item => item.ExpiresAt <= now) ? known.Document : null;
         }
         if (Known() is { } current) { RequestTiming.Current?.NoteCache(true); return current; }
@@ -114,6 +118,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         {
             if (Known() is { } finished) return finished;
             var tagChanges = tags.Changes;
+            var learned = learnedPlays.GetValueOrDefault(user);
             var document = Read(row);
             await RememberPlaybackAsync(db, user, document, token);
             Prune(document);
@@ -121,7 +126,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
                 await AddListeningHistoryAsync(db, user, document, token,
                     history?.Count(item => item.State is ListeningEventState.Completed or ListeningEventState.Skipped) == plays ? history : null);
             document.Scales = Scales(document);
-            var result = new LoadedTaste(revision, plays, tagChanges, clock.UtcNow, document);
+            var result = new LoadedTaste(revision, plays, learned, tagChanges, clock.UtcNow, document);
             await StoreProfileAsync(user, result, token);
             loaded[user] = result;
             return document;
@@ -150,10 +155,8 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         {
             var plays = await db.ListeningEvents.AsNoTracking().CountAsync(item => item.OwnerUserId == user &&
                 (item.State == ListeningEventState.Completed || item.State == ListeningEventState.Skipped), token);
-            // Background tag work changes tags all the time, so new tags alone are read again at most once a minute; one
-            // read at a time.
-            if (loaded.TryGetValue(user, out var current) && !refreshingProfiles.ContainsKey(user) && (current.Plays != plays ||
-                current.Tags != tags.Changes && clock.UtcNow - current.At >= TagRefreshSpacing || clock.UtcNow - current.At >= LoadedFor))
+            if (loaded.TryGetValue(user, out var current) && !refreshingProfiles.ContainsKey(user) &&
+                Outdated(current.At, current.Plays != plays || current.Tags != tags.Changes))
                 _ = RefreshProfileAsync(user, CancellationToken.None);
             RequestTiming.Current?.NoteCache(true);
             return known;
@@ -168,6 +171,8 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         return saved;
     }
 
+    private bool Outdated(DateTimeOffset at, bool changed) => clock.UtcNow - at >= (changed ? RefreshSpacing : LoadedFor);
+
     private TasteScales Scales(TasteDocument document)
     {
         double Scale(string kind, bool lately) => Math.Max(3, document.Learned.Where(item => item.Key.StartsWith(kind + ":", StringComparison.Ordinal))
@@ -181,7 +186,11 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         if (!await db.Users.AnyAsync(item => item.Id == user && item.Enabled, token)) throw new UnauthorizedAccessException();
     }
 
-    private async Task ChangeAsync(Guid user, Action<TasteDocument> change, CancellationToken token)
+    /// <summary>
+    /// Saves a change to a listener's taste. A choice they made has the profile read again at once; a playback report
+    /// comes several times per song and mostly moves the position, so it isn't a <paramref name="choice"/>.
+    /// </summary>
+    private async Task ChangeAsync(Guid user, Action<TasteDocument> change, CancellationToken token, bool choice = true)
     {
         var refresh = false;
         await writes.WaitAsync(token);
@@ -191,14 +200,17 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             await RequireUser(db, user, token);
             var row = await db.TasteProfiles.SingleOrDefaultAsync(item => item.OwnerUserId == user, token);
             var document = Read(row);
-            refresh = document.Snapshot != null;
+            refresh = choice && document.Snapshot != null;
             await RememberPlaybackAsync(db, user, document, token);
             Prune(document);
+            var receipts = document.Receipts.Count;
             change(document);
+            var learned = document.Receipts.Count > receipts;
             if (row == null) db.TasteProfiles.Add(row = new() { OwnerUserId = user });
             row.PayloadJson = JsonSerializer.Serialize(document);
-            row.Revision++;
+            if (choice) row.Revision++;
             await db.SaveChangesAsync(token);
+            if (learned) learnedPlays.AddOrUpdate(user, 1, (_, count) => count + 1);
         }
         finally { writes.Release(); }
         if (refresh) _ = RefreshProfileAsync(user, CancellationToken.None);
@@ -380,7 +392,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             else if (PlaybackSignalJobHandler.Classify(payload, track, started: true) == ListeningEventState.Skipped &&
                 !interrupted)
                 Learn(document, occurrence, song, features[song], listened < 30 || listened * 1000 < track.DurationMilliseconds * .25 ? -1 : -.3, payload.ObservedAt, false, history: true);
-        }, token);
+        }, token, choice: false);
     }
 
     public async Task ObserveHeartAsync(Guid user, string receipt, Song song, DateTimeOffset at, CancellationToken token)

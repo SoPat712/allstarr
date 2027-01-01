@@ -23,8 +23,8 @@ public sealed partial class TasteService
         RequestTiming.Current?.NoteCache(snapshot != null);
         var plays = snapshot == null ? 0 : await db.ListeningEvents.AsNoTracking().CountAsync(item => item.OwnerUserId == user &&
             (item.State == ListeningEventState.Completed || item.State == ListeningEventState.Skipped), token);
-        if (snapshot == null || !loaded.ContainsKey(user) || snapshot.Revision != row!.Revision || snapshot.Plays != plays ||
-            snapshot.Tags != tags.Changes || clock.UtcNow - snapshot.At >= LoadedFor ||
+        if (snapshot == null || !loaded.ContainsKey(user) || snapshot.Revision != row!.Revision ||
+            Outdated(snapshot.At, snapshot.Plays != plays || snapshot.Tags != tags.Changes) ||
             snapshot.Profile.Nudges.Any(item => item.ExpiresAt <= clock.UtcNow))
             _ = RefreshProfileAsync(user, CancellationToken.None);
         document.Nudges.RemoveAll(item => item.ExpiresAt <= clock.UtcNow);

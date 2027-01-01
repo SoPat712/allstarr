@@ -30,7 +30,7 @@ public sealed partial class TasteServiceTests
 
         // A new tag a while later, as background tag work saves all the time.
         await fixture.Song("jazz", "Other singer");
-        fixture.Clock.UtcNow += TimeSpan.FromMinutes(2);
+        fixture.Clock.UtcNow += TimeSpan.FromMinutes(6);
         history.Hold();
         var watch = Stopwatch.StartNew();
         var ranked = await fixture.Service.RankAsync(fixture.User, [pop, rock]);
