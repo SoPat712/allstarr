@@ -91,6 +91,10 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         foreach (var key in document.Occurrences.Where(item => item.Value.At < now.AddDays(-8)).Select(item => item.Key).ToArray()) document.Occurrences.Remove(key);
     }
 
+    /// <summary>
+    /// Keeps a taste ready for the next ranking. New plays and tags don't matter here: tags come in all day, and whatever ranks
+    /// by the taste has it read again for them.
+    /// </summary>
     internal async Task WarmAsync(Guid user, CancellationToken token) => await LoadAsync(user, token, background: true);
 
     private async Task<TasteDocument> LoadAsync(Guid user, CancellationToken token, IReadOnlyList<ListeningEventRecord>? history = null, bool background = false)
@@ -105,8 +109,8 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         TasteDocument? Known()
         {
             var now = clock.UtcNow;
-            return loaded.TryGetValue(user, out var known) && known.Revision == revision && known.Plays == plays &&
-                known.Learned == learnedPlays.GetValueOrDefault(user) && known.Tags == tags.Changes && now - known.At < LoadedFor &&
+            return loaded.TryGetValue(user, out var known) && known.Revision == revision && now - known.At < LoadedFor &&
+                (background || known.Plays == plays && known.Learned == learnedPlays.GetValueOrDefault(user) && known.Tags == tags.Changes) &&
                 !known.Document.Nudges.Any(item => item.ExpiresAt <= now) ? known.Document : null;
         }
         if (Known() is { } current) { RequestTiming.Current?.NoteCache(true); return current; }

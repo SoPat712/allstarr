@@ -1,3 +1,4 @@
+using System.Text.Json;
 using allstarr.Core.ListeningHistory;
 using allstarr.Controllers;
 using allstarr.Core.Enrichment;
@@ -617,6 +618,33 @@ public sealed partial class TasteServiceTests
 
         await fixture.Service.PutNudgeAsync(fixture.User, new("tag", "pop", "less"));
         Assert.NotEqual(before, await Revision());
+    }
+
+    // Tags come in all day, so a warm-up that read again for each of them went through every play there is all night.
+    [Fact]
+    public async Task WarmUpLeavesATasteReadLatelyAlone()
+    {
+        await using var fixture = await Fixture.Create();
+        await fixture.Play(await fixture.Song("pop", "First"));
+        await fixture.Service.WarmAsync(fixture.User, default);
+        async Task<DateTimeOffset> ReadAt()
+        {
+            await using var db = fixture.Factory.CreateDbContext();
+            var payload = (await db.TasteProfiles.AsNoTracking().SingleAsync(item => item.OwnerUserId == fixture.User)).PayloadJson;
+            using var document = JsonDocument.Parse(payload);
+            return document.RootElement.GetProperty("Snapshot").GetProperty("At").GetDateTimeOffset();
+        }
+        var first = await ReadAt();
+
+        fixture.Session = "second";
+        await fixture.Play(await fixture.Song("rock", "Second"));
+        fixture.Clock.UtcNow += TimeSpan.FromMinutes(20);
+        await fixture.Service.WarmAsync(fixture.User, default);
+        Assert.Equal(first, await ReadAt());
+
+        fixture.Clock.UtcNow += TimeSpan.FromMinutes(20);
+        await fixture.Service.WarmAsync(fixture.User, default);
+        Assert.NotEqual(first, await ReadAt());
     }
 
     // The history job asks to keep what earlier plays taught each time it runs. A new revision has the whole history read
