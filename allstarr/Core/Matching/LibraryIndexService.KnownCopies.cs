@@ -17,7 +17,7 @@ public sealed partial class LibraryIndexService
             .Select(item => (ProviderId: item.ProviderId!, ExternalIdHash: CanonicalCatalogKeys.Hash(item.ExternalId!))).ToArray();
         var ids = recordings.Where(item => item.RecordingId.HasValue).Select(item => item.RecordingId!.Value).ToArray();
         var isrcs = recordings.Select(item => CleanIsrc(item.Isrc)).OfType<string>().ToArray();
-        var (storedSnapshots, snapshotsByRecording) = await StoredServiceSongsAsync(db, context, userId, sources, ids, cancellationToken);
+        var (storedSnapshots, snapshotsByRecording, recordingsBySnapshot) = await StoredServiceSongsAsync(db, context, userId, sources, ids, cancellationToken);
         var snapshots = storedSnapshots.GroupBy(item => (item.ProviderId, item.ExternalIdHash))
             .ToDictionary(group => group.Key, group => group.First());
         var overrideSources = sources.Concat(storedSnapshots.Select(item => (item.ProviderId, item.ExternalIdHash))).Distinct().ToArray();
@@ -35,7 +35,8 @@ public sealed partial class LibraryIndexService
             .Select(item => item.Id.ToString("N")).ToArray();
         var promoted = copyIds.Length == 0 ? [] : await db.AuditEvents.Where(item => item.Action == "promotion.library-linked" &&
             item.SubjectType == "library-track" && copyIds.Contains(item.SubjectId)).Select(item => item.SubjectId).ToArrayAsync(cancellationToken);
-        var coded = recordings.Where(item => CleanIsrc(item.Isrc) != null).Select(item => item.RecordingId).OfType<Guid>().ToArray();
+        var coded = isrcs.Length == 0 ? [] : recordings.Where(item => CleanIsrc(item.Isrc) != null).Select(item => item.RecordingId).OfType<Guid>()
+            .Concat(recordingsBySnapshot.Values).Distinct().ToArray();
         var musicBrainzIds = coded.Length == 0 ? [] : await db.RecordingIdentifiers.AsNoTracking()
             .Where(item => coded.Contains(item.RecordingId) && item.Kind == RecordingIdentifierKinds.MusicBrainz).ToArrayAsync(cancellationToken);
         var engine = new TrackMatchDecisionEngine(new TrackMatchPolicy
@@ -50,6 +51,7 @@ public sealed partial class LibraryIndexService
             Promoted = promoted,
             Snapshots = snapshots,
             SnapshotsByRecording = snapshotsByRecording,
+            RecordingsBySnapshot = recordingsBySnapshot,
             Overrides = overrides,
             MusicBrainzIds = musicBrainzIds.ToLookup(item => item.RecordingId, item => item.Value),
             Engine = engine,
@@ -71,6 +73,7 @@ public sealed partial class LibraryIndexService
         public required string?[] Promoted { get; init; }
         public required Dictionary<(string, string), ExternalMetadataSnapshotRecord> Snapshots { get; init; }
         public required Dictionary<Guid, ExternalMetadataSnapshotRecord> SnapshotsByRecording { get; init; }
+        public required Dictionary<Guid, Guid> RecordingsBySnapshot { get; init; }
         public required Dictionary<(string, string), ManualTrackOverrideRecord> Overrides { get; init; }
         public required ILookup<Guid, string> MusicBrainzIds { get; init; }
         public required TrackMatchDecisionEngine Engine { get; init; }
@@ -101,7 +104,9 @@ public sealed partial class LibraryIndexService
             {
                 if (isrc != null && CleanIsrc(stored.Isrc) is { } storedIsrc && isrc != storedIsrc) return null;
                 track = Compare(snapshot, stored with { Isrc = stored.Isrc ?? isrc }, track);
-                if (track != null && IsAnotherVersion(recording.RecordingId, CleanIsrc(stored.Isrc) ?? isrc, stored, track)) return null;
+                // A song asked for by its code alone is the recording its stored copy is of.
+                var recordingId = recording.RecordingId ?? RecordingsBySnapshot.GetValueOrDefault(snapshot.Id);
+                if (track != null && IsAnotherVersion(recordingId, CleanIsrc(stored.Isrc) ?? isrc, stored, track)) return null;
             }
             // Without a shared identifier, search takes the library song with the same title, main artist and
             // length. The matcher's own decision on a stored copy of the service song stands.
@@ -110,11 +115,11 @@ public sealed partial class LibraryIndexService
             return track;
         }
 
-        // The matcher lets a file leave out a guest. MusicBrainz tells when the song without the guest is a recording of its own.
-        private bool IsAnotherVersion(Guid? recordingId, string? isrc, ExternalTrackMatchSnapshot source, LibraryTrackRecord track) =>
-            recordingId is { } id && !string.IsNullOrWhiteSpace(track.MusicBrainzRecordingId) && MusicBrainzIds[id].Any() &&
-            !MusicBrainzIds[id].Contains(track.MusicBrainzRecordingId, StringComparer.OrdinalIgnoreCase) &&
-            LocalCopyPreference.GuestUnderAnotherCode(isrc, source.Title, source.Artist, source.Album, track);
+        // The matcher lets a file leave out a guest. With another code on another album it is a song of its own, unless
+        // MusicBrainz says both are one recording. Until it has answered, the service plays the song that was asked for.
+        private bool IsAnotherVersion(Guid recordingId, string? isrc, ExternalTrackMatchSnapshot source, LibraryTrackRecord track) =>
+            LocalCopyPreference.GuestUnderAnotherCode(isrc, source.Title, source.Artist, source.Album, track) &&
+            !(track.MusicBrainzRecordingId is { Length: > 0 } file && MusicBrainzIds[recordingId].Contains(file, StringComparer.OrdinalIgnoreCase));
 
         private LibraryTrackRecord? ByIdentifier(Guid? recordingId, string? isrc)
         {

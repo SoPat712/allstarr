@@ -89,18 +89,18 @@ public sealed partial class LibraryIndexServiceTests
     private const string FileRecording = "00000000-0000-4000-8000-000000000001", OtherRecording = "00000000-0000-4000-8000-000000000002";
 
     [Theory]
-    // The remix with a guest, named in the artists or only in the title. MusicBrainz lists the two as two recordings.
+    // The remix with a guest, named in the artists or only in the title, before and after MusicBrainz lists two recordings.
     [InlineData("bad guy", "Billie Eilish & Justin Bieber", "Makeup Music", "USUM71900764", OtherRecording, false)]
     [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "bad guy (with Justin Bieber)", "USUM71900764", OtherRecording, false)]
+    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "bad guy (with Justin Bieber)", "USUM71900764", null, false)]
     // The clean version of a track of the same album is a recording of its own too.
     [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "Album", "USUM71900764", OtherRecording, true)]
-    // A file that only leaves the guest out: MusicBrainz has one recording, or none yet.
+    // A file that only leaves the guest out: MusicBrainz has one recording.
     [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "Hits", "USUM71900764", FileRecording, true)]
-    [InlineData("bad guy (with Justin Bieber)", "Billie Eilish", "Hits", "USUM71900764", null, true)]
     // Without a code in the file, or with the same artists, a second MusicBrainz recording is only another release.
     [InlineData("bad guy", "Billie Eilish & Justin Bieber", "Hits", null, OtherRecording, true)]
     [InlineData("bad guy", "Billie Eilish", "Hits", "USUM71900764", OtherRecording, true)]
-    public async Task ASongWithAGuestIsNotTheLibrarySongWithoutOneWhenMusicBrainzTellsThemApart(
+    public async Task ASongWithAGuestIsNotTheLibrarySongWithoutOneUnlessMusicBrainzSaysSo(
         string title, string artist, string album, string? fileCode, string? musicBrainz, bool owned)
     {
         var viewer = Context(_userA, "principal-a");
@@ -126,9 +126,12 @@ public sealed partial class LibraryIndexServiceTests
             await db.SaveChangesAsync();
         }
 
-        var found = await _service.FindKnownRecordingTracksAsync(viewer, [new("song", recording.Recording.Id, "USUM71912813", "deezer", "remix")]);
-
-        Assert.Equal(owned ? "local-item" : null, found.GetValueOrDefault("song"));
+        // Playback asks by the recording first, then by the code alone.
+        foreach (var asked in new Guid?[] { recording.Recording.Id, null })
+        {
+            var found = await _service.FindKnownRecordingTracksAsync(viewer, [new("song", asked, "USUM71912813", "deezer", "remix")]);
+            Assert.Equal(owned ? "local-item" : null, found.GetValueOrDefault("song"));
+        }
     }
 
     [Theory]

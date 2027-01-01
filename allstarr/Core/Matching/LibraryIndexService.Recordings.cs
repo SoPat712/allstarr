@@ -140,8 +140,10 @@ public sealed partial class LibraryIndexService
         }
     }
 
-    // The listener's stored copies of these service songs and recordings, newest first, and the one that stands for each recording.
-    private static async Task<(ExternalMetadataSnapshotRecord[] Stored, Dictionary<Guid, ExternalMetadataSnapshotRecord> ByRecording)> StoredServiceSongsAsync(
+    // The listener's stored copies of these service songs and recordings, newest first, the one that stands for each recording,
+    // and the recording each copy is of.
+    private static async Task<(ExternalMetadataSnapshotRecord[] Stored, Dictionary<Guid, ExternalMetadataSnapshotRecord> ByRecording,
+        Dictionary<Guid, Guid> Recordings)> StoredServiceSongsAsync(
         AllstarrDbContext db, ProtocolExecutionContext context, Guid userId, (string ProviderId, string ExternalIdHash)[] sources, Guid[] ids,
         CancellationToken cancellationToken)
     {
@@ -184,6 +186,7 @@ public sealed partial class LibraryIndexService
                      (account.OwnerUserId == null || account.OwnerUserId == userId))))
             .ToArrayAsync(cancellationToken)).ToLookup(item => (item.ProviderId, item.ExternalIdHash));
         var snapshotsByRecording = new Dictionary<Guid, ExternalMetadataSnapshotRecord>();
+        var recordingsBySnapshot = new Dictionary<Guid, Guid>();
         var requestedRecordingIds = ids.ToHashSet();
         foreach (var snapshot in storedSnapshots.GroupBy(item => (item.ProviderId, item.ExternalIdHash, item.ProviderAccountId))
                      .Select(group => group.First()))
@@ -192,10 +195,11 @@ public sealed partial class LibraryIndexService
                 .Where(item => (!snapshot.ProviderTrackIdentityId.HasValue || item.Id == snapshot.ProviderTrackIdentityId) &&
                     (item.Scope == ProviderIdentityScope.Catalog || item.ProviderAccountId == snapshot.ProviderAccountId))
                 .Select(item => item.CanonicalRecordingId).Distinct().Take(2).ToArray();
-            if (matchingIds.Length == 1 && requestedRecordingIds.Contains(matchingIds[0]))
-                snapshotsByRecording.TryAdd(matchingIds[0], snapshot);
+            if (matchingIds.Length != 1) continue;
+            recordingsBySnapshot[snapshot.Id] = matchingIds[0];
+            if (requestedRecordingIds.Contains(matchingIds[0])) snapshotsByRecording.TryAdd(matchingIds[0], snapshot);
         }
-        return (storedSnapshots, snapshotsByRecording);
+        return (storedSnapshots, snapshotsByRecording, recordingsBySnapshot);
     }
 
     public async Task<IReadOnlyDictionary<string, Guid>> FindSharedRecordingsAsync(ProtocolExecutionContext context,
