@@ -113,8 +113,17 @@
     flex-wrap: wrap;
     overflow: hidden;
   }
+  /* Each button's lines sit on its neighbour's or outside the box, so wrapped rows get a line between them too. */
+  .filter-segments > button {
+    margin: -1px 0 0 -1px;
+    border: solid var(--color-edge-strong);
+    border-width: 1px 0 0 1px;
+  }
   .filter-segments.wrapped {
     border-radius: var(--radius-list);
+  }
+  .filter-segments.wrapped > button {
+    border-radius: 0;
   }
   /* On phones the row stays one line and scrolls sideways; a faded edge (scroll-edges.ts) shows there's more. */
   @media (max-width: 599px) {
