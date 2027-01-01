@@ -89,8 +89,8 @@ public sealed partial class TrackMatchCommandService
         public TrackMatchRecord? ExistingSelection { get; set; }
         public int LatestVersion => LatestDecision?.DecisionVersion ?? 0;
 
-        public IReadOnlyList<LibraryTrackRecord> Library { get; set; } = [];
-        public TrackMatchCandidateSet LibraryCandidates { get; set; } = null!;
+        public RematchLibrary SharedLibrary { get; set; } = null!;
+        public IReadOnlyList<LibraryTrackRecord> Library => SharedLibrary.Tracks;
         public string? Isrc { get; set; }
         public ExternalTrackMatchSnapshot Source { get; set; } = null!;
         public bool AutomaticSource { get; set; }
@@ -262,28 +262,31 @@ public sealed partial class TrackMatchCommandService
         {
             return false;
         }
-        (song.Library, song.LibraryCandidates) = await RematchLibraryAsync(song.Db, song.Snapshot.BackendInstanceId, access, cancellationToken);
+        song.SharedLibrary = await RematchLibraryAsync(song.Db, song.Snapshot, access, cancellationToken);
         return song.ExistingSelection?.LibraryTrackId is not { } existingLocalId ||
-            await LocalLibraryAvailableAsync(song.Db, song.Snapshot, existingLocalId, access, song.Library, cancellationToken);
+            await LocalLibraryAvailableAsync(song.Db, song.Snapshot, existingLocalId, access, song.SharedLibrary, cancellationToken);
     }
 
-    // The songs of one run are compared with the same library. Reading and indexing thousands of files for each of them took
-    // most of the nightly run, so they share a copy for a moment, or until a file changes.
+    // The songs of one run are compared with the same library. Reading and indexing thousands of files for each of them, and
+    // looking through every job for a failed scan, took most of the nightly run, so they share a copy for a moment, or until a
+    // file changes.
     private static readonly TimeSpan RematchLibraryLifetime = TimeSpan.FromSeconds(30);
     private readonly ConcurrentDictionary<string, RematchLibrary> _rematchLibraries = new(StringComparer.Ordinal);
     private sealed record RematchLibrary(long Revision, DateTimeOffset LoadedAt, IReadOnlyList<LibraryTrackRecord> Tracks,
-        TrackMatchCandidateSet Candidates);
+        TrackMatchCandidateSet Candidates, IReadOnlyList<FailedScan> FailedScans);
+    private sealed record FailedScan(DateTimeOffset? At, LibraryIndexJobPayload Scan);
 
-    private async Task<(IReadOnlyList<LibraryTrackRecord> Tracks, TrackMatchCandidateSet Candidates)> RematchLibraryAsync(
-        AllstarrDbContext db, string backendInstanceId, BackendLibraryAccessContext access, CancellationToken cancellationToken)
+    private async Task<RematchLibrary> RematchLibraryAsync(AllstarrDbContext db, ExternalMetadataSnapshotRecord snapshot,
+        BackendLibraryAccessContext access, CancellationToken cancellationToken)
     {
-        if (access.Context == null || !access.Access.Succeeded) return ([], decisionEngine.PrepareCandidates([]));
-        var key = $"{access.Context.Protocol}|{access.Context.BackendInstanceId}|{backendInstanceId}|" +
-            string.Join(',', access.Access.LibraryIds.Order(StringComparer.Ordinal));
         var (revision, now) = (db.LibraryReadRevision, clock.UtcNow);
+        if (access.Context == null || !access.Access.Succeeded)
+            return new(revision, now, [], decisionEngine.PrepareCandidates([]), []);
+        var key = $"{snapshot.OwnerUserId}|{access.Context.Protocol}|{access.Context.BackendInstanceId}|{snapshot.BackendInstanceId}|" +
+            string.Join(',', access.Access.LibraryIds.Order(StringComparer.Ordinal));
         if (_rematchLibraries.TryGetValue(key, out var shared) && shared.Revision == revision && now - shared.LoadedAt < RematchLibraryLifetime)
-            return (shared.Tracks, shared.Candidates);
-        var tracks = await LibraryTrackAccess.Query(db, access).Where(item => item.BackendInstanceId == backendInstanceId)
+            return shared;
+        var tracks = await LibraryTrackAccess.Query(db, access).Where(item => item.BackendInstanceId == snapshot.BackendInstanceId)
             .ToListAsync(cancellationToken);
         var recordingIds = tracks.Where(item => item.CanonicalRecordingId.HasValue)
             .Select(item => item.CanonicalRecordingId!.Value).Distinct().ToArray();
@@ -294,8 +297,25 @@ public sealed partial class TrackMatchCommandService
             IsExplicit = item.CanonicalRecordingId is { } recordingId ? explicitness.GetValueOrDefault(recordingId) : null
         }));
         if (_rematchLibraries.Count >= 8) _rematchLibraries.Clear();
-        _rematchLibraries[key] = new(revision, now, tracks, candidates);
-        return (tracks, candidates);
+        return _rematchLibraries[key] = new(revision, now, tracks, candidates,
+            await FailedScansAsync(db, snapshot.OwnerUserId, now - LocalLibraryAvailability.MaximumIndexAge, cancellationToken));
+    }
+
+    private static async Task<FailedScan[]> FailedScansAsync(AllstarrDbContext db, Guid owner, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var failures = await db.Jobs.AsNoTracking()
+            .Where(item => item.Type == "library.index" && item.OwnerUserId == owner && item.LastErrorCode != null &&
+                item.LastAttemptCompletedAt >= since)
+            .Select(item => new { item.LastAttemptCompletedAt, item.PayloadJson })
+            .ToArrayAsync(cancellationToken);
+        return failures.Select(item => Read(item.PayloadJson) is { } scan ? new FailedScan(item.LastAttemptCompletedAt, scan) : null)
+            .OfType<FailedScan>().ToArray();
+
+        static LibraryIndexJobPayload? Read(string json)
+        {
+            try { return JsonSerializer.Deserialize<LibraryIndexJobPayload>(json); }
+            catch (JsonException) { return null; }
+        }
     }
 
     private async Task DescribeSourceAsync(RematchedSong song, CancellationToken cancellationToken)
@@ -370,7 +390,7 @@ public sealed partial class TrackMatchCommandService
     private void PrepareLibraryCandidates(RematchedSong song)
     {
         var (snapshot, library, manual) = (song.Snapshot, song.Library, song.Manual);
-        song.LocalCandidates = song.AutomaticSource ? song.LibraryCandidates : decisionEngine.PrepareCandidates([]);
+        song.LocalCandidates = song.AutomaticSource ? song.SharedLibrary.Candidates : decisionEngine.PrepareCandidates([]);
         song.Scope = new TrackMatchScope(
             snapshot.OwnerUserId,
             snapshot.BackendInstanceId,
@@ -545,7 +565,7 @@ public sealed partial class TrackMatchCommandService
         ExternalMetadataSnapshotRecord snapshot,
         Guid existingLocalId,
         BackendLibraryAccessContext access,
-        IReadOnlyList<LibraryTrackRecord> candidates,
+        RematchLibrary shared,
         CancellationToken cancellationToken)
     {
         if (configuration != null && snapshot.Protocol.Equals("jellyfin", StringComparison.OrdinalIgnoreCase) &&
@@ -556,32 +576,19 @@ public sealed partial class TrackMatchCommandService
         // song is matched again. Its own index time is only that mark, so the library's other songs tell how fresh it is.
         // It counts whether or not the listener can open its library, which may have been removed along with it.
         var protocol = snapshot.Protocol.ToLowerInvariant();
-        var existing = candidates.FirstOrDefault(item => item.Id == existingLocalId) ??
+        var existing = shared.Tracks.FirstOrDefault(item => item.Id == existingLocalId) ??
             await db.LibraryTracks.AsNoTracking().FirstOrDefaultAsync(item => item.Id == existingLocalId &&
                 item.IndexedAt == LibraryTrackRecord.Gone && item.Protocol == protocol &&
                 item.BackendInstanceId == snapshot.BackendInstanceId, cancellationToken);
         if (existing == null) return false;
-        var library = candidates.Where(item => item.BackendLibraryId == existing.BackendLibraryId).ToArray();
+        var library = shared.Tracks.Where(item => item.BackendLibraryId == existing.BackendLibraryId).ToArray();
         // A removed library has no songs left to tell, so the listener's others do.
-        var lastIndexedAt = (library.Length == 0 && LibraryTrackRecord.IsGone(existing.IndexedAt) ? candidates : library)
+        var lastIndexedAt = (library.Length == 0 && LibraryTrackRecord.IsGone(existing.IndexedAt) ? shared.Tracks : library)
             .Max(item => (DateTimeOffset?)item.IndexedAt);
         if (lastIndexedAt == null || clock.UtcNow - lastIndexedAt >= LocalLibraryAvailability.MaximumIndexAge) return false;
-        var failures = await db.Jobs.AsNoTracking()
-            .Where(item => item.Type == "library.index" && item.OwnerUserId == snapshot.OwnerUserId &&
-                item.LastErrorCode != null && item.LastAttemptCompletedAt >= lastIndexedAt)
-            .Select(item => item.PayloadJson)
-            .ToArrayAsync(cancellationToken);
-        foreach (var json in failures)
-        {
-            LibraryIndexJobPayload? payload;
-            try { payload = JsonSerializer.Deserialize<LibraryIndexJobPayload>(json); }
-            catch (JsonException) { continue; }
-            if (payload?.BackendInstanceId == snapshot.BackendInstanceId &&
-                payload.BackendPrincipalId == snapshot.BackendPrincipalId &&
-                (payload.BackendLibraryId == null || payload.BackendLibraryId == existing.BackendLibraryId))
-                return false;
-        }
-        return true;
+        return !shared.FailedScans.Any(item => item.At >= lastIndexedAt &&
+            item.Scan.BackendInstanceId == snapshot.BackendInstanceId && item.Scan.BackendPrincipalId == snapshot.BackendPrincipalId &&
+            (item.Scan.BackendLibraryId == null || item.Scan.BackendLibraryId == existing.BackendLibraryId));
     }
 
     private static async Task<bool> HasManualAuthorityAsync(
