@@ -233,6 +233,10 @@ public partial class JellyfinController
                 httpRequestException.StatusCode.Value);
             _logger.LogDebug(ex, "Detailed streaming failure for external song {Provider}:{ExternalId}", provider, externalId);
         }
+        else if (ex is ProviderAudioProfileException or ProviderAudioOffsetException)
+        {
+            _logger.LogWarning("The app can't be sent {Provider}:{ExternalId} the way it asked for it: {Reason}", provider, externalId, ex.Message);
+        }
         else
         {
             _logger.LogError(ex, "Failed to stream external song {Provider}:{ExternalId}: responding {StatusCode}",

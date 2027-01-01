@@ -20,11 +20,21 @@ public partial class JellyfinController
             ? native : null;
     }
 
-    // A play of a song only shown so far, from a service that can't play it, names its recording first, so a copy in
-    // the library plays instead of another service's.
+    // The library's copy is another file than a service's, so a song a service already began to send goes on from there.
     private async Task<string?> ResolvePlayableNativeTrackAsync(string publicId)
     {
-        if (await ResolveKnownNativeTrackAsync(publicId) is { } native) return native;
+        var streams = HttpContext.RequestServices.GetService<PlaybackDeliveryActivityStore>();
+        var context = HttpContext.RequireProtocolExecutionContext();
+        if (streams?.ContinuesStream(context, publicId, Request.Headers.Range) == true) return null;
+        var native = await ResolveKnownNativeTrackAsync(publicId) ?? await ResolveNamedNativeTrackAsync(publicId);
+        if (native != null) streams?.LibraryOpened(context, publicId);
+        return native;
+    }
+
+    // A play of a song only shown so far, from a service that can't play it, names its recording first, so a copy in
+    // the library plays instead of another service's.
+    private async Task<string?> ResolveNamedNativeTrackAsync(string publicId)
+    {
         var parsed = LocalLibraryService.ParseExternalResource(publicId);
         if (!parsed.isExternal || parsed.type != "song" || parsed.provider is not { } provider || parsed.externalId is not { } external ||
             HttpContext.RequestServices.GetService<IProviderRegistry>() is not { } registry || !RecordingOnlySongs.IsRecordingOnly(registry, provider))

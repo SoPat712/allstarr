@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Protocols;
 using Microsoft.Extensions.Caching.Memory;
@@ -87,6 +88,13 @@ public sealed record PlaybackStreamSource(
 
     public bool Matches(string protocol, string backendInstanceId) =>
         Protocol == protocol && BackendInstanceId == backendInstanceId;
+
+    /// <summary>
+    /// Whether an app asks for the whole file by the size it was told. Players on Apple devices do, right after the two
+    /// bytes they learned it from, so the answer has to be that same file.
+    /// </summary>
+    internal bool IsAskedWhole(RangeHeaderValue? range) =>
+        DeliveredSize is > 2 and var size && range?.Ranges.Single() is { From: 0, To: { } last } && last == size - 1;
 }
 
 public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.IClientEventPublisher? events = null,
@@ -175,6 +183,23 @@ public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.ICl
     {
         private Action? ended = ended;
         public void Dispose() => Interlocked.Exchange(ref ended, null)?.Invoke();
+    }
+
+    /// <summary>
+    /// Whether the asked bytes belong to the file a service already began to send this listener's app. A library copy found
+    /// since is another file, so the song plays from it the next time it starts.
+    /// </summary>
+    internal bool ContinuesStream(ProtocolExecutionContext context, string itemId, string? rangeHeader) =>
+        RangeHeaderValue.TryParse(rangeHeader, out var range) && StreamByteRanges.IsSingleByteRange(range) &&
+        StreamFor(context.Actor?.EffectiveUserId, StreamDeviceId(context), itemId) is { } served &&
+        served.Matches(context.Protocol.ToString().ToLowerInvariant(), context.BackendInstanceId) &&
+        (range.Ranges.Single().From != 0 || served.IsAskedWhole(range));
+
+    /// <summary>The song now plays from the library, so its later parts come from there too.</summary>
+    internal void LibraryOpened(ProtocolExecutionContext context, string itemId)
+    {
+        if (context.Actor?.EffectiveUserId is { } userId && StreamDeviceId(context) is { Length: > 0 } deviceId)
+            lock (sourceGate) _delivered.Remove((userId, deviceId, StreamItemKey(itemId)));
     }
 
     public bool WasStreamOpened(string itemId) => _delivered.TryGetValue((StreamItemKey(itemId), "opened"), out _);

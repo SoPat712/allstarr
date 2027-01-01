@@ -412,6 +412,35 @@ public sealed class ProgressiveCachingStreamTests
         }
     }
 
+    // Players on Apple devices ask for two bytes to learn a song's size, and give up on an answer without one.
+    [Theory]
+    [InlineData("arrives")]
+    [InlineData("fails")]
+    [InlineData("stalls")]
+    public async Task UnknownLengthSizeCheck_WaitsForTheSizeAndOtherwisePlaysWithoutIt(string song)
+    {
+        await using var file = FixtureFile([1, 2, 3]);
+        var clock = new ManualTimeProvider();
+        var changed = Signal();
+        var state = new ProgressiveCacheReadState(3, null, false, false, changed.Task, NeverCompletingTask());
+        await using var reader = new ProgressiveCachingStream(file, () => state, static () => { }, TimeSpan.FromSeconds(60), timeProvider: clock);
+
+        var waiting = reader.WaitForRangeAsync(new System.Net.Http.Headers.RangeHeaderValue(0, 1), default);
+        Assert.Equal(TimeSpan.FromSeconds(8), await clock.NextTimerAsync());
+        Assert.False(waiting.IsCompleted);
+        // A request for everything says nothing about the size, so it starts right away.
+        await reader.WaitForRangeAsync(new System.Net.Http.Headers.RangeHeaderValue(0, null), default);
+
+        if (song == "stalls") clock.Advance(TimeSpan.FromSeconds(8));
+        else
+        {
+            state = song == "arrives" ? state with { TotalLength = 3 } : state with { Failed = true };
+            changed.TrySetResult();
+        }
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(song == "arrives", reader.CanSeek);
+    }
+
     private static FileStream FixtureFile(ReadOnlySpan<byte> payload)
     {
         var path = Path.Combine(Path.GetTempPath(), $"allstarr-progressive-{Guid.NewGuid():N}.tmp");

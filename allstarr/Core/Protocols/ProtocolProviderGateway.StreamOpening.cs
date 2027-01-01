@@ -49,8 +49,8 @@ public sealed partial class ProtocolProviderGateway
         private readonly bool headOnly;
         private readonly bool standsIn;
         // The request begins a song, for someone to hear (startsPlay) or to save, instead of continuing or checking one.
-        private readonly bool starts;
-        private readonly bool startsPlay;
+        private bool starts;
+        private bool startsPlay;
         private readonly DateTimeOffset startedAt;
         private readonly DateTimeOffset protocolDeadline;
 
@@ -88,8 +88,8 @@ public sealed partial class ProtocolProviderGateway
         public ProviderExternalResourceId Track { get; private set; } = null!;
         public ProviderAudioQuality Quality { get; private set; }
         public RangeHeaderValue? Range { get; }
-        /// <summary>The request is for the rest of a song that already began.</summary>
-        public bool Resuming { get; }
+        /// <summary>The request is for the rest of a song that already began, or for all of it once the app knows its size.</summary>
+        public bool Resuming { get; private set; }
         /// <summary>What this app was last sent of the song.</summary>
         public PlaybackStreamSource? Previous { get; private set; }
         public DateTimeOffset StartDeadline { get; private set; }
@@ -145,6 +145,7 @@ public sealed partial class ProtocolProviderGateway
             if (Protocol.IsPreparation && playbackActivity?.WasStreamOpened(itemId) == true) return null;
             var underway = Resuming && !Protocol.IsReadOnly ? playbackActivity?.StartUnderway(Protocol, itemId, Quality) : null;
             Previous = playbackActivity?.StreamFor(Protocol, itemId, Quality);
+            if (Previous?.IsAskedWhole(Range) == true) (Resuming, starts, startsPlay) = (true, false, false);
             if (underway != null)
             {
                 // The song is just starting for this app, and its rest has to come from the source that start gets, not from

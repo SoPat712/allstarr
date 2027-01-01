@@ -188,7 +188,11 @@ public sealed class ProgressiveCachingStream : Stream
     internal async Task WaitForRangeAsync(System.Net.Http.Headers.RangeHeaderValue range, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
-        if (range.Ranges.Single().From == 0) return;
+        var asked = range.Ranges.Single();
+        if (asked is { From: 0, To: null }) return;
+        // Players on Apple devices ask for the first two bytes to learn a song's size from the answer, and give up on a
+        // song without one. Some sources only know it once the whole song is here, which is worth the wait.
+        var asksForSize = asked.From == 0;
         InvokeStarted();
         var waitingStarted = timeProvider.GetTimestamp();
         var advanced = waitingStarted;
@@ -196,6 +200,7 @@ public sealed class ProgressiveCachingStream : Stream
         while (true)
         {
             var snapshot = State();
+            if (asksForSize && (snapshot.TotalLength != null || snapshot.Failed || snapshot.Finished)) return;
             if (snapshot.Failed && snapshot.Failure is LocalCapacityException local) throw new LocalCapacityException(local.Resource);
             if (snapshot.Failed) throw FailedTransfer();
             if (snapshot.TotalLength is { } total)
@@ -212,6 +217,7 @@ public sealed class ProgressiveCachingStream : Stream
             var left = SeekWaitTimeout - timeProvider.GetElapsedTime(advanced);
             var longest = LongestSeekWait - timeProvider.GetElapsedTime(waitingStarted);
             if (longest < left) left = longest;
+            if (left <= TimeSpan.Zero && asksForSize) return;
             if (left <= TimeSpan.Zero)
                 throw new TimeoutException("The progressive media cache did not reach the requested position before the seek timeout.");
             // The song may have advanced just before the wait ran out, so its state decides.

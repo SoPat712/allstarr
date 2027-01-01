@@ -271,7 +271,7 @@ public partial class SubsonicController : ControllerBase
             return ErrorWithStatus(format, 10, "Missing id parameter", StatusCodes.Status400BadRequest);
 
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);
-        if (isExternal && await LibraryCopyAsync(id) is { } nativeId)
+        if (isExternal && await PlayableLibraryCopyAsync(id) is { } nativeId)
         {
             id = nativeId;
             parameters = parameters.SetValue("id", nativeId);
@@ -1205,6 +1205,16 @@ public partial class SubsonicController : ControllerBase
         await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, id, HttpContext.RequestAborted) is { } nativeId &&
         await HttpContext.RequestServices.GetRequiredService<CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId)
             ? nativeId : null;
+
+    // The copy to play; a song a service already began to send goes on from there.
+    private async Task<string?> PlayableLibraryCopyAsync(string id)
+    {
+        var streams = HttpContext.RequestServices.GetService<PlaybackDeliveryActivityStore>();
+        if (streams?.ContinuesStream(CurrentProtocolContext, id, Request.Headers.Range) == true) return null;
+        var copy = await LibraryCopyAsync(id);
+        if (copy != null) streams?.LibraryOpened(CurrentProtocolContext, id);
+        return copy;
+    }
 
     #region Helper Methods
 

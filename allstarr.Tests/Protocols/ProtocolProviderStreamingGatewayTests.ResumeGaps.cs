@@ -333,6 +333,29 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         finally { Directory.Delete(root, true); }
     }
 
+    // Players on Apple devices learn the size from the first two bytes and then ask for exactly that much, so both answers
+    // have to be the same file, also when a source that comes first works again by then.
+    [Fact]
+    public async Task Resume_AskingForTheWholeFileByItsSizeStaysWithTheSourceThatGaveTheSize()
+    {
+        var bytes = Enumerable.Range(0, 64).Select(value => (byte)value).ToArray();
+        using var activity = new PlaybackDeliveryActivityStore();
+        var works = false;
+        var preferred = Streaming("qobuz", (_, _) => Task.FromResult(AudioResponse(works ? HttpStatusCode.OK : HttpStatusCode.BadGateway)));
+        var other = Streaming("deezer", (request, _) => Task.FromResult(RangeOf(request, bytes)));
+        var gateway = ResumeGateway(TimeProvider.System, null, activity, null, null, preferred, other);
+        var context = ResumeContext(TimeProvider.System, default, "qobuz", "deezer");
+        Task<ProtocolProviderStream?> OpenAsync(string range) => gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, range);
+
+        using (var size = (await OpenAsync("bytes=0-1"))!.Response) Assert.Equal(64, size.Content.Headers.ContentRange!.Length);
+        works = true;
+        var whole = (await OpenAsync("bytes=0-63"))!;
+        using var response = whole.Response;
+
+        Assert.Equal("deezer", whole.ServingProviderId);
+        Assert.Equal(bytes, await response.Content.ReadAsByteArrayAsync());
+    }
+
     private sealed class UnknownLengthStream(byte[] bytes) : MemoryStream(bytes)
     {
         public override bool CanSeek => false;

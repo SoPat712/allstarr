@@ -28,6 +28,29 @@ public sealed class PlaybackDeliveryActivityStoreTests
         Assert.DoesNotContain("private-correlation", JsonSerializer.Serialize(source), StringComparison.Ordinal);
     }
 
+    // A library copy found while a service's file plays is another file, so the song doesn't change over to it halfway.
+    [Theory]
+    [InlineData("bytes=40-", true)]
+    [InlineData("bytes=0-99", true)]
+    [InlineData("bytes=0-1", false)]
+    [InlineData("bytes=0-", false)]
+    [InlineData(null, false)]
+    [InlineData("bytes=a-b", false)]
+    public void ASongGoesOnInTheFileItBeganWith(string? range, bool continues)
+    {
+        using var store = new PlaybackDeliveryActivityStore();
+        using var response = new HttpResponseMessage(HttpStatusCode.OK);
+        var context = Context("request");
+        const string item = "ext-deezer-song-42";
+        Assert.False(store.ContinuesStream(context, item, range));
+        var stream = Stream(response, false, "lease", true);
+        stream.FileFacts.DeliveredSize = 100;
+        store.StreamOpened(context, item, ProviderAudioQuality.Any, stream);
+        Assert.Equal(continues, store.ContinuesStream(context, item, range));
+        store.LibraryOpened(context, item);
+        Assert.False(store.ContinuesStream(context, item, range));
+    }
+
     [Fact]
     public void TimeSeekAndRejectionRemainAvailableForScopedProblemContext()
     {
