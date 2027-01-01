@@ -123,6 +123,9 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
     internal static readonly TimeSpan ReadAgainAfter = TimeSpan.FromDays(7);
     // A sweep with much to read stops here and the next one goes on, starting with what is new by then.
     private static readonly TimeSpan SweepFor = TimeSpan.FromMinutes(15);
+    // Each sweep looks at every song, and lyrics that are saved or changed announce themselves, so it can wait a while.
+    private static readonly TimeSpan SweepEvery = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan GoOnAfter = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan SourcesFor = TimeSpan.FromSeconds(30);
 
     private sealed record ListenerSources(DateTimeOffset At, IReadOnlyList<ProviderAccountRecord> Accounts,
@@ -143,8 +146,8 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
                 {
                     if (DateTimeOffset.UtcNow >= nextSweep)
                     {
-                        await SweepAsync(stoppingToken);
-                        nextSweep = DateTimeOffset.UtcNow.AddMinutes(5);
+                        var finished = await SweepAsync(stoppingToken);
+                        nextSweep = DateTimeOffset.UtcNow + (finished ? SweepEvery : GoOnAfter);
                     }
                     await DrainAsync(stoppingToken);
                 }
@@ -181,16 +184,17 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
 
     /// <summary>
     /// Reads the songs that are new, changed or last read more than <see cref="ReadAgainAfter"/> ago: the library's, then those
-    /// known from services. What was read is remembered, so a restart goes on from there.
+    /// known from services. What was read is remembered, so a restart goes on from there. False when it stopped with songs left.
     /// </summary>
-    public async Task SweepAsync(CancellationToken token)
+    public async Task<bool> SweepAsync(CancellationToken token)
     {
         if (changes.TakeRefreshAll()) _readAllAfter = DateTimeOffset.UtcNow.UtcTicks;
         var readAfter = Math.Max(_readAllAfter, (DateTimeOffset.UtcNow - ReadAgainAfter).UtcTicks);
         var known = new HashSet<Guid>();
         await SweepLibraryAsync(readAfter, known, token);
-        await SweepServiceSongsAsync(readAfter, known, token);
+        var finished = await SweepServiceSongsAsync(readAfter, known, token);
         await index.KeepStampsAsync(known, token);
+        return finished;
     }
 
     private async Task SweepLibraryAsync(long readAfter, HashSet<Guid> known, CancellationToken token)
@@ -214,7 +218,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
 
     // A song has an entry for each service and page that showed it, hundreds for some; it is read once for all of them.
     // Songs never read come first, the newest of them leading, then the ones read longest ago.
-    private async Task SweepServiceSongsAsync(long readAfter, HashSet<Guid> known, CancellationToken token)
+    private async Task<bool> SweepServiceSongsAsync(long readAfter, HashSet<Guid> known, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var songs = await db.ExternalMetadataSnapshots.AsNoTracking()
@@ -246,6 +250,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
             if (++read % 32 == 0) await DrainAsync(token);
         }
         if (due.Count > 0) logger.LogDebug("Lyrics search read {Read} of {Due} songs from services", read, due.Count);
+        return read == due.Count;
     }
 
     private async Task DrainAsync(CancellationToken token)
