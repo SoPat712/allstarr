@@ -288,6 +288,41 @@ public sealed class RankedSearchSnapshotsTests
     }
 
     [Fact]
+    public async Task RankedSnapshotsMoveAnUploadBehindTheAlbumOnceARegularServiceHasTheSong()
+    {
+        static RankedSearchRow Listed(string source, string title, int seconds, string album = "") => ServiceRow($"{source} {title}", source, new Song
+        {
+            Id = $"{source} {title}",
+            ExternalProvider = source,
+            ExternalId = title,
+            Title = title,
+            Artist = "Fall Out Boy",
+            Album = album,
+            Duration = seconds
+        });
+        var clock = new ManualTimeProvider();
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var snapshots = new RankedSearchSnapshots("save rock and roll fall out boy", 10, ["songs"], null, clock,
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
+        var running = snapshots.RunAsync(CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+        await snapshots.AddAsync("soundcloud", [Listed("soundcloud", "Save Rock And Roll", 252)], CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        Assert.Equal(["soundcloud Save Rock And Roll"], Ids(await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)), "songs"));
+
+        await snapshots.AddAsync("deezer", [Listed("deezer", "Save Rock And Roll", 281, "Save Rock And Roll"),
+            Listed("deezer", "The Phoenix", 245, "Save Rock And Roll"), Listed("deezer", "Alone Together", 203, "Save Rock And Roll")], CancellationToken.None);
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var last = await emitted.Reader.ReadAsync();
+        while (emitted.Reader.TryRead(out var update)) last = update;
+
+        Assert.Equal(["deezer Save Rock And Roll", "deezer The Phoenix", "deezer Alone Together", "soundcloud Save Rock And Roll"], Ids(last, "songs"));
+        Assert.Equal(Ids(last, "songs"), last["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
+    }
+
+    [Fact]
     public async Task RankedSnapshotsPlaceSongsByWhatTheServicesAgreeOnWhicheverAnswersFirst()
     {
         static RankedSearchRow Halo(string source, string artist, string? isrc = null) => ServiceRow($"{source}-{artist}", source,

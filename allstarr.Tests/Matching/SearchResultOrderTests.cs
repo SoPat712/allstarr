@@ -161,6 +161,34 @@ public sealed class SearchResultOrderTests
     }
 
     [Fact]
+    public void AnUploadOfASongARegularServiceHasComesAfterTheRestOfTheAlbum()
+    {
+        const string query = "save rock and roll fall out boy";
+        Song[] album =
+        [
+            Song("deezer", "Save Rock And Roll (feat. Elton John)", "Fall Out Boy", 281, "Save Rock And Roll", "USUM71302719"),
+            Song("deezer", "The Phoenix", "Fall Out Boy", 245, "Save Rock And Roll", "USUM71302711"),
+            Song("deezer", "Alone Together", "Fall Out Boy", 203, "Save Rock And Roll", "USUM71302713")
+        ];
+        Song[] uploads =
+        [
+            Song("soundcloud", "Save Rock And Roll (feat. Elton John)", "Fall Out Boy", 252),
+            Song("soundcloud", "Save Rock And Roll (Live)", "Fall Out Boy", 260)
+        ];
+        string[] Titles(IEnumerable<Song> songs) => songs.Select(song => $"{song.ExternalProvider} {song.Title}").ToArray();
+
+        var ranked = Titles(Order(query, new SearchResult { Songs = [.. uploads] }, new SearchResult { Songs = [.. album] }));
+        Assert.Equal("deezer Save Rock And Roll (feat. Elton John)", ranked[0]);
+        Assert.True(Array.IndexOf(ranked, "soundcloud Save Rock And Roll (feat. Elton John)") > Array.IndexOf(ranked, "deezer Alone Together"));
+
+        var rows = MusicSearchService.RankTogether(query, new MusicSearchResult<object>([.. uploads.Concat(album).Select(song => new MusicSearchEntry<object> { Song = song })], [], []));
+        Assert.Equal(ranked, Titles(rows.Select(entry => entry.Song!)));
+
+        // The live take is no service's, and without the album the upload is the song.
+        Assert.Equal(Titles(uploads), Titles(Order(query, new SearchResult { Songs = [.. uploads] })));
+    }
+
+    [Fact]
     public void LibrarySongsStayFirstAndAreNeverPushedBackAsRepeats()
     {
         var rows = new[]

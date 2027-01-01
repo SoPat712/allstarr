@@ -69,6 +69,12 @@ internal static class SearchResultOrder
     /// <summary>Smaller differences than this say nothing about which of two rows fits better.</summary>
     internal static double Band(double score) => Math.Floor(score / Step) * Step;
 
+    /// <summary>
+    /// The score of an upload when the library or a regular service has the song too. An upload may be a preview or cut its own
+    /// way, so it comes after what fits a step worse, such as the rest of the album. What the services agree on is the release.
+    /// </summary>
+    internal static double BehindTheRelease(double score) => Math.Max(0, score - 2 * Step);
+
     // What the services agree on stands level with the rows that fit one step better, and the listener's own that fit as
     // well as it does go with it: agreement never puts a service's song before theirs.
     private static Func<double, bool, bool, double> Bands(IReadOnlyCollection<(double Score, bool Agreed)> rows)

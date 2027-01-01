@@ -1,4 +1,5 @@
 using allstarr.Core.Artwork;
+using allstarr.Models.Domain;
 using allstarr.Providers.Apple;
 
 namespace allstarr.Core.Matching;
@@ -15,6 +16,10 @@ internal static class ServiceCatalog
 
     /// <summary>Whether anybody can put an album up at the service, so one release may be there several times, each cut its own way.</summary>
     internal static bool TakesUploads(string providerId) => Of(providerId) == "soundcloud";
+
+    /// <summary>Whether a song is only listed where anybody can put one up.</summary>
+    internal static bool IsUpload(Song song) => !song.IsLocal && TakesUploads(song.ExternalProvider ?? "") &&
+        song.SearchRoutes.All(route => TakesUploads(route.ProviderId));
 
     /// <summary>One key for an id whichever of a service's sources gave it.</summary>
     internal static string Key(string providerId, string id)

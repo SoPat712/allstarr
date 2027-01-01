@@ -310,16 +310,16 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     [Theory]
-    [InlineData(ProtocolKind.Jellyfin, "deezer,soundcloud", "deezer")]
-    [InlineData(ProtocolKind.Subsonic, "deezer,soundcloud", "deezer")]
-    [InlineData(ProtocolKind.Jellyfin, "soundcloud,deezer", "soundcloud")]
-    [InlineData(ProtocolKind.Subsonic, "soundcloud,deezer", "soundcloud")]
+    [InlineData(ProtocolKind.Jellyfin, "deezer,qobuz", "deezer")]
+    [InlineData(ProtocolKind.Subsonic, "deezer,qobuz", "deezer")]
+    [InlineData(ProtocolKind.Jellyfin, "qobuz,deezer", "qobuz")]
+    [InlineData(ProtocolKind.Subsonic, "qobuz,deezer", "qobuz")]
     public async Task SearchTiesUseMetadataOrderInsteadOfStreamingOrder(
         ProtocolKind protocol, string metadataOrder, string expectedProvider)
     {
-        var first = SearchRankingCapability("soundcloud", ("s", "Get Lucky", "Daft Punk"));
+        var first = SearchRankingCapability("qobuz", ("q", "Get Lucky", "Daft Punk"));
         var second = SearchRankingCapability("deezer", ("d", "Get Lucky", "Daft Punk"));
-        var streamingOrder = expectedProvider == "deezer" ? "soundcloud,deezer" : "deezer,soundcloud";
+        var streamingOrder = expectedProvider == "deezer" ? "qobuz,deezer" : "deezer,qobuz";
         var (gateway, _) = SearchRankingGateway(metadataOrder, streamingOrder, first, second);
 
         var result = await gateway.SearchAsync(SearchRankingContext(protocol), "Daft Punk Get Lucky", 2, 0, 0);

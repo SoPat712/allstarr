@@ -566,10 +566,10 @@ public sealed partial class MusicSearchService(
         string query, MusicSearchResult<TPayload> result)
     {
         var reading = ReadingOf(query, result);
-        var knownDurationTitles = KnownDurationTitles(result.Songs);
+        var listed = ListedSongs.Of(result.Songs);
         return SearchResultOrder.Together([result.Artists, result.Albums, result.Songs], entry =>
         {
-            var at = IsSong(entry) ? SongStanding(reading, entry, knownDurationTitles) : Standing(reading, entry);
+            var at = IsSong(entry) ? SongStanding(reading, entry, listed) : Standing(reading, entry);
             return (at.Score, at.Agreed, at.Library, IsSong(entry));
         });
     }
@@ -589,7 +589,7 @@ public sealed partial class MusicSearchService(
     private static MusicSearchEntry<TPayload>? TopResult<TPayload>(string query, MusicSearchResult<TPayload> result)
     {
         var reading = ReadingOf(query, result);
-        var knownDurationTitles = KnownDurationTitles(result.Songs);
+        var listed = ListedSongs.Of(result.Songs);
         var made = new Dictionary<MusicSearchEntry<TPayload>, SearchTopCandidate>(ReferenceEqualityComparer.Instance);
         SearchTopCandidate Candidate(MusicSearchEntry<TPayload> entry) => made.TryGetValue(entry, out var known) ? known : made[entry] = Made(entry);
         SearchTopCandidate Made(MusicSearchEntry<TPayload> entry)
@@ -616,7 +616,7 @@ public sealed partial class MusicSearchService(
         }
         SearchTopCandidate[] Listed(IEnumerable<MusicSearchEntry<TPayload>> rows) => rows.Take(TopResultWeighs).Select(Candidate).ToArray();
         var best = SearchTopResult.BestFit([.. result.Artists, .. result.Albums, .. result.Songs], entry =>
-            (ArtistName(entry), (IsSong(entry) ? SongStanding(reading, entry, knownDurationTitles) : Standing(reading, entry)).Score, entry.Native != null), reading.Texts);
+            (ArtistName(entry), (IsSong(entry) ? SongStanding(reading, entry, listed) : Standing(reading, entry)).Score, entry.Native != null), reading.Texts);
         return SearchTopResult.Pick(reading.Spelling ?? reading.Query, best == null ? null : Candidate(best), Listed(result.Songs),
             Listed(result.Albums.Where(entry => entry.Playlist == null)), Listed(result.Artists))?.Row as MusicSearchEntry<TPayload>;
     }
@@ -629,8 +629,8 @@ public sealed partial class MusicSearchService(
 
     private static List<MusicSearchEntry<TPayload>> RankSongs<TPayload>(SearchReading reading, List<MusicSearchEntry<TPayload>> rows)
     {
-        var knownDurationTitles = KnownDurationTitles(rows);
-        return Arrange(rows, entry => SongStanding(reading, entry, knownDurationTitles));
+        var listed = ListedSongs.Of(rows);
+        return Arrange(rows, entry => SongStanding(reading, entry, listed));
     }
 
     private static List<MusicSearchEntry<TPayload>> Rank<TPayload>(SearchReading reading, IEnumerable<MusicSearchEntry<TPayload>> rows) =>
@@ -645,14 +645,16 @@ public sealed partial class MusicSearchService(
 
     private static bool IsSong<TPayload>(MusicSearchEntry<TPayload> entry) => entry.Song != null || entry.Native?.Kind == MusicItemKind.Song;
 
-    private static SearchStanding SongStanding<TPayload>(SearchReading reading, MusicSearchEntry<TPayload> entry, IReadOnlySet<string> knownDurationTitles)
+    private static SearchStanding SongStanding<TPayload>(SearchReading reading, MusicSearchEntry<TPayload> entry, ListedSongs listed)
     {
-        var knownDuration = knownDurationTitles.Contains(RecordingTitle(entry));
+        var knownDuration = listed.Measured.Contains(RecordingTitle(entry));
         if (entry.Native is not { } item)
         {
             var service = RecordingKey(entry.Song!);
-            return new(reading.Score(entry.Song!, knownDuration), false, reading.Songs.For(service), Song: service,
-                Seconds: RecordingDuration(entry.Song!), Agreed: reading.Songs.Agreed(service));
+            var score = reading.Score(entry.Song!, knownDuration);
+            var behind = listed.Released.Contains(service) && ServiceCatalog.IsUpload(entry.Song!);
+            return new(behind ? SearchResultOrder.BehindTheRelease(score) : score, false, reading.Songs.For(service), Song: service,
+                Seconds: RecordingDuration(entry.Song!), Agreed: !behind && reading.Songs.Agreed(service));
         }
         var key = RecordingKey(item.Name, item.ArtistText);
         return new(LibraryScore(item.LibrarySpelling is { } spelling ? [.. reading.Texts, spelling] : reading.Texts, reading.Artist, item,
@@ -689,10 +691,15 @@ public sealed partial class MusicSearchService(
             : entry.Album is { } album ? SearchRelevanceRanker.Found(album)
             : new(entry.Native!.Name, entry.Native.ArtistText, entry.Native.AlbumArtistText, []);
 
-    private static HashSet<string> KnownDurationTitles<TPayload>(IEnumerable<MusicSearchEntry<TPayload>> entries) =>
-        entries.Where(entry => entry.Native?.DurationSeconds is > 0 || entry.Song?.Duration is > 0)
-            .Select(entry => RecordingTitle(entry))
-            .ToHashSet(StringComparer.Ordinal);
+    /// <param name="Measured">The titles that a row with a known length has.</param>
+    /// <param name="Released">The songs that the library or a regular service has.</param>
+    private sealed record ListedSongs(IReadOnlySet<string> Measured, IReadOnlySet<string> Released)
+    {
+        internal static ListedSongs Of<TPayload>(IReadOnlyCollection<MusicSearchEntry<TPayload>> entries) => new(
+            entries.Where(entry => entry.Native?.DurationSeconds is > 0 || entry.Song?.Duration is > 0).Select(RecordingTitle).ToHashSet(StringComparer.Ordinal),
+            entries.Where(entry => entry.Native != null || !ServiceCatalog.IsUpload(entry.Song!))
+                .Select(entry => entry.Native is { } item ? RecordingKey(item.Name, item.ArtistText) : RecordingKey(entry.Song!)).ToHashSet(StringComparer.Ordinal));
+    }
 
     private static string RecordingTitle<TPayload>(MusicSearchEntry<TPayload> entry) =>
         SearchRelevanceRanker.RecordingTitle(entry.Native?.Name ?? entry.Song!.Title,

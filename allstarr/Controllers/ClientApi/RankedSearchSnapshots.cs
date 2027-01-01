@@ -74,6 +74,11 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
         _ => Item["Id"]?.GetValue<string>() ?? ""
     };
 
+    private bool? upload;
+    /// <summary>Whether every copy in the row is one that anybody could have put up.</summary>
+    internal bool IsUpload => (upload ??= Native == null && LibraryCopy == null && Song is { } song && ServiceCatalog.IsUpload(song)) &&
+        Copies.All(copy => copy.IsUpload);
+
     private string? recordingTitle;
     internal string RecordingTitle => recordingTitle ??= SearchRelevanceRanker.RecordingTitle(Song?.Title ?? Native!.Name,
         Song?.Artist ?? Native?.ArtistText, Song?.AlbumArtist ?? Native?.AlbumArtistText);
@@ -541,6 +546,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             .Select(row => row.RecordingTitle).ToHashSet(StringComparer.Ordinal);
         var reading = reader.Empty ? SearchReading.Of(query, all.Where(IsSong).Select(Found).ToArray(), all.Where(IsAlbum).Select(Found).ToArray()) : reader.Read();
         var corrected = reading.Spelling;
+        var released = all.Where(row => IsSong(row) && !row.IsUpload).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
+        bool Behind(RankedSearchRow row) => IsSong(row) && row.IsUpload && released.Contains(row.Key);
         double DurationScore(RankedSearchRow row, double score)
         {
             if ((row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds) is > 0 ||
@@ -560,6 +567,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                 score = SearchRelevanceRanker.ForNamedArtist(score, named, artist, albumArtist, (row.Native != null || row.LibraryCopy != null) &&
                     new[] { query, spelled, corrected }.Any(text => text != null && SearchRelevanceRanker.IsTitled(text, title, artist, albumArtist)));
             }
+            if (Behind(row)) score = SearchResultOrder.BehindTheRelease(score);
             row.Item["score"] = score;
         }
         foreach (var rows in sections.Values)
@@ -583,7 +591,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             _ => null
         };
         // An artist's name is what it is; only songs and albums come with more in their titles than anybody types.
-        bool Agreed(RankedSearchRow row) => (IsSong(row) || IsAlbum(row)) && Votes(row)?.Agreed(row.Key) == true;
+        bool Agreed(RankedSearchRow row) => (IsSong(row) || IsAlbum(row)) && !Behind(row) && Votes(row)?.Agreed(row.Key) == true;
         string? ArtistName(RankedSearchRow row) => row.Artist?.Name ?? (row.Native?.Kind == MusicItemKind.Artist ? row.Native.Name : null);
         // In the order just made, so the pick depends on what was answered and not on who answered first.
         all = sections.Values.SelectMany(rows => rows).ToArray();

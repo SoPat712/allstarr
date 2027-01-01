@@ -1,3 +1,4 @@
+using allstarr.Core.Matching;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 
@@ -14,11 +15,14 @@ internal sealed class SearchAnswerOrder(SearchReading reading)
         static double? Seconds(Song song) => song.PreciseDuration?.TotalSeconds ?? song.Duration;
         static string Title(Song song) => SearchRelevanceRanker.RecordingTitle(song.Title, song.Artist, song.AlbumArtist);
         var knownDurationTitles = rows.Where(song => Seconds(song) is > 0).Select(Title).ToHashSet(StringComparer.Ordinal);
+        var released = rows.Where(song => !ServiceCatalog.IsUpload(song)).Select(SearchListing.SongKey).ToHashSet(StringComparer.Ordinal);
         return Arrange(rows, (song, index) =>
         {
             var key = SearchListing.SongKey(song);
-            return new(reading.Score(song, knownDurationTitles.Contains(Title(song))), false, reading.Songs.For(key), Math.Max(1, song.SearchRoutes.Count),
-                place(song, index), key, Seconds(song), reading.Songs.Agreed(key));
+            var score = reading.Score(song, knownDurationTitles.Contains(Title(song)));
+            var behind = released.Contains(key) && ServiceCatalog.IsUpload(song);
+            return new(behind ? SearchResultOrder.BehindTheRelease(score) : score, false, reading.Songs.For(key), Math.Max(1, song.SearchRoutes.Count),
+                place(song, index), key, Seconds(song), !behind && reading.Songs.Agreed(key));
         });
     }
 
