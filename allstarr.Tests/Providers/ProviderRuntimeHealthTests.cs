@@ -95,6 +95,27 @@ public sealed partial class ProviderRuntimeHealthTests
         Assert.Same(success, health.GetLyrics(Key(capability: ProviderCapabilities.Lyrics), context.Account.Revision, currentConfiguration));
     }
 
+    // A recovery has better lyrics searched for again, which reads a large table. One slow answer isn't worth that.
+    [Fact]
+    public void ALyricsSourceOnlyRecoversFromAnOutage()
+    {
+        var health = Store();
+        var observer = (ILyricsOutcomeObserver)health;
+        var recovered = 0;
+        health.LyricsRecovered += (_, _) => recovered++;
+        void Answer(bool failed) => observer.ObserveLyrics(Context(), failed ? new(ProviderErrorKind.TransientFailure) : null,
+            TimeSpan.Zero, LyricsConfigurationId.From("same", 1));
+
+        Answer(failed: true);
+        Answer(failed: false);
+        Assert.Equal(0, recovered);
+
+        for (var index = 0; index < 3; index++) Answer(failed: true);
+        Answer(failed: false);
+        Answer(failed: false);
+        Assert.Equal(1, recovered);
+    }
+
     // Failures fade by the hour, so a source that failed yesterday isn't Weak today, but it still never delivered.
     [Fact]
     public void ASourceOnlyFailsUntilItDeliversOrItsFailuresAreForgotten()

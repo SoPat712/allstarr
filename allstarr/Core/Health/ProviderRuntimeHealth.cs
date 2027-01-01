@@ -541,8 +541,9 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                 if (passive && health == ProviderHealthState.Degraded && priorHealth != ProviderHealthState.Degraded)
                     _logger?.LogInformation("{Provider}/{Capability} counts as not working after {Failures} failed requests in use ({ReasonCode})",
                         key.Provider, key.Capability, failures, SafeReason(reason) ?? "unknown");
+                // One slow answer isn't an outage: what hangs off this searches for better lyrics all over again.
                 if (key.Capability == ProviderCapabilities.Lyrics && success && previous != null &&
-                    (previous.ConsecutiveFailures > 0 || previous.HealthBeforeProbe == ProviderHealthState.Degraded || previous.Health == ProviderHealthState.Degraded))
+                    (previous.HealthBeforeProbe == ProviderHealthState.Degraded || previous.Health == ProviderHealthState.Degraded))
                     LyricsRecovered?.Invoke(key.Provider, key.ProviderAccountId);
                 if (!_alertSamples.TryGetValue(key, out var alertSamples)) _alertSamples[key] = alertSamples = [];
                 if (alertSamples.Count >= 20) alertSamples.RemoveAt(0);
