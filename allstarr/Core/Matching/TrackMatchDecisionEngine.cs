@@ -187,6 +187,10 @@ public sealed class TrackMatchDecisionEngine
             DurationToleranceSeconds = _policy.DurationToleranceSeconds
         });
 
+    /// <summary>
+    /// A number for the library a match was made from; a match with another number is made again. Explicit ratings stay out of
+    /// it: they belong to the recording, and only some callers look them up, so the others took every match for outdated.
+    /// </summary>
     public static long LibraryIndexRevision(IEnumerable<LocalTrackMatchCandidate> candidates)
     {
         var json = JsonSerializer.Serialize(candidates
@@ -202,7 +206,6 @@ public sealed class TrackMatchDecisionEngine
                 candidate.DurationMilliseconds,
                 Isrc = candidate.Isrc ?? candidate.FileIsrc,
                 candidate.MusicBrainzRecordingId,
-                candidate.IsExplicit,
                 candidate.IsLocal,
                 candidate.FileFormat,
                 candidate.SourceModifiedAt,

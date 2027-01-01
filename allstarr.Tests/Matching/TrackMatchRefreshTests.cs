@@ -82,6 +82,28 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
             (await saved.TrackMatches.OrderByDescending(item => item.DecisionVersion).FirstAsync()).State);
     }
 
+    // The playlist check takes a match with another library number for outdated, and the two decided every song again in turns.
+    [Fact]
+    public async Task RematchSavesTheLibraryNumberThePlaylistCheckLooksFor()
+    {
+        await using var fixture = await Fixture.CreateAsync(ExplicitPayload("IsExplicit", "true"));
+        var local = Local(fixture.Owner, "native", "Track Melodies");
+        local.CanonicalRecordingId = fixture.Recording;
+        await using (var db = fixture.Factory.CreateDbContext())
+        {
+            (await db.CanonicalRecordings.SingleAsync()).IsExplicit = true;
+            db.LibraryTracks.Add(local);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True((await fixture.Service.RematchSnapshotAsync(new(fixture.Owner, false), fixture.SnapshotId, "nightly")).Succeeded);
+
+        await using var saved = fixture.Factory.CreateDbContext();
+        var library = await saved.LibraryTracks.AsNoTracking().ToListAsync();
+        Assert.Equal(TrackMatchDecisionEngine.LibraryIndexRevision(library.Select(LocalCopyPreference.ToCandidate)),
+            (await saved.TrackMatches.OrderByDescending(item => item.DecisionVersion).FirstAsync()).LibraryIndexRevision);
+    }
+
     // A nightly run matches thousands of songs, and reading the whole library for each of them took most of it.
     [Fact]
     public async Task SongsOfOneRunShareTheLibraryUntilAFileIsAdded()
