@@ -113,16 +113,17 @@
     flex-wrap: wrap;
     overflow: hidden;
   }
-  /* Each button's lines sit on its neighbour's or outside the box, so wrapped rows get a line between them too. */
+  /* A button's line covers its neighbour's or falls outside the box, so a row that wraps doesn't start with a second one. */
   .filter-segments > button {
-    margin: -1px 0 0 -1px;
-    border: solid var(--color-edge-strong);
-    border-width: 1px 0 0 1px;
+    margin-inline-start: -1px;
+    border-inline-start: 1px solid var(--color-edge-strong);
   }
   .filter-segments.wrapped {
     border-radius: var(--radius-list);
   }
   .filter-segments.wrapped > button {
+    margin-block-start: -1px;
+    border-block-start: 1px solid var(--color-edge-strong);
     border-radius: 0;
   }
   /* On phones the row stays one line and scrolls sideways; a faded edge (scroll-edges.ts) shows there's more. */
