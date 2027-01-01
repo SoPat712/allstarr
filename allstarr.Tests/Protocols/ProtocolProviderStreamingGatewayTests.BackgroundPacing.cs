@@ -12,17 +12,17 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var provider = PushedBackOnceProvider("deezer", clock);
-        // A short window makes a background search skip rather than wait for its turn, so nothing here waits on a timer.
         var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(),
-            new CacheSettings { SearchFailureCooldownSeconds = 1, SearchBackgroundSeconds = 20 }, provider.Object);
+            new CacheSettings { SearchFailureCooldownSeconds = 1 }, provider.Object);
 
         Assert.Equal(["deezer"], (await gateway.SearchMatchingSongsAsync(Context(), "First Artist", 15)).IncompleteProviderIds);
         clock.Advance(TimeSpan.FromSeconds(2));
 
         Assert.Empty((await gateway.SearchMatchingSongsAsync(Context(), "Second Artist", 15)).IncompleteProviderIds);
         VerifySearchCount(provider, "songs", 2);
-        // The next background search's turn is further off than it may wait, so it does not reach the source.
-        Assert.Equal(["deezer"], (await gateway.SearchMatchingSongsAsync(Context(), "Third Artist", 15)).IncompleteProviderIds);
+        // It isn't the source's turn yet. The search goes on without it, and doesn't make the song wait for that turn.
+        Assert.Equal(["deezer"], (await gateway.SearchMatchingSongsAsync(Context(), "Third Artist", 15)
+            .WaitAsync(TimeSpan.FromSeconds(10))).IncompleteProviderIds);
         VerifySearchCount(provider, "songs", 2);
         // A listener's search goes straight through.
         Assert.Single(await gateway.SearchAutomaticSongsAsync(Context(), "Third Artist", 15));
@@ -44,6 +44,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var provider = PushedBackOnceProvider("deezer", clock);
+        // A short window makes a background search at one source skip rather than wait for its turn, so nothing waits on a timer.
         var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(),
             new CacheSettings { SearchFailureCooldownSeconds = 1, SearchBackgroundSeconds = 20 }, provider.Object);
         Assert.False((await gateway.SearchAutomaticProviderSongsAsync(Context(), "deezer", "First Artist", 15)).IsSuccess);

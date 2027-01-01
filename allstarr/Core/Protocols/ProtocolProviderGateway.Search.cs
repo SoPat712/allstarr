@@ -40,7 +40,7 @@ public sealed partial class ProtocolProviderGateway
         if (candidate == null)
             return ProviderOutcome<IReadOnlyList<Song>>.Failure(new(ProviderErrorKind.CapabilityUnavailable));
         var snapshot = await SearchProviderWithinWindowAsync(candidate, query, Math.Clamp(limit, 1, 200),
-            true, false, false, SearchSettings).WaitAsync(protocol.CancellationToken);
+            true, false, false, SearchSettings, waitForTurn: true).WaitAsync(protocol.CancellationToken);
         if (snapshot == null || snapshot.Error != null)
             return ProviderOutcome<IReadOnlyList<Song>>.Failure(snapshot?.Error ??
                 new(ProviderErrorKind.TransientFailure, SearchSettings.SearchFailureCooldown));
@@ -108,7 +108,8 @@ public sealed partial class ProtocolProviderGateway
 
     /// <summary>One search at one source. The key is the cache's, and the same for everybody who may share the answer.</summary>
     private sealed record ProviderSearch(ProviderRouteCandidate<IProviderMetadataCapability> Candidate, string Key, string Query,
-        int Limit, bool Songs, bool Albums, bool Artists, CacheSettings Settings, bool Background, bool History, bool Refresh)
+        int Limit, bool Songs, bool Albums, bool Artists, CacheSettings Settings, bool Background, bool History, bool Refresh,
+        TimeSpan LongestTurn)
     {
         public string ProviderId => Candidate.Provider.Id;
         public string FailureKey => $"{ProviderId}:{Candidate.Context.Account?.AccountId}:{Candidate.Context.Account?.Revision}";
@@ -117,7 +118,7 @@ public sealed partial class ProtocolProviderGateway
     private async Task<SearchSnapshot?> SearchProviderWithinWindowAsync(
         ProviderRouteCandidate<IProviderMetadataCapability> candidate, string query, int limit,
         bool songs, bool albums, bool artists, CacheSettings settings, CancellationToken? streamCancellation = null,
-        bool backgroundWork = false, bool refresh = false)
+        bool backgroundWork = false, bool refresh = false, bool waitForTurn = false)
     {
         var context = candidate.Context;
         var scope = JsonSerializer.Serialize(new { context.Actor, context.Policy });
@@ -125,7 +126,9 @@ public sealed partial class ProtocolProviderGateway
             context.Account?.Revision, scope, query, limit, songs, albums, artists);
         var history = HistoryRequestBudget.Current != null;
         var search = new ProviderSearch(candidate, key, query, limit, songs, albums, artists, settings,
-            backgroundWork || history || ProviderRequestPriority.IsBackground, history, refresh);
+            backgroundWork || history || ProviderRequestPriority.IsBackground, history, refresh,
+            // A search that asks several sources goes on without one that is paced: the others have answered long before its turn.
+            waitForTurn ? settings.SearchBackgroundWindow / 2 : TimeSpan.Zero);
         // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.
         var workKey = history ? key + ":history" : search.Background ? key + ":background" : refresh ? key + ":refresh" : key;
         // Some sources do real work before their first await, so each starts on its own and can't hold up the others.
@@ -183,7 +186,7 @@ public sealed partial class ProtocolProviderGateway
             logger?.LogDebug("Skipping search for {ProviderId} during cooldown until {RetryAfter}", search.ProviderId, until);
             return null;
         }
-        var turn = TakeSearchTurn(failures, search.Background, clock.GetUtcNow(), settings.SearchBackgroundWindow / 2);
+        var turn = TakeSearchTurn(failures, search.Background, clock.GetUtcNow(), search.LongestTurn);
         if (turn == null)
         {
             logger?.LogDebug("Background search for {ProviderId} skipped; the source is paced after pushing back",
