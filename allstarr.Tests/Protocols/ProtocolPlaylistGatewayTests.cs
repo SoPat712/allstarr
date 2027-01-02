@@ -198,6 +198,29 @@ public sealed class ProtocolPlaylistGatewayTests
         capability.VerifyAll();
     }
 
+    [Fact]
+    public async Task PlaylistRead_StopsWhenTheServiceNeverEnds()
+    {
+        var user = Guid.CreateVersion7();
+        var capability = new Mock<IProviderPlaylistCapability>();
+        capability.SetupGet(item => item.ProviderId).Returns("spotify");
+        capability.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Playlist);
+        var page = PlaylistPage().RequireValue();
+        capability.Setup(item => item.GetPlaylistTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderPlaylistTracksRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPlaylistTrackPage>.Success(
+                new(page.Playlist, new(page.Tracks.ProviderId, page.Tracks.Items, "again"))));
+        var descriptor = Descriptor(hasImplementation: true);
+        var router = new Mock<IProviderRouter>();
+        router.Setup(item => item.PlanAsync<IProviderPlaylistCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => Plan(request, descriptor, capability.Object,
+                new ProviderAccountContext(Guid.CreateVersion7(), "spotify", ProviderAccountScope.Personal, 1, ownerUserId: user)));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Gateway(router.Object, Registry(descriptor, capability.Object))
+            .GetPlaylistTracksAsync(Context(ProtocolKind.Jellyfin, user), "spotify", "playlist-1"));
+
+        capability.Verify(item => item.GetPlaylistTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderPlaylistTracksRequest>()), Times.Exactly(2));
+    }
+
     [Theory]
     [InlineData(ProtocolKind.Jellyfin)]
     [InlineData(ProtocolKind.Subsonic)]

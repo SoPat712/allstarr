@@ -83,7 +83,7 @@ public class SubsonicResponseBuilderTests
             "xxx",
             0,
             false,
-            [new SubsonicLyricLine(0, "plain line")]);
+            [new SubsonicLyricLine(0, "plain\u0001line")]);
 
         var result = Assert.IsType<ContentResult>(
             _builder.CreateLyricsBySongIdResponse("xml", lyrics));

@@ -170,7 +170,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         var doc = new XDocument(new XElement(ns + "subsonic-response",
             new XAttribute("status", "ok"),
             new XAttribute("version", SubsonicVersion),
-            new XElement(ns + "lyrics", new XAttribute("artist", artist), new XAttribute("title", title), text)));
+            new XElement(ns + "lyrics", new XAttribute("artist", XmlSafe(artist)), new XAttribute("title", XmlSafe(title)), XmlSafe(text))));
         return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
     }
 
@@ -253,7 +253,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
             if (enhanced) structured.Add(new XAttribute("kind", "main"));
             foreach (var line in lyrics.Lines)
             {
-                var element = new XElement(ns + "line", line.Text);
+                var element = new XElement(ns + "line", XmlSafe(line.Text));
                 if (lyrics.Synced)
                 {
                     element.Add(new XAttribute("start", line.StartMilliseconds));
@@ -271,10 +271,10 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                     agents.Count == 0 ? null : new XAttribute("agentId", item.Line.AgentId!),
                     new XAttribute("start", item.Line.StartMilliseconds));
                 if (item.End is { } end) cueLine.Add(new XAttribute("end", end));
-                cueLine.Add(new XAttribute("value", item.Line.Text));
+                cueLine.Add(new XAttribute("value", XmlSafe(item.Line.Text)));
                 foreach (var cue in item.Line.Cues!)
                 {
-                    var element = new XElement(ns + "cue", cue.Text, new XAttribute("start", cue.StartMilliseconds));
+                    var element = new XElement(ns + "cue", XmlSafe(cue.Text), new XAttribute("start", cue.StartMilliseconds));
                     if (item.End != null) element.Add(new XAttribute("end", cue.EndMilliseconds!.Value));
                     element.Add(new XAttribute("byteStart", cue.ByteStart), new XAttribute("byteEnd", cue.ByteEnd));
                     cueLine.Add(element);
@@ -295,6 +295,11 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
             ContentType = "application/xml"
         };
     }
+
+    // XML can't carry most control characters, and one in a lyrics line would fail the whole answer. A space keeps the
+    // positions of the words.
+    private static string XmlSafe(string text) =>
+        new(text.Select(character => character < ' ' && character is not ('\t' or '\r' or '\n') ? ' ' : character).ToArray());
 
     // The spec puts "end" on every cue of a cue line or on none, so a line with a word whose end nobody knows gets none.
     private static List<(int Index, SubsonicLyricLine Line, long? End)> CueLines(SubsonicStructuredLyrics? lyrics) =>

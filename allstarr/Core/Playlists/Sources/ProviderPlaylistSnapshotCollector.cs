@@ -104,8 +104,8 @@ public sealed class ProviderPlaylistSnapshotCollector
             page.Tracks.NextCursor, page.Playlist.TrackCount!.Value);
     }
 
-    private const int MaximumPages = 1_000;
-    private const int MaximumEntries = 100_000;
+    internal const int MaximumPages = 1_000;
+    internal const int MaximumEntries = 100_000;
 
     public async Task<PlaylistSnapshotCollectionResult> CollectAsync(
         IProviderPlaylistCapability capability,

@@ -635,7 +635,7 @@ public sealed partial class JellyfinVirtualPlaylistProtocolAdapter(
         Album = track.Album ?? string.Empty,
         AlbumArtist = track.AlbumArtist,
         Duration = track.DurationMilliseconds is { } milliseconds
-            ? checked((int)(milliseconds / 1000))
+            ? (int)Math.Clamp(milliseconds / 1000, 0, int.MaxValue)
             : null,
         IsLocal = false,
         ExternalProvider = track.RouteProviderId ?? track.SourceProviderId,

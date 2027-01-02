@@ -15,6 +15,8 @@ public sealed record SubsonicScrobbleSignal(
 
 public sealed class SubsonicScrobbleProtocolAdapter
 {
+    private const int MaximumPlays = 1_000;
+
     public IReadOnlyList<SubsonicScrobbleSignal> Parse(
         SubsonicRequestParameters parameters,
         DateTimeOffset receivedAt)
@@ -23,8 +25,8 @@ public sealed class SubsonicScrobbleProtocolAdapter
         var ids = parameters.GetAllValues("id");
         var times = parameters.GetAllValues("time");
         var submissions = parameters.GetAllValues("submission");
-        var signals = new List<SubsonicScrobbleSignal>(ids.Count);
-        for (var index = 0; index < ids.Count; index++)
+        var signals = new List<SubsonicScrobbleSignal>();
+        for (var index = 0; index < Math.Min(ids.Count, MaximumPlays); index++)
         {
             var itemId = ids[index];
             if (string.IsNullOrWhiteSpace(itemId)) continue;

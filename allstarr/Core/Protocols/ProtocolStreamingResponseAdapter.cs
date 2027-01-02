@@ -105,6 +105,9 @@ public sealed class ProtocolStreamingResponseAdapter(TimeProvider? timeProvider 
             }
         }
 
+        // A proxy in front of Allstarr must not keep a listener's song for others, whatever the service says about its file.
+        if (providerStream) context.Response.Headers.CacheControl = "private";
+
         // A library download keeps the file name Jellyfin gives it. A service's own name for its file stays out.
         // The web server refuses a header with other characters, and a missing name is better than a failed download.
         if (!providerStream && response.Content.Headers.TryGetValues("Content-Disposition", out var disposition) &&

@@ -1,4 +1,5 @@
 using allstarr.Core.Caching;
+using allstarr.Core.Playlists.Sources;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Models.Domain;
@@ -140,6 +141,7 @@ public sealed partial class ProtocolProviderGateway
         {
             var playlistId = new ProviderExternalResourceId(providerId, ProviderResourceKind.Playlist, externalId);
             var tracks = new List<Song>();
+            var seenCursors = new HashSet<string>(StringComparer.Ordinal);
             string? cursor = null;
             do
             {
@@ -152,8 +154,12 @@ public sealed partial class ProtocolProviderGateway
                     ThrowRouteFailure(outcome.Error);
                 }
                 var page = outcome.RequireValue().Tracks;
+                if (page.Items.Count > ProviderPlaylistSnapshotCollector.MaximumEntries - tracks.Count)
+                    throw new HttpRequestException("The provider's playlist has too many songs.");
                 tracks.AddRange(page.Items.Where(item => item.Metadata != null).Select(item => Map(item.Metadata!)));
                 cursor = page.NextCursor;
+                if (cursor != null && (seenCursors.Count >= ProviderPlaylistSnapshotCollector.MaximumPages || !seenCursors.Add(cursor)))
+                    throw new HttpRequestException("The provider repeated a playlist page cursor.");
             } while (cursor != null);
             var policy = await ResolveEffectivePolicyAsync(protocol);
             await CacheSongsAsync(routed.Candidate.Context, tracks);

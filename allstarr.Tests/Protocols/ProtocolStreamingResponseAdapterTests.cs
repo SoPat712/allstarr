@@ -65,11 +65,13 @@ public sealed partial class ProtocolStreamingResponseAdapterTests
         response.Content.Headers.ContentType = new MediaTypeHeaderValue("audio/flac");
         response.Headers.Add("X-Allstarr-Route-Reason", "playback-start-balanced:remote");
         response.Headers.Add("X-Upstream-Token", "fixture-value");
+        response.Headers.CacheControl = new() { Public = true, MaxAge = TimeSpan.FromDays(30) };
 
         Assert.IsType<FileStreamResult>(await _adapter.CreateAsync(context, response, default, false, providerStream: true));
 
         Assert.Equal("playback-start-balanced:remote", context.Response.Headers["X-Allstarr-Route-Reason"]);
         Assert.False(context.Response.Headers.ContainsKey("X-Upstream-Token"));
+        Assert.Equal("private", context.Response.Headers.CacheControl);
     }
 
     [Fact]
