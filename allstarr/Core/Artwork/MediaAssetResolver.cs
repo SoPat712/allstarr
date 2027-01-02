@@ -176,7 +176,8 @@ public sealed class MediaAssetResolver(
                 return null;
             var policy = ApplicationCachePolicyRegistry.Resolve(ApplicationCacheCategory.Artwork);
             var freshFor = source.IsStandIn ? StandInFreshFor : policy.FreshFor;
-            var selected = CreateVariant(source, identity, maximumBytes) with { IsStandIn = source.IsStandIn };
+            var variant = await PictureWork.RunAsync(() => CreateVariant(source, identity, maximumBytes), cancellationToken);
+            var selected = variant with { IsStandIn = source.IsStandIn };
             var originalPayload = await StorePayloadAsync(bytes, policy);
             if (!originalPayload.Stored)
                 return Asset(selected, false);
@@ -257,7 +258,7 @@ public sealed class MediaAssetResolver(
         using (allstarr.Core.Operations.RequestTiming.Current?.Stage("render"))
             blurHash = existing is { BlurHashComputed: true } && existing.Bytes.AsSpan().SequenceEqual(bytes)
                 ? existing.BlurHash
-                : BlurHashEncoder.TryEncode(bytes);
+                : await PictureWork.RunAsync(() => BlurHashEncoder.TryEncode(bytes), CancellationToken.None);
         var stored = await cache.SetAsync(key, new MediaAssetPayload(bytes, blurHash, true), policy.FreshFor);
         return new(stored, blurHash);
     }

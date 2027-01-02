@@ -14,6 +14,14 @@ internal static class JellyfinItemArtwork
 
     internal static string AlbumImageTag(string albumId, bool isLocal) => isLocal ? albumId : $"{albumId}-{AlbumArtRevision}";
 
+    /// <summary>The tag Allstarr gives the cover of a service's song or album, null for anything else.</summary>
+    internal static string? ServiceCoverTag(string itemId, string? kind) => kind switch
+    {
+        "song" => PrimaryImageTag(itemId, isLocal: false),
+        "album" => AlbumImageTag(itemId, isLocal: false),
+        _ => null
+    };
+
     internal static string PrimaryImageUrl(string itemId, string tag) =>
         $"/Items/{Uri.EscapeDataString(itemId)}/Images/Primary?tag={Uri.EscapeDataString(tag)}";
 

@@ -102,21 +102,19 @@ public sealed partial class ProtocolRouteFixtureTests
         var gateway = new Mock<IProtocolProviderGateway>();
         const string url = "https://images.example.test/timing.png";
         gateway.Setup(service => service.GetStoredSongArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
-            .ReturnsAsync((string?)null);
-        gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
+            .ReturnsAsync(url);
+        gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "unknown"))
             .Returns(async () =>
             {
                 await Task.Delay(200);
-                return new Song { Id = "ext-deezer-song-picture", CoverArtUrl = url };
+                return new Song { Id = "ext-deezer-song-unknown", CoverArtUrl = url };
             });
         using var factory = TimingImageFactory(gateway, () => reads++);
         using var client = factory.CreateClient();
         const string path = "/Items/ext-deezer-song-picture/Images/Primary?api_key=fixture-key&fillWidth=600&quality=90&tag=ext-deezer-song-picture-art-v3";
-        using var baseline = await client.GetAsync(path + "-baseline");
+        using var baseline = await client.GetAsync(path.Replace("picture", "unknown"));
         baseline.EnsureSuccessStatusCode();
         AssertTimingStages(baseline, "resolve", "fetch", "render");
-        gateway.Setup(service => service.GetStoredSongArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
-            .ReturnsAsync(url);
         using var cold = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, cold.StatusCode);
         AssertTimingStages(cold, "resolve", "fetch", "render");
@@ -128,11 +126,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(cold.Headers.ETag, warm.Headers.ETag);
         Assert.Equal(2, reads);
         foreach (var concurrent in await ReadConcurrentTimingAsync(client, path)) Assert.Equal(bytes, concurrent);
-        gateway.Verify(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"), Times.Once);
-        gateway.Verify(service => service.GetStoredSongArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"), Times.Exactly(2));
-        using var revised = await client.GetAsync(path + "-changed");
-        Assert.Equal(bytes, await revised.Content.ReadAsByteArrayAsync());
-        Assert.Equal(3, reads);
+        gateway.Verify(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"), Times.Never);
+        gateway.Verify(service => service.GetStoredSongArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"), Times.Once);
     }
 
     private static ProtocolFactory TimingImageFactory(Mock<IProtocolProviderGateway> gateway, Action fetched) =>

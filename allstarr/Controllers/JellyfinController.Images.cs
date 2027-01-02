@@ -40,11 +40,19 @@ public partial class JellyfinController
             return NotFound();
         }
 
-        var imageKey = _virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId) || itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase)
+        var (isExternal, provider, type, externalId) = _localLibraryService.ParseExternalId(itemId);
+        var isPlaylist = _virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId);
+        // An address can carry any tag, so a service's cover is kept under the one Allstarr gives it: otherwise each new
+        // tag would fetch and convert the same cover again.
+        if (!isPlaylist) tag = JellyfinItemArtwork.ServiceCoverTag(itemId, isExternal ? type : null);
+        var listener = HttpContext.GetProtocolExecutionContext()?.Actor?.EffectiveUserId;
+        var imageKey = isPlaylist
             ? CacheKeyBuilder.BuildImageVariantKey(itemId, imageType, imageIndex, tag, maxWidth, maxHeight,
-                Request.Query["quality"], requestedFormat, HttpContext.GetProtocolExecutionContext()?.Actor?.EffectiveUserId)
-            : null;
-        if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId) || PlaylistIdHelper.IsExternalPlaylist(itemId))
+                Request.Query["quality"], requestedFormat, listener)
+            : isExternal
+                ? CacheKeyBuilder.BuildImageVariantKey(itemId, tag, maxWidth, maxHeight, EncodedFormat(requestedFormat)?.ToString(), listener)
+                : null;
+        if (isPlaylist || PlaylistIdHelper.IsExternalPlaylist(itemId))
         {
             var found = await _virtualPlaylistProtocolAdapter.GetMixCoverAsync(
                 HttpContext.GetProtocolExecutionContext(), itemId, HttpContext.RequestAborted);
@@ -53,7 +61,7 @@ public partial class JellyfinController
                     ? await _mixCoverImages.CreateResponseAsync(cover.Input, HttpContext, owner: cover.Owner, cacheVariant: imageKey) : MissingExternalImage();
         }
 
-        if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId))
+        if (isPlaylist)
         {
             var sourceId = await _virtualPlaylistProtocolAdapter.GetImageSourceIdAsync(
                 HttpContext.GetProtocolExecutionContext(), itemId, HttpContext.RequestAborted);
@@ -68,8 +76,6 @@ public partial class JellyfinController
         {
             return await GetPlaylistImage(itemId, maxWidth, maxHeight, requestedFormat, imageKey!, tag);
         }
-
-        var (isExternal, provider, type, externalId) = _localLibraryService.ParseExternalId(itemId);
 
         if (!isExternal)
         {
@@ -116,7 +122,7 @@ public partial class JellyfinController
     {
         public int? Width { get; init; }
         public int? Height { get; init; }
-        /// <summary>The version of the picture the app asked for.</summary>
+        /// <summary>The version of the picture: Allstarr's own for a song or album, the one the app asked for for a playlist.</summary>
         public string? Tag { get; init; }
         public bool Retry { get; init; }
         public bool StoredOnly { get; init; }
@@ -174,7 +180,6 @@ public partial class JellyfinController
             "song" => JellyfinItemArtwork.AlbumArtRevision,
             _ => null
         };
-        var sourceRevision = revision;
         if (image.Kind == "artist")
         {
             image = image with { ArtistUrl = await ResolveArtistImageUrlAsync(image.Provider, image.Id, token) };
@@ -184,11 +189,7 @@ public partial class JellyfinController
         if (image.Tag != null) revision += ":" + image.Tag;
         // A request that wants no stand-in keeps its pictures apart: a picture is remembered resized, and a resized mark
         // can no longer be told from a cover.
-        if (!image.StandIn)
-        {
-            revision += ":no-stand-in";
-            sourceRevision += ":no-stand-in";
-        }
+        if (!image.StandIn) revision += ":no-stand-in";
         var identity = new MediaAssetIdentity(
             image.Kind is "song" or "album" or "artist" ? null : image.Actor?.EffectiveUserId,
             null,
@@ -202,8 +203,8 @@ public partial class JellyfinController
             return await _mediaAssets.ResolveAsync(identity, fetch => ReadFileCoverAsync(image, fetch), MaximumArtworkBytes, token);
 
         var shared = await _mediaAssets.ResolveAsync(identity, fetch => ReadAsync(false, fetch), MaximumArtworkBytes, token);
-        if (shared == null && image.Tag != null && image.Kind != "artist")
-            shared = await _mediaAssets.ResolveAsync(identity with { Revision = sourceRevision },
+        if (shared == null && image.Tag != null && image.Kind == "playlist")
+            shared = await _mediaAssets.ResolveAsync(identity with { Revision = null },
                 _ => Task.FromResult<MediaAssetSource?>(null), MaximumArtworkBytes, token);
         if (shared != null || !image.WantsSavedCover || image.Actor?.EffectiveUserId is not { } listener) return shared;
         var savedRevision = JellyfinItemArtwork.AlbumArtRevision + ":saved" + (image.Tag == null ? "" : ":" + image.Tag) +
@@ -485,7 +486,8 @@ public partial class JellyfinController
             try
             {
                 var asset = await read(timeout.Token).WaitAsync(timeout.Token);
-                result = new(asset == null ? null : FormatImage(asset, requestedFormat), IsStandIn: asset?.IsStandIn == true);
+                result = new(asset == null ? null : await PictureWork.RunAsync(() => FormatImage(asset, requestedFormat), timeout.Token),
+                    IsStandIn: asset?.IsStandIn == true);
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
@@ -507,18 +509,20 @@ public partial class JellyfinController
         return File(entry.Image.Bytes, entry.Image.ContentType);
     }
 
+    private static SKEncodedImageFormat? EncodedFormat(string? requested) => requested?.ToLowerInvariant() switch
+    {
+        "jpg" or "jpeg" => SKEncodedImageFormat.Jpeg,
+        "png" => SKEncodedImageFormat.Png,
+        "webp" => SKEncodedImageFormat.Webp,
+        _ => null
+    };
+
     private MediaAssetSource? FormatImage(
         ResolvedMediaAsset asset,
         string? requestedFormat)
     {
         using var rendering = RequestTiming.Current?.Stage("render");
-        var format = requestedFormat?.ToLowerInvariant() switch
-        {
-            "jpg" or "jpeg" => SKEncodedImageFormat.Jpeg,
-            "png" => SKEncodedImageFormat.Png,
-            "webp" => SKEncodedImageFormat.Webp,
-            _ => (SKEncodedImageFormat?)null
-        };
+        var format = EncodedFormat(requestedFormat);
         if (format == null)
             return new(asset.Bytes, asset.ContentType);
         var contentType = format == SKEncodedImageFormat.Jpeg

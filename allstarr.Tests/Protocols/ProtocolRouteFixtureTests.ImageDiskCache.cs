@@ -190,7 +190,7 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task RecordingImageDiskCacheSharesFetchAndInvalidatesTagAndVariant()
+    public async Task RecordingImageDiskCacheSharesFetchAcrossTagsAndKeepsVariants()
     {
         var root = Path.Combine(Path.GetTempPath(), "recording-art-" + Guid.NewGuid().ToString("N"));
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
@@ -258,12 +258,15 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
             Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync());
             Assert.Equal(1, fetches);
-            using var changed = await client.GetAsync(path.Replace("tag=one", "tag=two"));
-            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
-            Assert.Equal(2, fetches);
+            foreach (var other in new[] { "tag=two", "tag=three&quality=10", "tag=four&quality=11" })
+            {
+                using var changed = await client.GetAsync(path.Replace("quality=90&tag=one", other));
+                Assert.Equal(bytes, await changed.Content.ReadAsByteArrayAsync());
+            }
+            Assert.Equal(1, fetches);
             using var variant = await client.GetAsync(path.Replace("format=png", "format=webp"));
             Assert.Equal("image/webp", variant.Content.Headers.ContentType?.MediaType);
-            Assert.Equal(2, fetches);
+            Assert.Equal(1, fetches);
             using var restartedDisk = new FileMediaApplicationCache(options, new SystemPlatformClock(), NullLogger<FileMediaApplicationCache>.Instance);
             var unusedResolver = new Mock<IMediaAssetResolver>(MockBehavior.Strict);
             using var restarted = new ProtocolFactory("Jellyfin", _ => throw new InvalidOperationException("Disk hit must not fetch"), services =>
@@ -279,7 +282,7 @@ public sealed partial class ProtocolRouteFixtureTests
             using var retained = await restartedClient.GetAsync(path);
             Assert.Equal(HttpStatusCode.OK, retained.StatusCode);
             Assert.Equal(bytes, await retained.Content.ReadAsByteArrayAsync());
-            Assert.Equal(2, lookups);
+            Assert.Equal(1, lookups);
             unusedResolver.VerifyNoOtherCalls();
         }
         finally { DeleteCacheRoot(root); }
