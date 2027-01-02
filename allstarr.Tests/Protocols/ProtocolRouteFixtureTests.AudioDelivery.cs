@@ -1,3 +1,4 @@
+using allstarr.Core.Matching;
 using allstarr.Core.Playback;
 using System.Net;
 using System.Text;
@@ -58,6 +59,34 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Null(response.Content.Headers.ContentRange);
             Assert.Empty(response.Headers.AcceptRanges);
         }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task JellyfinAudio_ALibraryCopyJellyfinCannotOpenPlaysFromTheService(HttpStatusCode refusal)
+    {
+        var library = new Mock<ILibraryIndexService> { DefaultValue = DefaultValue.Mock };
+        library.Setup(service => service.ResolveKnownTrackAsync(It.IsAny<ProtocolExecutionContext>(), "ext-deezer-song-42", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("native1");
+        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"verified-user"}"""),
+            "/Audio/native1/stream" => new HttpResponseMessage(refusal),
+            _ => throw new InvalidOperationException($"Unexpected native request: {request.RequestUri}")
+        }, services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(DeliveryGateway("flac", "flac").Object);
+            services.RemoveAll<ILibraryIndexService>();
+            services.AddSingleton(library.Object);
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/Audio/ext-deezer-song-42/stream?static=true&ApiKey=fixture-key");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(DeliveryBytes("flac"), await response.Content.ReadAsByteArrayAsync());
     }
 
     [Theory]

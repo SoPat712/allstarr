@@ -15,6 +15,8 @@ export type DamagedFile = {
   filePath: string;
   ranges: DamageRange[];
   checkedAt: string;
+  /** The media server can't open the file at all, so there are no ranges. */
+  unopened: boolean;
   /** Kept out of the list until the file changes or someone shows it again. */
   hidden: boolean;
 };

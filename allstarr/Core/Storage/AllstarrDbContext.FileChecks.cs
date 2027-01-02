@@ -8,7 +8,7 @@ namespace allstarr.Core.Storage;
 /// </summary>
 public sealed class LibraryFileCheckRecord
 {
-    public const string Ok = "ok", Damaged = "damaged", Unknown = "unknown";
+    public const string Ok = "ok", Damaged = "damaged", Unopened = "unopened", Unknown = "unknown";
 
     public Guid Id { get; set; }
     public string Protocol { get; set; } = "";

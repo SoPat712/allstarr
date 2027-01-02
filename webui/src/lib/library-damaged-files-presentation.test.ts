@@ -20,6 +20,7 @@ const file = (values: Partial<DamagedFile> = {}): DamagedFile => ({
   filePath: "/music/North/Open skies/01 Blue morning.flac",
   ranges: [{ startMs: 21_180, endMs: 29_910 }],
   checkedAt: "2026-12-20T10:00:00Z",
+  unopened: false,
   hidden: false,
   ...values,
 });
@@ -37,10 +38,10 @@ describe("damaged files wording", () => {
       { startMs: 60_000, endMs: 61_000 },
       { startMs: 3_600_000, endMs: 3_605_000 },
     ];
-    expect(breakSummary(three.slice(0, 1))).toEqual({ first: "0:08 to 0:11", more: "" });
-    expect(breakSummary(three.slice(0, 2)).more).toBe("and 1 more place");
-    expect(breakSummary(three).more).toBe("and 2 more places");
-    expect(breakSummary([])).toEqual({ first: "Unknown", more: "" });
+    expect(breakSummary(file({ ranges: three.slice(0, 1) }))).toEqual({ first: "0:08 to 0:11", more: "" });
+    expect(breakSummary(file({ ranges: three.slice(0, 2) })).more).toBe("and 1 more place");
+    expect(breakSummary(file({ ranges: three })).more).toBe("and 2 more places");
+    expect(breakSummary(file({ ranges: [] }))).toEqual({ first: "Unknown", more: "" });
     expect(allBreaks(three)).toBe("0:08 to 0:11, 1:00 to 1:01, 1:00:00 to 1:00:05");
   });
 
@@ -90,5 +91,13 @@ describe("checking a file again", () => {
       ok: false,
       message: "“Blue morning” still can't be read at 0:21 to 0:30.",
     });
+  });
+
+  it("says when the media server can't open a file at all", () => {
+    const refused = file({ ranges: [], unopened: true });
+    expect(breakSummary(refused)).toEqual({ first: "The whole file", more: "Your media server can't open it" });
+    expect(checkedMessage("Blue morning", [refused], "f1").message).toBe(
+      "Your media server still can't open “Blue morning”.",
+    );
   });
 });

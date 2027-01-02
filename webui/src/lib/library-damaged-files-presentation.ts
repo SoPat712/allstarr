@@ -17,7 +17,8 @@ export function rangeLabel(range: DamageRange) {
 }
 
 /** The first break, and how many more there are. */
-export function breakSummary(ranges: readonly DamageRange[]) {
+export function breakSummary({ ranges, unopened }: Pick<DamagedFile, "ranges" | "unopened">) {
+  if (unopened) return { first: "The whole file", more: "Your media server can't open it" };
   if (!ranges.length) return { first: "Unknown", more: "" };
   return {
     first: rangeLabel(ranges[0]),
@@ -57,9 +58,12 @@ export function checkOutcome(state: string | null | undefined): CheckOutcome {
   return value === "failed" || value === "cancelled" ? "failed" : "waiting";
 }
 
+export const stillUnopened = (title: string) => `Your media server still can't open “${title}”.`;
+
 /** What a finished check found. A file also leaves the list when it is now in a format that can't be checked. */
 export function checkedMessage(title: string, files: readonly DamagedFile[], id: string) {
   const still = files.find(file => file.id === id);
   if (!still) return { ok: true, message: `No damage found in “${title}” any more.` };
-  return { ok: false, message: `“${title}” still can't be read at ${breakSummary(still.ranges).first}.` };
+  if (still.unopened) return { ok: false, message: stillUnopened(title) };
+  return { ok: false, message: `“${title}” still can't be read at ${breakSummary(still).first}.` };
 }

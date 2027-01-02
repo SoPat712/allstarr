@@ -1,4 +1,5 @@
 using allstarr.Core.Identity;
+using allstarr.Core.Matching;
 using allstarr.Core.Playback;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
@@ -121,7 +122,7 @@ public partial class JellyfinController
     }
 
     // A service song played from its library copy goes back to the service when the media server no longer has the
-    // copy; the one item is asked about at once, so the copy is not chosen again either.
+    // copy or can't open it.
     private async Task<IActionResult> ProxyJellyfinStream(string path, string itemId, Func<Task<IActionResult>>? instead = null)
     {
         if (!await HttpContext.RequestServices.GetRequiredService<CleanOnlyProtocolContent>().AllowsAsync(HttpContext, itemId))
@@ -152,11 +153,7 @@ public partial class JellyfinController
                     "Jellyfin answered {StatusCode} for the stream of {ItemId}; the app gets the same answer", statusCode, itemId);
                 var refused = await _streamingResponseAdapter.CreateAsync(HttpContext, response, HttpContext.RequestAborted,
                     enableRangeProcessing: false);
-                if (statusCode == StatusCodes.Status404NotFound && HttpContext.RequestServices.GetService<allstarr.Core.Matching.LibraryGoneTracks>() is { } goneTracks &&
-                    HttpContext.Items[ProtocolExecutionContextFactory.HttpContextItemKey] is ProtocolExecutionContext context &&
-                    await goneTracks.CheckAsync(context, itemId, HttpContext.RequestAborted) && instead != null)
-                    return await instead();
-                return refused;
+                return await CanNotPlayFromLibraryAsync(itemId, statusCode) && instead != null ? await instead() : refused;
             }
             return await _streamingResponseAdapter.CreateAsync(
                 HttpContext,
@@ -174,6 +171,20 @@ public partial class JellyfinController
                 ex,
                 "Streaming failed");
         }
+    }
+
+    // A song Jellyfin no longer has is asked about at once, so its copy isn't chosen again. One Jellyfin can't open is checked
+    // in the background, for the administrators' list.
+    private async Task<bool> CanNotPlayFromLibraryAsync(string itemId, int statusCode)
+    {
+        if (HttpContext.GetProtocolExecutionContext() is not { } context) return false;
+        var services = HttpContext.RequestServices;
+        if (statusCode == StatusCodes.Status404NotFound)
+            return services.GetService<LibraryGoneTracks>() is { } gone && await gone.CheckAsync(context, itemId, HttpContext.RequestAborted);
+        if (statusCode == StatusCodes.Status500InternalServerError && context.Actor?.EffectiveUserId is { } listener &&
+            services.GetService<LibraryFileDamage>() is { } files)
+            await files.QueueRefusedAsync(listener, itemId, HttpContext.RequestAborted);
+        return statusCode >= StatusCodes.Status500InternalServerError;
     }
 
     private async Task<IActionResult> StreamExternalContent(

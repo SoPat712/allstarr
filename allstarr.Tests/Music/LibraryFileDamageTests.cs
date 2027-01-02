@@ -212,6 +212,53 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
         Assert.Equal(asked + 1, _server.Requests.Count);
     }
 
+    [Fact]
+    public async Task ASongTheMediaServerCannotOpenIsListedUntilItCan()
+    {
+        await TrackAsync();
+        // Allstarr can read the file from its own folder all along.
+        await RipAsync(20, Ripped);
+        _server.File = (AudioDamageCheckTests.Wave(20, 20), new DateTimeOffset(Ripped));
+        _server.Refuses = true;
+        await _damage.QueueRefusedAsync(_listener, Song, default);
+        Assert.Equal(DurableJobCompletionKind.Succeeded, (await RunAsync())!.Kind);
+
+        var listed = Assert.Single(await _damage.ListAsync("jellyfin", "backend", default));
+        Assert.True(listed.Unopened);
+        Assert.Empty(listed.Ranges);
+        Assert.Empty(await ReadAsync(Song));
+        await using (var db = _factory.CreateDbContext())
+        {
+            using var told = JsonDocument.Parse(Assert.Single(await db.AuditEvents.AsNoTracking()
+                .Where(item => item.Category == "library-file-check").ToArrayAsync()).DetailsJson);
+            Assert.Equal("Your media server can't open the file of “Song” by Artist, so it doesn't play. " +
+                "It may not have permission to read the file.", told.RootElement.GetProperty("message").GetString());
+        }
+
+        // Some apps report a play even when nothing was sent.
+        await _damage.QueuePlayedAsync(_listener, Song, default);
+        await RunAsync();
+        await _damage.CheckAgainAsync("jellyfin", "backend", listed.Id, _administrator, default);
+        Assert.Equal(DurableJobCompletionKind.Failed, (await RunAsync())!.Kind);
+        Assert.Single(await _damage.ListAsync("jellyfin", "backend", default));
+
+        _server.Refuses = false;
+        await _damage.CheckAgainAsync("jellyfin", "backend", listed.Id, _administrator, default);
+        Assert.Equal(DurableJobCompletionKind.Succeeded, (await RunAsync())!.Kind);
+        Assert.Empty(await _damage.ListAsync("jellyfin", "backend", default));
+    }
+
+    [Fact]
+    public async Task ARefusedPlayIsNotListedWhenTheFileOpensAfterAll()
+    {
+        await TrackAsync();
+        await RipAsync(20, Ripped);
+        _server.File = (AudioDamageCheckTests.Wave(20, 20), new DateTimeOffset(Ripped));
+        await _damage.QueueRefusedAsync(_listener, Song, default);
+        Assert.Equal(DurableJobCompletionKind.Succeeded, (await RunAsync())!.Kind);
+        Assert.Empty(await _damage.ListAsync("jellyfin", "backend", default));
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("message")]
@@ -359,7 +406,7 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
 
         var list = Body(Assert.IsType<OkObjectResult>(await admin.List(default)).Value);
         var file = Assert.Single(list.GetProperty("files").EnumerateArray());
-        Assert.Equal(["id", "libraryTrackId", "title", "artist", "album", "filePath", "ranges", "checkedAt", "hidden"], file.EnumerateObject().Select(field => field.Name));
+        Assert.Equal(["id", "libraryTrackId", "title", "artist", "album", "filePath", "ranges", "checkedAt", "unopened", "hidden"], file.EnumerateObject().Select(field => field.Name));
         Assert.Equal("/media/music/Artist/Album/01 Song.wav", file.GetProperty("filePath").GetString());
         Assert.Equal("""[{"startMs":12000,"endMs":20000}]""", file.GetProperty("ranges").GetRawText());
         Assert.False(file.GetProperty("hidden").GetBoolean());
@@ -537,6 +584,8 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
     {
         public (byte[] Bytes, DateTimeOffset Modified)? File { get; set; }
         public bool Message { get; set; }
+        /// <summary>True for a server that isn't allowed to read the file, and says so with an error.</summary>
+        public bool Refuses { get; set; }
         public bool CutOff { get; set; }
         /// <summary>False for a server that sends files in chunks and never says how large they are.</summary>
         public bool StatesSize { get; set; } = true;
@@ -552,6 +601,7 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
                 request.Headers.TryGetValues("Authorization", out var values) ? string.Join(",", values) : "",
                 request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken)));
             if (File is not { } file) return new(HttpStatusCode.NotFound);
+            if (Refuses) return new(HttpStatusCode.InternalServerError);
             if (Message) return new(HttpStatusCode.OK) { Content = new StringContent("{}", null, "application/json") };
             var partial = request.Headers.Range != null;
             HttpContent content = partial ? new ByteArrayContent(file.Bytes[..1]) : new StreamContent(new Sending(this, file.Bytes));

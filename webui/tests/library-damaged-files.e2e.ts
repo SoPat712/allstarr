@@ -18,6 +18,7 @@ const files = (): DamagedFile[] => [
     filePath: "/music/North/Open skies/01 Blue morning.flac",
     ranges: [{ startMs: 21_180, endMs: 29_910 }],
     checkedAt: "2026-12-20T10:00:00Z",
+    unopened: false,
     hidden: false,
   },
   {
@@ -34,6 +35,7 @@ const files = (): DamagedFile[] => [
       { startMs: 95_000, endMs: 99_000 },
     ],
     checkedAt: "2026-12-21T10:00:00Z",
+    unopened: false,
     hidden: false,
   },
 ];
@@ -103,6 +105,15 @@ test("Lists damaged files with where they break, and sorts them", async ({ page 
   await expect(table(page).locator("tbody tr").first()).toContainText("A very long song title");
   await page.getByRole("button", { name: "Song", exact: true }).click();
   await expect(table(page).locator("tbody tr").first()).toContainText("Blue morning");
+});
+
+test("Lists a song the media server can't open", async ({ page }) => {
+  await mockDamaged(page, { files: [{ ...files()[0], ranges: [], unopened: true }], states: ["Failed"] });
+  await page.goto("/#/library/damaged");
+  await expect(row(page, "Blue morning")).toContainText("The whole file");
+  await expect(row(page, "Blue morning")).toContainText("Your media server can't open it");
+  await page.getByRole("button", { name: "Check Blue morning again" }).click();
+  await expect(page.getByText("Your media server still can't open “Blue morning”.")).toBeVisible({ timeout: 15_000 });
 });
 
 test("Checks a replaced file again and drops it from the list", async ({ page }) => {

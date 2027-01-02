@@ -113,6 +113,25 @@ public sealed class LibraryFileSource(LibraryFileLyrics folders, IHttpClientFact
         }
     }
 
+    /// <summary>
+    /// Whether the media server can open the song's file, which Allstarr may read from its folder even when the server can't.
+    /// Null when the server doesn't say, because it can't be reached or doesn't have the song any more.
+    /// </summary>
+    public async Task<bool?> ServerOpensAsync(LibraryTrackRecord track, CancellationToken token)
+    {
+        try
+        {
+            using var request = Jellyfin(track);
+            if (request == null) return null;
+            request.Headers.Range = new RangeHeaderValue(0, 0);
+            using var answer = CancellationTokenSource.CreateLinkedTokenSource(token);
+            answer.CancelAfter(AnswerLimit);
+            using var response = await clients.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, answer.Token);
+            return response.IsSuccessStatusCode ? true : response.StatusCode == System.Net.HttpStatusCode.InternalServerError ? false : null;
+        }
+        catch (Exception error) when (Unreachable(error, token)) { return null; }
+    }
+
     private async Task<FileInfo?> MountedAsync(LibraryTrackRecord track, CancellationToken token)
     {
         try

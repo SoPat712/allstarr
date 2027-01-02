@@ -11,15 +11,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Music;
 
-/// <summary>Checks one library song's file. <c>Again</c> reads it even when this version of it was read before.</summary>
-public sealed record LibraryFileCheckPayload(Guid LibraryTrackId, bool Again = false);
+/// <summary>
+/// Checks one library song's file. <c>Again</c> reads it even when this version of it was read before; <c>Refused</c> means
+/// the media server answered a play of it with an error.
+/// </summary>
+public sealed record LibraryFileCheckPayload(Guid LibraryTrackId, bool Again = false, bool Refused = false);
 
 /// <summary>The damage found in a library song's file.</summary>
 public sealed record LibraryFileDamageMark(DateTimeOffset CheckedAt, IReadOnlyList<AudioDamageRange> Ranges);
 
-/// <summary>A damaged file for administrators, with its path as the media server names it. <c>Hidden</c> ones were set aside.</summary>
+/// <summary>
+/// A damaged file for administrators, with its path as the media server names it. The media server can't open an
+/// <c>Unopened</c> one at all, and <c>Hidden</c> ones were set aside.
+/// </summary>
 public sealed record DamagedLibraryFile(Guid Id, Guid LibraryTrackId, string Title, string Artist, string? Album, string FilePath,
-    IReadOnlyList<AudioDamageRange> Ranges, DateTimeOffset CheckedAt, bool Hidden);
+    IReadOnlyList<AudioDamageRange> Ranges, DateTimeOffset CheckedAt, bool Unopened, bool Hidden);
 
 /// <summary>
 /// Remembers which library files have unreadable parts. Some players stop at the first one and move on to the next song
@@ -34,12 +40,24 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
     private static readonly TimeSpan QueueLimit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan BusyWait = TimeSpan.FromMinutes(1);
     private static readonly IReadOnlyDictionary<string, LibraryFileDamageMark> NoMarks = new Dictionary<string, LibraryFileDamageMark>();
+    private static readonly string[] Listed = [LibraryFileCheckRecord.Damaged, LibraryFileCheckRecord.Unopened];
 
     /// <summary>
     /// A listener played <paramref name="itemId"/>: its file is checked soon unless this version of it already was. Only
     /// songs of a library the listener may open count, and nothing that goes wrong here reaches the play.
     /// </summary>
-    public async Task QueuePlayedAsync(Guid listener, string itemId, CancellationToken token)
+    public Task QueuePlayedAsync(Guid listener, string itemId, CancellationToken token) =>
+        QueueAsync(listener, itemId, (db, track, access, limit) => QueueNewVersionAsync(db, track, access, listener, limit), token);
+
+    /// <summary>
+    /// Jellyfin answered a listener's play with an error. It's asked for the file once more in the background, and the song
+    /// is listed for administrators if Jellyfin still can't open it.
+    /// </summary>
+    public Task QueueRefusedAsync(Guid listener, string itemId, CancellationToken token) => QueueAsync(listener, itemId, (_, track, _, limit) =>
+        jobs.EnqueueAsync(Request(track.Id, listener, $"refused:{track.Id:N}:{clock.UtcNow.UtcDateTime:yyyyMMdd}", refused: true), limit), token);
+
+    private async Task QueueAsync(Guid listener, string itemId,
+        Func<AllstarrDbContext, LibraryTrackRecord, BackendLibraryAccessContext, CancellationToken, Task> queue, CancellationToken token)
     {
         if (SyntheticActivityPolicy.IsProviderItem(itemId)) return;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -52,24 +70,30 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
             var ids = Spellings(itemId.StartsWith("backend:", StringComparison.Ordinal) ? itemId[8..] : itemId);
             var track = await LibraryTrackAccess.Query(db, access).Where(item => ids.Contains(item.BackendItemId))
                 .OrderByDescending(item => item.OwnerUserId == listener).ThenBy(item => item.Id).FirstOrDefaultAsync(limit.Token);
-            if (track == null || await files.VersionAsync(track, access.Context!, limit.Token) is not { } version) return;
-            var known = await Checks(db, track).AsNoTracking().SingleOrDefaultAsync(limit.Token);
-            if (known?.FileVersion == version) return;
-            // What was found in the file this one replaced says nothing about it.
-            if (known?.State == LibraryFileCheckRecord.Damaged)
-                await db.LibraryFileChecks.Where(item => item.Id == known.Id && item.FileVersion == known.FileVersion)
-                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.State, LibraryFileCheckRecord.Unknown)
-                        .SetProperty(item => item.FileVersion, "").SetProperty(item => item.RangesJson, "[]")
-                        .SetProperty(item => item.HiddenAt, (DateTimeOffset?)null), limit.Token);
-            // Finished jobs are kept, so the day lets a file that couldn't be read be tried again on a later play, and
-            // the revision lets an earlier file that was put back be read again.
-            var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(version)))[..32];
-            await jobs.EnqueueAsync(Request(track.Id, listener, $"{track.Id:N}:{digest}:{known?.Revision ?? 0}:{clock.UtcNow.UtcDateTime:yyyyMMdd}"), limit.Token);
+            if (track != null) await queue(db, track, access, limit.Token);
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
             logger?.LogDebug("A played library song's file was not queued for a damage check ({ErrorType})", error.GetType().Name);
         }
+    }
+
+    private async Task QueueNewVersionAsync(AllstarrDbContext db, LibraryTrackRecord track, BackendLibraryAccessContext access, Guid listener,
+        CancellationToken token)
+    {
+        if (await files.VersionAsync(track, access.Context!, token) is not { } version) return;
+        var known = await Checks(db, track).AsNoTracking().SingleOrDefaultAsync(token);
+        if (known?.FileVersion == version) return;
+        // What was found in the file this one replaced says nothing about it.
+        if (known?.State == LibraryFileCheckRecord.Damaged)
+            await db.LibraryFileChecks.Where(item => item.Id == known.Id && item.FileVersion == known.FileVersion)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.State, LibraryFileCheckRecord.Unknown)
+                    .SetProperty(item => item.FileVersion, "").SetProperty(item => item.RangesJson, "[]")
+                    .SetProperty(item => item.HiddenAt, (DateTimeOffset?)null), token);
+        // Finished jobs are kept, so the day lets a file that couldn't be read be tried again on a later play, and
+        // the revision lets an earlier file that was put back be read again.
+        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(version)))[..32];
+        await jobs.EnqueueAsync(Request(track.Id, listener, $"{track.Id:N}:{digest}:{known?.Revision ?? 0}:{clock.UtcNow.UtcDateTime:yyyyMMdd}"), token);
     }
 
     /// <summary>The damage known for these library songs, by the ids asked for. Callers have checked access to them.</summary>
@@ -95,7 +119,7 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var checks = await db.LibraryFileChecks.AsNoTracking().Where(item => item.Protocol == protocol &&
-            item.BackendInstanceId == backendInstanceId && item.State == LibraryFileCheckRecord.Damaged).ToArrayAsync(token);
+            item.BackendInstanceId == backendInstanceId && Listed.Contains(item.State)).ToArrayAsync(token);
         if (checks.Length == 0) return [];
         var ids = checks.Select(item => item.BackendItemId).ToArray();
         // On Subsonic every listener has their own row for the song; any of them names it.
@@ -104,7 +128,7 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
             .GroupBy(item => item.BackendItemId, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.MinBy(item => item.Id)!, StringComparer.Ordinal);
         return checks.Where(item => tracks.ContainsKey(item.BackendItemId)).Select(item => (Check: item, Track: tracks[item.BackendItemId]))
             .Select(item => new DamagedLibraryFile(item.Check.Id, item.Track.Id, item.Track.Title, item.Track.Artist, item.Track.Album, item.Track.FilePath,
-                Ranges(item.Check), item.Check.CheckedAt, item.Check.HiddenAt != null))
+                Ranges(item.Check), item.Check.CheckedAt, item.Check.State == LibraryFileCheckRecord.Unopened, item.Check.HiddenAt != null))
             .OrderBy(item => item.Artist, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -141,7 +165,17 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
         await using var db = await factory.CreateDbContextAsync(token);
         var access = await libraryAccess.ResolveUserAsync(listener, token);
         var track = await LibraryTrackAccess.Query(db, access).SingleOrDefaultAsync(item => item.Id == payload.LibraryTrackId, token);
-        if (track == null || await files.VersionAsync(track, access.Context!, token) is not { } version) return NotRead(payload);
+        if (track == null) return NotRead(payload);
+        var unopened = await Checks(db, track).AsNoTracking().AnyAsync(item => item.State == LibraryFileCheckRecord.Unopened, token);
+        if (payload.Refused || unopened)
+        {
+            // Allstarr can often read the file when the media server can't, so only the server's own answer counts here.
+            var opens = await files.ServerOpensAsync(track, token);
+            if (opens == false && !unopened && await jobs.IsExecutionCurrentAsync(claim, token))
+                await RecordAsync(db, track, "", LibraryFileCheckRecord.Unopened, [], claim, token);
+            if (opens != true) return opens == false && !payload.Again ? DurableJobCompletion.Success() : NotRead(payload);
+        }
+        if (await files.VersionAsync(track, access.Context!, token) is not { } version) return NotRead(payload);
         if (!payload.Again && await Checks(db, track).AsNoTracking().AnyAsync(item => item.FileVersion == version, token))
             return DurableJobCompletion.Success();
         // A full set of conversions turns the next listener away at once, so the check never takes a place of its own.
@@ -167,7 +201,13 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
         if (await files.VersionAsync(track, access.Context!, token) != version)
             return DurableJobCompletion.Retry("library_file_changed", "The file changed while it was checked.", TimeSpan.FromMinutes(10));
         if (!await jobs.IsExecutionCurrentAsync(claim, token)) return DurableJobCompletion.Cancelled();
-        await RecordAsync(db, track, version, result, claim, token);
+        var state = result.State switch
+        {
+            AudioDamageState.Ok => LibraryFileCheckRecord.Ok,
+            AudioDamageState.Damaged => LibraryFileCheckRecord.Damaged,
+            _ => LibraryFileCheckRecord.Unknown
+        };
+        await RecordAsync(db, track, version, state, result.Ranges, claim, token);
         return DurableJobCompletion.Success();
     }
 
@@ -175,12 +215,11 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
     private static DurableJobCompletion NotRead(LibraryFileCheckPayload payload) => !payload.Again ? DurableJobCompletion.Cancelled()
         : DurableJobCompletion.Failure("library_file_unreachable", "Allstarr could not read this song's file from its folder or from the media server.");
 
-    private async Task RecordAsync(AllstarrDbContext db, LibraryTrackRecord track, string version, AudioDamageResult result, DurableJobClaim claim,
-        CancellationToken token)
+    private async Task RecordAsync(AllstarrDbContext db, LibraryTrackRecord track, string version, string state, IReadOnlyList<AudioDamageRange> ranges,
+        DurableJobClaim claim, CancellationToken token)
     {
         var check = await Checks(db, track).SingleOrDefaultAsync(token);
-        var damaged = result.State == AudioDamageState.Damaged;
-        var news = damaged && (check == null || check.FileVersion != version || check.State != LibraryFileCheckRecord.Damaged);
+        var news = Listed.Contains(state) && (check == null || check.FileVersion != version || check.State != state);
         if (check == null)
             db.LibraryFileChecks.Add(check = new LibraryFileCheckRecord
             {
@@ -191,13 +230,8 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
             });
         else if (check.FileVersion != version) check.HiddenAt = null;
         check.FileVersion = version;
-        check.State = result.State switch
-        {
-            AudioDamageState.Ok => LibraryFileCheckRecord.Ok,
-            AudioDamageState.Damaged => LibraryFileCheckRecord.Damaged,
-            _ => LibraryFileCheckRecord.Unknown
-        };
-        check.RangesJson = JsonSerializer.Serialize(result.Ranges);
+        check.State = state;
+        check.RangesJson = JsonSerializer.Serialize(ranges);
         check.CheckedAt = clock.UtcNow;
         check.Revision++;
         if (news)
@@ -206,12 +240,12 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
                 Id = Guid.CreateVersion7(),
                 ActorUserId = claim.OwnerUserId,
                 Category = "library-file-check",
-                Action = "damage.found",
+                Action = state == LibraryFileCheckRecord.Damaged ? "damage.found" : "file.unopened",
                 Outcome = "succeeded",
                 CorrelationId = claim.CorrelationId,
                 SubjectType = "library-file-check",
                 SubjectId = check.Id.ToString("N"),
-                DetailsJson = JsonSerializer.Serialize(new { message = Sentence(track, result.Ranges), title = track.Title, artist = track.Artist, backendItemId = track.BackendItemId }),
+                DetailsJson = JsonSerializer.Serialize(new { message = Sentence(track, ranges), title = track.Title, artist = track.Artist, backendItemId = track.BackendItemId }),
                 CreatedAt = clock.UtcNow
             });
         await db.SaveChangesAsync(token);
@@ -222,6 +256,8 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
     {
         static string Clock(long milliseconds) => $"{milliseconds / 60000}:{milliseconds / 1000 % 60:00}";
         var song = string.IsNullOrWhiteSpace(track.Artist) ? $"“{track.Title}”" : $"“{track.Title}” by {track.Artist}";
+        if (ranges.Count == 0)
+            return $"Your media server can't open the file of {song}, so it doesn't play. It may not have permission to read the file.";
         var first = ranges[0];
         var where = $"from {Clock(first.StartMs)} to {Clock(first.EndMs)}" + (ranges.Count switch
         {
@@ -232,8 +268,9 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
         return $"The file of {song} can't be read {where}. Some apps stop there and go to the next song. Nothing was changed; a fresh copy of the file fixes it.";
     }
 
-    private static DurableJobEnqueueRequest<LibraryFileCheckPayload> Request(Guid trackId, Guid owner, string key, bool again = false) =>
-        new(LibraryFileCheckJobHandler.Type, $"library-file:{key}", new(trackId, again), owner, Priority: -200, MaxAttempts: 3,
+    private static DurableJobEnqueueRequest<LibraryFileCheckPayload> Request(Guid trackId, Guid owner, string key, bool again = false,
+        bool refused = false) =>
+        new(LibraryFileCheckJobHandler.Type, $"library-file:{key}", new(trackId, again, refused), owner, Priority: -200, MaxAttempts: 3,
             CorrelationId: "library-file-check");
 
     private static IQueryable<LibraryFileCheckRecord> Checks(AllstarrDbContext db, LibraryTrackRecord track) =>
@@ -242,7 +279,7 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
 
     private static IQueryable<LibraryFileCheckRecord> Marked(AllstarrDbContext db, string protocol, string backendInstanceId, Guid id) =>
         db.LibraryFileChecks.Where(item => item.Id == id && item.Protocol == protocol && item.BackendInstanceId == backendInstanceId &&
-            item.State == LibraryFileCheckRecord.Damaged);
+            Listed.Contains(item.State));
 
     private static IReadOnlyList<AudioDamageRange> Ranges(LibraryFileCheckRecord check) =>
         JsonSerializer.Deserialize<AudioDamageRange[]>(check.RangesJson) ?? [];

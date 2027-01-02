@@ -13,6 +13,7 @@
     damagedSubtitle,
     filterDamaged,
     sortDamaged,
+    stillUnopened,
     type DamagedFilter,
     type DamagedSort,
   } from "$lib/library-damaged-files-presentation";
@@ -114,7 +115,11 @@
         return;
       }
       if (outcome === "failed") {
-        toast.error(`Allstarr couldn't open the file of “${file.title}”, so nothing changed here.`);
+        toast.error(
+          file.unopened
+            ? stillUnopened(file.title)
+            : `Allstarr couldn't open the file of “${file.title}”, so nothing changed here.`,
+        );
         return;
       }
       await load();
@@ -180,7 +185,7 @@
 <section class="damaged-page" aria-label="Damaged files">
   <PageHeader
     title="Damaged files"
-    description="Library songs whose file has a part that can't be read. Some apps stop there and go to the next song. Allstarr reads a file once after somebody plays it, and never changes it by itself. Choose Replace to get the song from one of your sources, or put in a fresh copy yourself."
+    description="Library songs whose file has a part that can't be read. Some apps stop there and go to the next song. Songs your media server can't open at all are here too; often it just isn't allowed to read the file. Allstarr reads a file once after somebody plays it, and never changes it by itself. Choose Replace to get the song from one of your sources, or put in a fresh copy yourself."
   >
     {#snippet actions()}<RefreshButton label="Refresh" onrefresh={load} />{/snippet}
   </PageHeader>
@@ -203,7 +208,7 @@
     <div class="damaged-list">
       <DataTable label="Damaged files" {columns} {sort} onsort={sortBy} minWidth="50rem" fixed>
         <tbody>
-          {#each visible as file (file.id)}{@const breaks = breakSummary(file.ranges)}
+          {#each visible as file (file.id)}{@const breaks = breakSummary(file)}
             <tr aria-label={file.title}>
               <td>
                 <strong>{file.title}</strong><small>{damagedSubtitle(file)}</small><small>{file.filePath}</small>
