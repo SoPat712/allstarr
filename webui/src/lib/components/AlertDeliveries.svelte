@@ -50,10 +50,9 @@
           <tr>
             <td>
               <span class="subject">{deliverySubject(delivery, events)}</span><small>
-                {alertDate(delivery.createdAt)}{#if (delivery.items ?? 0) > 1}
-                  · {countLabel(delivery.items ?? 0, "piece")} of news{/if}<span class="phone-channel">
-                  · {channelName(delivery.channelId)}
-                </span>
+                {alertDate(delivery.createdAt)}{(delivery.items ?? 0) > 1
+                  ? ` · ${countLabel(delivery.items ?? 0, "piece")} of news`
+                  : ""}<span class="phone-channel">{` · ${channelName(delivery.channelId)}`}</span>
               </small>
             </td>
             <td class="wide">{channelName(delivery.channelId)}</td>
