@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 3.0.0 (2027-01-01)
+## 3.0.0 (2027-01-02)
 
 - One listener can't be taken for another any more. If a Jellyfin app sent its sign-in token without quotes around it, Allstarr could mix it up with somebody else's for up to two minutes. Every beta of version 3 before 3.0.0-beta.21 has this, version 2 doesn't, so update if more than one person uses your server.
 - You can replace a song in your library with another version. If one of your files turns out to be the clean version, a bad rip or damaged, **Library → Replace songs** gets the one you pick from your sources and gives it tags, lyrics and your album's cover. The versions stand next to the player with their length, sound and size, so you can try one after another. You hear the old and the new one at the same spot, with the lyrics moving along, and nothing changes until you choose **Replace my file**. The old file waits in a holding folder, so you can put it back, until you delete it. Playlists, plays and hearts stay with the song. It works with Jellyfin only, like adding songs.
@@ -176,9 +176,10 @@
 - Old versions of playlists you changed in an app and of saved sign-ins are deleted. Allstarr kept every one of them, so they added up over the years.
 - Covers are fetched once, whatever address an app asks with, and converting a lot of them at once leaves half of the processor for your music.
 - After a listener refreshes a playlist, it takes two minutes until they can do it again. Administrators don't have to wait.
-- A song from a service is marked as private, so a proxy in front of Allstarr doesn't keep it for somebody else. And an odd character in a lyrics line doesn't leave Subsonic apps without lyrics.
-- The file name pattern for songs you add has to end with `.%_extension%`, and a dot at the start of a file or folder name becomes `_`, like in Picard. Jellyfin skips names that start with a dot.
+- A song from a service is marked as private, so a proxy in front of Allstarr doesn't keep it for somebody else. And an odd character in a title or a lyrics line doesn't leave Subsonic apps without an answer.
+- A song you add always keeps the extension of its audio, even if your file name pattern leaves out `.%_extension%`. A dot at the start of a file or folder name becomes `_`, like in Picard, because Jellyfin skips names that start with a dot.
 - An extension update that would read a saved password or token in plain text waits for your review, even if the extension updates itself. Extensions also have limits on the memory and disk space one song can take.
+- Mixes are made again about five minutes after you correct or remove a play, once for all your changes. Every single change started its own run before.
 - Problem reports are limited to 20 an hour per person, and to 200 that aren't marked as fixed.
 - Monochrome moved its API to a new address and now asks for a check in a web browser before it plays songs. Allstarr uses the new address, and the session helper passes Monochrome's check the same way it signs Mornye extensions in: it keeps one encrypted playback session for the whole server and renews it before it ends. Without the helper, Monochrome's source check says **Needs a browser check** instead of reporting a passing service failure. If a source's API moves again, its check says **Source changed its API**.
 - Lyrics sources that listeners often pick when the shown lyrics are wrong rank a little higher for every song. The lift is small on purpose: it settles close calls and never beats better timing.
