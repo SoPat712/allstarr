@@ -77,7 +77,7 @@ public partial class JellyfinController
             searchTerm, includeItemTypes, parentId, artistIds, albumArtistIds, contributingArtistIds, albumIds, userId);
         _logger.LogDebug(
             "SEARCH TRACE: rawQuery='{RawQuery}', boundSearchTerm='{BoundSearchTerm}', effectiveSearchTerm='{EffectiveSearchTerm}', includeItemTypes='{IncludeItemTypes}'",
-            Request.QueryString.Value ?? string.Empty,
+            MaskSensitiveQueryString(Request.QueryString.Value),
             boundSearchTerm ?? string.Empty,
             searchTerm ?? string.Empty,
             includeItemTypes ?? string.Empty);
@@ -736,6 +736,9 @@ public partial class JellyfinController
         }
 
         queryParams["SearchTerm"] = cleanQuery;
+        // Without a kind, Jellyfin also answers with films and series.
+        if (string.IsNullOrWhiteSpace(queryParams.GetValueOrDefault("IncludeItemTypes")))
+            queryParams["IncludeItemTypes"] = JellyfinMusicEndpointPolicy.DefaultMusicItemTypes;
         if (!string.IsNullOrWhiteSpace(userId)) queryParams["UserId"] = userId;
 
         _logger.LogDebug(

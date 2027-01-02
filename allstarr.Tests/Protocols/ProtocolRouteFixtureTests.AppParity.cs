@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace allstarr.Tests;
 
@@ -92,6 +93,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("Jellyfin", "/Items?IncludeItemTypes=Audio", "https://other.example.com", null)]
     [InlineData("Jellyfin", "/allstarr/v1/session", null, null)]
     [InlineData("Jellyfin", "/api/admin/status", null, null)]
+    [InlineData("Jellyfin", "/api/admin/status", "https://app.example.com", null)]
     [InlineData("Subsonic", "/rest/ping.view", null, "*")]
     [InlineData("Subsonic", "/rest/getArtists", null, "*")]
     [InlineData("Subsonic", "/rest/ping.view", "https://app.example.com", "https://app.example.com")]
@@ -137,6 +139,35 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync($"/Items/deleted-song/PlaybackInfo?{AppKey}");
 
         Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task FilmsAskedForByIdOrFoundBySearch_StayOut()
+    {
+        var hinted = new ConcurrentQueue<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/Users/Me": return Json(200, AppUser);
+                case "/Search/Hints":
+                    hinted.Enqueue(QueryHelpers.ParseQuery(request.RequestUri.Query)["IncludeItemTypes"].ToString());
+                    return Json(200, """{"SearchHints":[],"TotalRecordCount":0}""");
+                default:
+                    return Json(200, """
+                        {"Items":[{"Id":"song","Name":"Song","Type":"Audio"},{"Id":"film","Name":"Film","Type":"Movie"},
+                                  {"Id":"music","Name":"Music","Type":"CollectionFolder","CollectionType":"music"}],"TotalRecordCount":3}
+                        """);
+            }
+        });
+        using var client = factory.CreateClient();
+
+        using var items = JsonDocument.Parse(await client.GetStringAsync($"/Items?Ids=song,film,music&{AppKey}"));
+        await client.GetStringAsync($"/Search/Hints?searchTerm=song&{AppKey}");
+
+        Assert.Equal(["song", "music"], items.RootElement.GetProperty("Items").EnumerateArray().Select(item => item.GetProperty("Id").GetString()));
+        Assert.NotEmpty(hinted);
+        Assert.All(hinted, kinds => Assert.Equal("Audio,MusicAlbum,MusicArtist,Playlist,MusicGenre", kinds));
     }
 
     [Fact]

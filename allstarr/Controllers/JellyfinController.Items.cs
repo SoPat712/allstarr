@@ -83,7 +83,7 @@ public partial class JellyfinController
                 foreach (var row in nativeItems.OfType<JsonObject>())
                 {
                     if (row["Id"] is JsonValue value && value.TryGetValue<string>(out var id) &&
-                        selected.Contains(id))
+                        selected.Contains(id) && JellyfinMusicEndpointPolicy.IsMusicItem(row))
                         items[id] = row;
                 }
             }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 
 namespace allstarr.Services.Jellyfin;
 
@@ -256,6 +257,13 @@ public static class JellyfinMusicEndpointPolicy
 
     public static bool IsMusicItemType(string? itemType) =>
         !string.IsNullOrWhiteSpace(itemType) && MusicItemTypes.Contains(itemType);
+
+    /// <summary>Whether an item may be in an answer: music and the folders that hold it, never a film somebody asked for by id.</summary>
+    public static bool IsMusicItem(JsonObject item)
+    {
+        var (type, collection) = (item["Type"]?.ToString(), item["CollectionType"]?.ToString());
+        return type == null || IsMusicItemType(type) || IsMusicLibraryFolder(type, collection) || IsPlaylistsFolder(type, collection);
+    }
 
     /// <summary>A music library's own folder, as the media server's views list it.</summary>
     public static bool IsMusicLibraryFolder(string? itemType, string? collectionType) =>
