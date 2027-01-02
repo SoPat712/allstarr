@@ -37,6 +37,8 @@
 - More Jellyfin apps work, and the ones that did find more of what they ask for. I went through every address in Jellyfin's API and the source of 37 apps. Songs play the way mpv-shim, JellyCon and the Kodi add-on ask for them, an app can change a playlist's cover, and looking for a server plugin no longer stops Kodi's sync.
 - Songs from a service play in apps that ask Jellyfin for an HLS playlist, which Finer falls back to. Allstarr turned down anything but one exact format.
 - Starting a mix while Jellyfin is busy, during a scan for example, waits for it. It came back empty before.
+- "Similar songs" works for songs that several services have, and a radio from one of those starts with the service's own recommendations. Both asked for them by an id that no service knows, so the first came back empty.
+- An album of songs without track numbers keeps its order by name when Allstarr adds the missing songs, in apps that sort by track number.
 - Subsonic apps no longer offer to share a song. Navidrome says you may, but Allstarr has no shares, so the button only led to an error.
 - Covers of albums from a service show up right away in apps that load pictures without signing in, like most Jellyfin apps do. Some stayed empty until you had opened the album once.
 - Albums from a service have an added date in Subsonic apps, the day they came out.
