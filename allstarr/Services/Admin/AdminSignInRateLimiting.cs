@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -9,7 +10,7 @@ public static class AdminSignInRateLimiting
     public const string PolicyName = "admin-sign-in";
 
     private const int PerAddressPermitLimit = 20;
-    private const int GlobalPermitLimit = 60;
+    private const int GlobalPermitLimit = 300;
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
     private const string UnknownAddressPartition = "unknown";
     private const string UnrestrictedPartition = "unrestricted";
@@ -74,10 +75,11 @@ public static class AdminSignInRateLimiting
 
     private static string AddressPartition(HttpContext context)
     {
-        var address = context.Connection.RemoteIpAddress;
-        return address is null
-            ? UnknownAddressPartition
-            : AdminNetworkBindingPolicy.NormalizeAddress(address).ToString();
+        if (context.Connection.RemoteIpAddress is not { } remote) return UnknownAddressPartition;
+        var address = AdminNetworkBindingPolicy.NormalizeAddress(remote);
+        if (address.AddressFamily != AddressFamily.InterNetworkV6) return address.ToString();
+        // One IPv6 connection comes with a whole /64 of addresses.
+        return Convert.ToHexString(address.GetAddressBytes().AsSpan(0, 8));
     }
 
     private static FixedWindowRateLimiterOptions CreateFixedWindowOptions(

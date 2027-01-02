@@ -102,5 +102,5 @@ use bounded backoff for temporary failures, and stop retrying rejected credentia
   conversion defaults to two concurrent jobs. Administrators can change these
   limits; capacity failures return `503` with `Retry-After`.
 - Password sign-in has a separate budget of 20 requests per minute per client
-  address and 60 globally, returning `429`. It does not count ordinary token
+  address and 300 globally, returning `429`. It does not count ordinary token
   reads, playback or seeks. See [dashboard access](../operations/webui-access.md).

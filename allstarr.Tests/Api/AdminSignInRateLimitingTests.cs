@@ -118,6 +118,19 @@ public sealed class AdminSignInRateLimitingTests
     }
 
     [Fact]
+    public async Task OneIpv6ConnectionCountsAsOneAddress()
+    {
+        await using var fixture = await RateLimitFixture.StartAsync(perAddressLimit: 1, globalLimit: 10);
+
+        using var first = await fixture.PostAsync("/Users/AuthenticateByName", "2001:db8:1:2::1", "");
+        using var sameConnection = await fixture.PostAsync("/Users/AuthenticateByName", "2001:db8:1:2:ffff::9", "");
+        using var another = await fixture.PostAsync("/Users/AuthenticateByName", "2001:db8:1:3::1", "");
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.TooManyRequests, HttpStatusCode.OK],
+            [first.StatusCode, sameConnection.StatusCode, another.StatusCode]);
+    }
+
+    [Fact]
     public async Task ForwardedHeadersUseOnlyTrustedProxyAndNormalizeForwardedAddresses()
     {
         await using var untrusted = await RateLimitFixture.StartAsync(

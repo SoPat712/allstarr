@@ -2,7 +2,7 @@
 
 Out of the box, the dashboard on port 5275 only answers on the host's loopback address, and that's on purpose. URL prefixes and OpenID Connect (OIDC) sign-in are opt-in, so nothing on this page changes anything until you set it up. Music apps keep using port 5274 with their media-server accounts either way.
 
-Password checks for the dashboard and Jellyfin sign-in, first setup and playlist re-authentication share two limits: 20 requests a minute from each client address, and 60 a minute across all of those together. The address that counts is the one left after your forwarded-header trust is applied. A request over the limit is turned away straight away, not queued, with HTTP 429 and a positive `Retry-After` value. OIDC completion callbacks and ordinary browsing, playback and seeking don't count against this sign-in budget.
+Password checks for the dashboard and Jellyfin sign-in, first setup and playlist re-authentication share two limits: 20 requests a minute from each client address, and 300 a minute across all of those together. The address that counts is the one left after your forwarded-header trust is applied. IPv6 addresses that share their first 64 bits count as one, since a single connection usually gets all of them. A request over the limit is turned away straight away, not queued, with HTTP 429 and a positive `Retry-After` value. OIDC completion callbacks and ordinary browsing, playback and seeking don't count against this sign-in budget.
 
 Dashboard sign-in also counts wrong passwords for each username: after 10 within 15 minutes, that username gets the same HTTP 429 answer for the rest of the 15 minutes, whichever address it comes from. Music apps' own sign-in isn't counted here.
 
@@ -138,7 +138,7 @@ Set `ForwardedHeaders__KnownProxies` in Allstarr's Compose `environment` to the 
 | --- | --- |
 | Dashboard binding | Host loopback by default; broader access requires explicit binding and trusted subnets. |
 | Dashboard session lifetime | 12 hours; **Keep me signed in** uses 30 days. Single sign-on uses 12 hours. These lifetimes are fixed, not dashboard settings. |
-| Sign-in limits | 20 requests per minute per client address and 60 globally across protected sign-in actions, plus 10 wrong dashboard passwords per username in 15 minutes; HTTP 429 includes `Retry-After`. These limits are fixed. |
+| Sign-in limits | 20 requests per minute per client address (per /64 for IPv6) and 300 globally across protected sign-in actions, plus 10 wrong dashboard passwords per username in 15 minutes; HTTP 429 includes `Retry-After`. These limits are fixed. |
 | Password sign-in for the dashboard | On. You can leave only single sign-on once SSO works for you; `ADMIN_PASSWORD_SIGN_IN=true` turns passwords back on. |
 | Install extensions from outside your home network | Off by default (Settings → Advanced). Keep it off; HTTPS music access does not need it. |
 | Music-client address | Set **Settings → Apps → Music-client address** to the HTTPS hostname. Each listener's settings show it. This changes what people copy, not the listener binding. |
