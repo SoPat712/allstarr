@@ -83,6 +83,7 @@ public sealed class BackendDiscovery(IHttpClientFactory clients, Func<string?>? 
             if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Unauthorized) ||
                 response.Content.Headers.ContentLength > 64 * 1024)
                 return null;
+            await response.Content.LoadIntoBufferAsync(64 * 1024, timeout.Token);
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
             return await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
         }

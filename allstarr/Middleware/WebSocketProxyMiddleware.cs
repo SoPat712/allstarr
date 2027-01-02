@@ -147,8 +147,8 @@ public class WebSocketProxyMiddleware
 
             // When either side closes, the other direction is cancelled and awaited, so no relay task outlives the connection.
             using var relayCancellation = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            var clientToServer = ProxyMessagesAsync(clientWebSocket, serverWebSocket, "Client→Server", relayCancellation.Token);
-            var serverToClient = ProxyMessagesAsync(serverWebSocket, clientWebSocket, "Server→Client", relayCancellation.Token);
+            var clientToServer = ProxyMessagesAsync(clientWebSocket, serverWebSocket, "Client→Server", MaximumClientMessageBytes, relayCancellation.Token);
+            var serverToClient = ProxyMessagesAsync(serverWebSocket, clientWebSocket, "Server→Client", MaximumMessageBytes, relayCancellation.Token);
 
             await Task.WhenAny(clientToServer, serverToClient);
             await relayCancellation.CancelAsync();
@@ -241,6 +241,8 @@ public class WebSocketProxyMiddleware
             : JellyfinProxyService.NormalizeQueryCredentials(socketUrl + (queryString.StartsWith('?') ? queryString : "?" + queryString));
     }
 
+    private static readonly string[] SecretNames = ["key", "token", "auth", "secret", "password"];
+
     public static string BuildMaskedQuery(string? queryString)
     {
         if (string.IsNullOrEmpty(queryString)) return string.Empty;
@@ -251,11 +253,7 @@ public class WebSocketProxyMiddleware
         {
             var key = kv.Key;
             var value = kv.Value.ToString();
-            if (string.Equals(key, "api_key", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "ApiKey", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "access_token", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "token", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(key, "auth", StringComparison.OrdinalIgnoreCase))
+            if (SecretNames.Any(name => key.Contains(name, StringComparison.OrdinalIgnoreCase)))
             {
                 parts.Add($"{key}=<redacted>");
             }
@@ -271,10 +269,14 @@ public class WebSocketProxyMiddleware
     // A media server's messages are small; a library change that names thousands of songs stays well below this.
     internal const int MaximumMessageBytes = 16 * 1024 * 1024;
 
+    // Apps only send short commands, and each of a listener's connections can hold one unfinished message in memory.
+    private const int MaximumClientMessageBytes = 512 * 1024;
+
     internal async Task ProxyMessagesAsync(
         WebSocket source,
         WebSocket destination,
         string direction,
+        int maximumBytes,
         CancellationToken cancellationToken)
     {
         var buffer = new byte[1024 * 4]; // 4KB buffer
@@ -296,10 +298,10 @@ public class WebSocketProxyMiddleware
                     break;
                 }
 
-                if (messageBuffer.Count + result.Count > MaximumMessageBytes)
+                if (messageBuffer.Count + result.Count > maximumBytes)
                 {
                     _logger.LogWarning("WEBSOCKET {Direction}: Closed a connection whose message passed {Limit} bytes",
-                        direction, MaximumMessageBytes);
+                        direction, maximumBytes);
                     await source.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Message too big", cancellationToken);
                     break;
                 }

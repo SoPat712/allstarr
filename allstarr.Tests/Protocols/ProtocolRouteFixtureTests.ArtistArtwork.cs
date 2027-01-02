@@ -72,6 +72,13 @@ public sealed partial class ProtocolRouteFixtureTests
         using var second = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
         Assert.Equal(red, await second.Content.ReadAsByteArrayAsync());
+        // Only the picture of a library item is fetched, whatever address the service gave.
+        foreach (var address in new[] { "/Items/..%2FUsers%2Fuser-1%3F/Images/Primary", "/Items/%2e%2e/Images/Primary", "/Items//Images/Primary" })
+        {
+            await ArtistArtworkCache.RememberAsync(cache, context, new() { Id = "ext-qobuz-artist-other", ExternalProvider = "qobuz", ExternalId = "other", Name = "Other", ImageUrl = address });
+            using var refused = await client.GetAsync("/Items/ext-qobuz-artist-other/Images/Primary?api_key=fixture-key");
+            Assert.NotEqual(HttpStatusCode.OK, refused.StatusCode);
+        }
         Assert.Equal(2, images);
     }
 

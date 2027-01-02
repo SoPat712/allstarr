@@ -23,7 +23,7 @@ public class ScrobblingHelper
     {
         try
         {
-            var (itemResult, statusCode) = await _proxyService.GetJsonAsync($"Items/{itemId}", null, headers);
+            var (itemResult, statusCode) = await _proxyService.GetJsonAsync($"Items/{Uri.EscapeDataString(itemId)}", null, headers);
 
             if (itemResult == null || statusCode != 200)
             {

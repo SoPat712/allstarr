@@ -71,6 +71,8 @@ public class JellyfinProxyService : IDisposable
     public HttpClient HttpClient => _httpClient;
     internal JellyfinVerificationCache Verifications { get; }
 
+    private const int MaximumImageBytes = 10 * 1024 * 1024;
+
     internal async Task<HttpResponseMessage> SendBackendAsync(HttpRequestMessage request,
         HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead,
         CancellationToken cancellationToken = default)
@@ -543,7 +545,7 @@ public class JellyfinProxyService : IDisposable
             var url = BuildUrl(endpoint, queryParams);
             using var request = CreateClientGetRequest(
                 url, clientHeaders, out _, out _);
-            using var response = await SendBackendAsync(request, cancellationToken: cancellationToken);
+            using var response = await SendBackendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 if (response.StatusCode == HttpStatusCode.NotFound)
@@ -553,6 +555,7 @@ public class JellyfinProxyService : IDisposable
                 return (null, null, false);
             }
 
+            await response.Content.LoadIntoBufferAsync(MaximumImageBytes, cancellationToken);
             return (await response.Content.ReadAsByteArrayAsync(cancellationToken),
                 response.Content.Headers.ContentType?.ToString(), true);
         }
@@ -853,7 +856,7 @@ public class JellyfinProxyService : IDisposable
                     ? new MediaAssetSource(result.Body, result.ContentType)
                     : null;
             },
-            10 * 1024 * 1024,
+            MaximumImageBytes,
             _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None);
         return (asset?.Bytes, asset?.ContentType);
     }
@@ -909,9 +912,8 @@ public class JellyfinProxyService : IDisposable
         var path = end < 0 ? endpoint : endpoint[..end];
         if (path.Contains('\\')) return true;
         if (!path.Contains('.') && !path.Contains('%')) return false;
-        foreach (var segment in path.Split('/'))
-            if (Uri.UnescapeDataString(segment) is "." or "..") return true;
-        return false;
+        // A name may hold an encoded slash ("AC%2FDC"), which something in front of the media server could decode.
+        return path.Split('/').SelectMany(segment => Uri.UnescapeDataString(segment).Split('/')).Any(part => part is "." or "..");
     }
 
     internal static string NormalizeQueryCredentials(string url)

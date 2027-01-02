@@ -66,6 +66,8 @@ public class RequestPathGuardMiddlewareTests
     [InlineData("Playlists/%2E%2E/Items", true)]
     [InlineData("Playlists/%2e./Items?ids=a", true)]
     [InlineData("./Items", true)]
+    [InlineData("web/..%2FUsers", true)]
+    [InlineData("web/x%2f..%2f..%2fUsers", true)]
     [InlineData("Items?searchTerm=..%5C&path=../x", false)]
     [InlineData("Audio/0123456789abcdef0123456789abcdef/stream.mp3", false)]
     [InlineData("Artists/...And%20You%20Will%20Know%20Us", false)]

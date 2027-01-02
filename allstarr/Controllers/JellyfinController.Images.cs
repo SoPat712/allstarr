@@ -274,7 +274,9 @@ public partial class JellyfinController
     private async Task<MediaAssetSource?> ReadLibraryImageAsync(ExternalImage image, string coverUrl, CancellationToken token)
     {
         var path = coverUrl.Split('?', 2);
-        var libraryId = Uri.UnescapeDataString(path[0].Split('/')[2]);
+        var libraryId = path[0].Split('/')[2];
+        // Services fill in this address too, and the id becomes part of a request to the media server.
+        if (libraryId.Length == 0 || !libraryId.All(letter => char.IsAsciiLetterOrDigit(letter) || letter == '-')) return null;
         var (body, contentType) = await _proxyService.GetImageAsync(libraryId, maxWidth: image.Width, maxHeight: image.Height,
             imageTag: path.Length == 2 ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(path[1])["tag"].ToString() : null,
             clientHeaders: Request.Headers).WaitAsync(token);

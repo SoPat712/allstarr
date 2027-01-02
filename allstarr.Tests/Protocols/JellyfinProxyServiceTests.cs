@@ -852,6 +852,21 @@ public class JellyfinProxyServiceTests
         Assert.Contains("maxHeight=300", url);
     }
 
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(11, false)]
+    public async Task GetImageAsync_ReadsNoMoreThanAPicturesWorth(int megabytes, bool read)
+    {
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(new byte[megabytes * 1024 * 1024]) { Headers = { ContentType = new("image/png") } }
+            });
+
+        Assert.Equal(read, (await _service.GetImageAsync("item-123", "Primary")).Body != null);
+    }
+
     [Fact]
     public async Task GetImageAsync_WithTag_IncludesTagInQuery()
     {

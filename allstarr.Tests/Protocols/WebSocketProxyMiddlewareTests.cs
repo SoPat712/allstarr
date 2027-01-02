@@ -51,7 +51,7 @@ public class WebSocketProxyMiddlewareTests
     [Fact]
     public void Masked_socket_query_hides_every_credential_spelling()
     {
-        var masked = WebSocketProxyMiddleware.BuildMaskedQuery("?access_token=one&ApiKey=two");
+        var masked = WebSocketProxyMiddleware.BuildMaskedQuery("?access_token=one&ApiKey=two&X-Emby-Token=three&refreshToken=four");
 
         Assert.DoesNotContain("one", masked);
         Assert.DoesNotContain("two", masked);
@@ -70,7 +70,7 @@ public class WebSocketProxyMiddlewareTests
         var destination = new ScriptedWebSocket();
         var middleware = CreateMiddleware();
 
-        await middleware.ProxyMessagesAsync(source, destination, "test", CancellationToken.None);
+        await middleware.ProxyMessagesAsync(source, destination, "test", WebSocketProxyMiddleware.MaximumMessageBytes, CancellationToken.None);
 
         Assert.Collection(
             destination.Sent,
@@ -93,11 +93,11 @@ public class WebSocketProxyMiddlewareTests
     public async Task ProxyMessagesAsync_ClosesAConnectionWhoseMessageNeverEnds()
     {
         var chunk = new byte[4096];
-        var source = new ScriptedWebSocket(Enumerable.Range(0, WebSocketProxyMiddleware.MaximumMessageBytes / chunk.Length + 1)
+        var source = new ScriptedWebSocket(Enumerable.Range(0, 9)
             .Select(_ => Frame.Binary(chunk, false)).ToArray());
         var destination = new ScriptedWebSocket();
 
-        await CreateMiddleware().ProxyMessagesAsync(source, destination, "test", CancellationToken.None);
+        await CreateMiddleware().ProxyMessagesAsync(source, destination, "test", 8 * chunk.Length, CancellationToken.None);
 
         Assert.Empty(destination.Sent);
         Assert.Equal(WebSocketCloseStatus.MessageTooBig, source.CloseStatus);
