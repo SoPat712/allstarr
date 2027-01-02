@@ -65,6 +65,14 @@ public interface ILibraryIndexService
         LibraryTrackIndexInput input,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Indexes one of many songs. A new or changed one is added to <paramref name="unlinked"/> for <see cref="LinkAsync"/>.</summary>
+    Task<IndexedLibraryTrack> UpsertAsync(ProtocolExecutionContext executionContext, LibraryTrackIndexInput input,
+        ICollection<Guid> unlinked, CancellationToken cancellationToken = default) => UpsertAsync(executionContext, input, cancellationToken);
+
+    /// <summary>Links these songs to what the services know them by, together: one at a time, a retagged library takes many minutes.</summary>
+    Task LinkAsync(ProtocolExecutionContext executionContext, IReadOnlyCollection<Guid> libraryTrackIds,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     /// <summary>The songs of this library that a listing begun at <paramref name="listedAt"/> held count as seen again now.</summary>
     Task KeepListedAsync(ProtocolExecutionContext executionContext, string backendLibraryId, DateTimeOffset listedAt,
         CancellationToken cancellationToken = default);
@@ -184,11 +192,30 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
         LibraryTrackIndexInput input,
         CancellationToken cancellationToken = default)
     {
+        var unlinked = new List<Guid>();
+        var track = await UpsertAsync(executionContext, input, unlinked, cancellationToken);
+        if (unlinked.Count == 0) return track;
+        await LinkAsync(executionContext, unlinked, cancellationToken);
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        return Map(await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == track.Id, cancellationToken));
+    }
+
+    public async Task LinkAsync(ProtocolExecutionContext executionContext, IReadOnlyCollection<Guid> libraryTrackIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (libraryTrackIds.Count == 0) return;
+        await _identities.LinkLibraryTracksAsync(executionContext.RequireActor(), executionContext.CorrelationId, libraryTrackIds, cancellationToken);
+        foreach (var id in libraryTrackIds) _lyricsChanges?.LibraryChanged(id);
+    }
+
+    public async Task<IndexedLibraryTrack> UpsertAsync(ProtocolExecutionContext executionContext, LibraryTrackIndexInput input,
+        ICollection<Guid> unlinked, CancellationToken cancellationToken = default)
+    {
         for (var attempt = 0; ; attempt++)
         {
             try
             {
-                return await UpsertCoreAsync(executionContext, input, cancellationToken);
+                return await UpsertCoreAsync(executionContext, input, unlinked, cancellationToken);
             }
             catch (DbUpdateException exception) when (attempt < 2 &&
                 (DbErrors.IsUniqueViolation(exception) || DbErrors.IsTransientConflict(exception)))
@@ -217,6 +244,7 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
     private async Task<IndexedLibraryTrack> UpsertCoreAsync(
         ProtocolExecutionContext executionContext,
         LibraryTrackIndexInput input,
+        ICollection<Guid> unlinked,
         CancellationToken cancellationToken)
     {
         var principal = RequireScope(executionContext, input.BackendLibraryId);
@@ -281,13 +309,7 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
                 created ? "added" : "updated", record.Id, enrichment);
         }
         await db.SaveChangesAsync(cancellationToken);
-        if (changed || prepared)
-        {
-            await _identities.LinkLibraryRecordingsAsync(executionContext.RequireActor(), executionContext.CorrelationId,
-                libraryTrackId: record.Id, cancellationToken: cancellationToken);
-        }
-        await db.Entry(record).ReloadAsync(cancellationToken);
-        if (changed) _lyricsChanges?.LibraryChanged(record.Id);
+        if (changed || prepared) unlinked.Add(record.Id);
         return Map(record);
     }
 

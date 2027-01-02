@@ -115,6 +115,11 @@ public interface ITrackIdentityService
         IReadOnlyCollection<Guid> recordingIds, CancellationToken cancellationToken = default) =>
         Task.FromResult(new LibraryRecordingLinkResult(0, 0, 0));
 
+    /// <summary>Links library songs that are new or have new tags to the recordings the services know them by.</summary>
+    Task<LibraryRecordingLinkResult> LinkLibraryTracksAsync(ProviderActorContext actor, string correlationId,
+        IReadOnlyCollection<Guid> libraryTrackIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new LibraryRecordingLinkResult(0, 0, 0));
+
     Task<IReadOnlyList<allstarr.Models.Domain.Song>> GetStoredSongsAsync(
         ProviderActorContext actor, string publicId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<allstarr.Models.Domain.Song>>([]);

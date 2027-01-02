@@ -168,6 +168,26 @@ public sealed class BackendLibraryIndexingTests
         Assert.Equal(expected, Assert.Single(index.Inputs).Isrc);
     }
 
+    [Theory]
+    [MemberData(nameof(BothProtocols))]
+    public async Task Scanner_StoppedHalfwayStillLinksTheSongsItSaved(ProtocolKind protocol)
+    {
+        var page = protocol == ProtocolKind.Jellyfin
+            ? CatalogWithTrack(protocol).Replace("\"TotalRecordCount\":1", "\"TotalRecordCount\":2", StringComparison.Ordinal)
+            : CatalogWithTrack(protocol);
+        var song = page[(page.IndexOf(":[{", StringComparison.Ordinal) + 2)..(page.LastIndexOf("}]", StringComparison.Ordinal) + 1)];
+        var handler = new RecordingHandler(page.Replace(song, song + "," + song.Replace("\"song\"", "\"second\"", StringComparison.Ordinal),
+            StringComparison.Ordinal), Discovery(protocol, "lib-a"));
+        using var stop = new CancellationTokenSource();
+        var index = new RecordingIndex { AfterFirst = stop.Cancel };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateScanner(protocol, handler, index)
+            .ScanAsync(Context(protocol), new(null, protocol == ProtocolKind.Subsonic ? Guid.CreateVersion7() : null, 50), stop.Token));
+
+        Assert.Single(index.Inputs);
+        Assert.Single(index.Linked);
+    }
+
     private IBackendLibraryCatalogScanner CreateScanner(ProtocolKind protocol, RecordingHandler handler, RecordingIndex index, IConfiguration? configuration = null) =>
         protocol == ProtocolKind.Jellyfin
             ? new JellyfinLibraryCatalogScanner(new HttpClient(handler), new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "ephemeral-key" }, index, new Clock(), configuration)
@@ -467,6 +487,26 @@ public sealed class BackendLibraryIndexingTests
 
         public List<LibraryTrackIndexInput> Inputs { get; } = [];
         public List<Guid> ContextOwners { get; } = [];
+        public List<Guid> Linked { get; } = [];
+        public Action? AfterFirst { get; init; }
+
+        public async Task<IndexedLibraryTrack> UpsertAsync(ProtocolExecutionContext executionContext, LibraryTrackIndexInput input,
+            ICollection<Guid> unlinked, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var track = await UpsertAsync(executionContext, input, cancellationToken);
+            unlinked.Add(track.Id);
+            if (Inputs.Count == 1) AfterFirst?.Invoke();
+            return track;
+        }
+
+        public Task LinkAsync(ProtocolExecutionContext executionContext, IReadOnlyCollection<Guid> libraryTrackIds,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Linked.AddRange(libraryTrackIds);
+            return Task.CompletedTask;
+        }
 
         public Task<IndexedLibraryTrack> UpsertAsync(ProtocolExecutionContext executionContext, LibraryTrackIndexInput input, CancellationToken cancellationToken = default)
         {

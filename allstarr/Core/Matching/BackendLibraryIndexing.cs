@@ -207,38 +207,44 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
                 var items = document.RootElement.TryGetProperty("Items", out var data) && data.ValueKind == JsonValueKind.Array ? data.EnumerateArray().ToArray() : [];
                 pages++; seen += items.Length;
-                foreach (var item in items)
+                var changed = new List<Guid>();
+                try
                 {
-                    var path = Text(item, "Path");
-                    if (string.IsNullOrWhiteSpace(path)) { pathless++; continue; }
-                    var id = Text(item, "Id"); var title = Text(item, "Name");
-                    // Jellyfin 10.11 does not populate DateModified for audio items even
-                    // when requested explicitly. DateCreated is stable and universally
-                    // returned, so use it as the source revision fallback.
-                    var modified = Date(item, "DateModified") ?? Date(item, "DateCreated");
-                    var artists = item.TryGetProperty("Artists", out var artistValues) && artistValues.ValueKind == JsonValueKind.Array
-                        ? artistValues.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String).Select(value => value.GetString()!)
-                            .Where(value => !string.IsNullOrWhiteSpace(value)).ToArray() : [];
-                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || modified == null) { malformed++; continue; }
-                    var artist = ArtistCredit(artists, Text(item, "AlbumArtist"));
-                    var providers = item.TryGetProperty("ProviderIds", out var providerRoot) ? ProviderIds(providerRoot) : new Dictionary<string, string>();
-                    var ticks = Number(item, "RunTimeTicks");
-                    var duration = ticks > 0 ? ticks / TimeSpan.TicksPerMillisecond : null;
-                    var imageTag = item.TryGetProperty("ImageTags", out var tags) ? Text(tags, "Primary") : null;
-                    try
+                    foreach (var item in items)
                     {
-                        await Index.UpsertAsync(context, new(libraryId, id, path, title, artist, Text(item, "Album"),
-                            Text(item, "AlbumArtist"), duration, duration.HasValue ? "jellyfin" : null,
-                            duration.HasValue ? Clock.UtcNow : null, Get(providers, "isrc"),
-                            Get(providers, "musicbrainzrecording") ?? Get(providers, "musicbrainztrack"),
-                            Get(providers, "musicbrainzalbum"), Get(providers, "musicbrainzartist"), providers, null, null,
-                            imageTag == null ? null : $"jellyfin-cover:{id}:{imageTag}", modified.Value,
-                            Strings(item, "Genres"), (int?)Number(item, "ProductionYear"), Date(item, "DateCreated"), Flag(item, "HasLyrics")), cancellationToken);
-                        indexed++;
-                        if (artist.Length == 0) withoutArtist++;
+                        var path = Text(item, "Path");
+                        if (string.IsNullOrWhiteSpace(path)) { pathless++; continue; }
+                        var id = Text(item, "Id"); var title = Text(item, "Name");
+                        // Jellyfin 10.11 does not populate DateModified for audio items even
+                        // when requested explicitly. DateCreated is stable and universally
+                        // returned, so use it as the source revision fallback.
+                        var modified = Date(item, "DateModified") ?? Date(item, "DateCreated");
+                        var artists = item.TryGetProperty("Artists", out var artistValues) && artistValues.ValueKind == JsonValueKind.Array
+                            ? artistValues.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String).Select(value => value.GetString()!)
+                                .Where(value => !string.IsNullOrWhiteSpace(value)).ToArray() : [];
+                        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || modified == null) { malformed++; continue; }
+                        var artist = ArtistCredit(artists, Text(item, "AlbumArtist"));
+                        var providers = item.TryGetProperty("ProviderIds", out var providerRoot) ? ProviderIds(providerRoot) : new Dictionary<string, string>();
+                        var ticks = Number(item, "RunTimeTicks");
+                        var duration = ticks > 0 ? ticks / TimeSpan.TicksPerMillisecond : null;
+                        var imageTag = item.TryGetProperty("ImageTags", out var tags) ? Text(tags, "Primary") : null;
+                        try
+                        {
+                            await Index.UpsertAsync(context, new(libraryId, id, path, title, artist, Text(item, "Album"),
+                                Text(item, "AlbumArtist"), duration, duration.HasValue ? "jellyfin" : null,
+                                duration.HasValue ? Clock.UtcNow : null, Get(providers, "isrc"),
+                                Get(providers, "musicbrainzrecording") ?? Get(providers, "musicbrainztrack"),
+                                Get(providers, "musicbrainzalbum"), Get(providers, "musicbrainzartist"), providers, null, null,
+                                imageTag == null ? null : $"jellyfin-cover:{id}:{imageTag}", modified.Value,
+                                Strings(item, "Genres"), (int?)Number(item, "ProductionYear"), Date(item, "DateCreated"), Flag(item, "HasLyrics")), changed, cancellationToken);
+                            indexed++;
+                            if (artist.Length == 0) withoutArtist++;
+                        }
+                        catch (ArgumentException) { malformed++; }
                     }
-                    catch (ArgumentException) { malformed++; }
                 }
+                // Also when the scan fails or is stopped halfway: the next one sees these songs as unchanged.
+                finally { await Index.LinkAsync(context, changed, CancellationToken.None); }
                 offset += items.Length;
                 var total = Number(document.RootElement, "TotalRecordCount");
                 if (items.Length != 0 && items.Length >= request.PageSize && !(total.HasValue && offset >= total)) continue;
@@ -391,32 +397,38 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 var search = envelope.TryGetProperty("searchResult3", out var searchResult) ? searchResult : default;
                 var items = search.ValueKind == JsonValueKind.Object && search.TryGetProperty("song", out var songs) && songs.ValueKind == JsonValueKind.Array ? songs.EnumerateArray().ToArray() : [];
                 pages++; seen += items.Length;
-                foreach (var item in items)
+                var changed = new List<Guid>();
+                try
                 {
-                    var path = Text(item, "path");
-                    if (string.IsNullOrWhiteSpace(path)) { pathless++; continue; }
-                    var id = Text(item, "id"); var title = Text(item, "title"); var modified = Date(item, "created") ?? Date(item, "changed");
-                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || modified == null) { malformed++; continue; }
-                    var artist = ArtistCredit(Text(item, "artist") is { } named && !string.IsNullOrWhiteSpace(named) ? [named] : [],
-                        Text(item, "albumArtist"));
-                    var providers = new SortedDictionary<string, string>(StringComparer.Ordinal);
-                    Add(providers, "musicbrainztrack", Text(item, "musicBrainzId")); Add(providers, "isrc", SubsonicIsrc(item));
-                    if (item.TryGetProperty("providerIds", out var providerRoot)) foreach (var pair in ProviderIds(providerRoot)) providers[pair.Key] = pair.Value;
-                    try
+                    foreach (var item in items)
                     {
-                        var seconds = Number(item, "duration");
-                        var duration = seconds > 0 ? checked(seconds * 1000) : null;
-                        await Index.UpsertAsync(context, new(libraryId, id, path, title, artist, Text(item, "album"),
-                            Text(item, "albumArtist"), duration, duration.HasValue ? "subsonic" : null,
-                            duration.HasValue ? Clock.UtcNow : null, SubsonicIsrc(item),
-                            Text(item, "musicBrainzId"), Text(item, "releaseMusicBrainzId"), Text(item, "artistMusicBrainzId"),
-                            providers, null, null, Text(item, "coverArt") is { } cover ? $"subsonic-cover:{cover}" : null, modified.Value,
-                            SubsonicGenres(item), (int?)Number(item, "year"), Date(item, "created")), cancellationToken);
-                        indexed++;
-                        if (artist.Length == 0) withoutArtist++;
+                        var path = Text(item, "path");
+                        if (string.IsNullOrWhiteSpace(path)) { pathless++; continue; }
+                        var id = Text(item, "id"); var title = Text(item, "title"); var modified = Date(item, "created") ?? Date(item, "changed");
+                        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || modified == null) { malformed++; continue; }
+                        var artist = ArtistCredit(Text(item, "artist") is { } named && !string.IsNullOrWhiteSpace(named) ? [named] : [],
+                            Text(item, "albumArtist"));
+                        var providers = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                        Add(providers, "musicbrainztrack", Text(item, "musicBrainzId")); Add(providers, "isrc", SubsonicIsrc(item));
+                        if (item.TryGetProperty("providerIds", out var providerRoot)) foreach (var pair in ProviderIds(providerRoot)) providers[pair.Key] = pair.Value;
+                        try
+                        {
+                            var seconds = Number(item, "duration");
+                            var duration = seconds > 0 ? checked(seconds * 1000) : null;
+                            await Index.UpsertAsync(context, new(libraryId, id, path, title, artist, Text(item, "album"),
+                                Text(item, "albumArtist"), duration, duration.HasValue ? "subsonic" : null,
+                                duration.HasValue ? Clock.UtcNow : null, SubsonicIsrc(item),
+                                Text(item, "musicBrainzId"), Text(item, "releaseMusicBrainzId"), Text(item, "artistMusicBrainzId"),
+                                providers, null, null, Text(item, "coverArt") is { } cover ? $"subsonic-cover:{cover}" : null, modified.Value,
+                                SubsonicGenres(item), (int?)Number(item, "year"), Date(item, "created")), changed, cancellationToken);
+                            indexed++;
+                            if (artist.Length == 0) withoutArtist++;
+                        }
+                        catch (ArgumentException) { malformed++; }
                     }
-                    catch (ArgumentException) { malformed++; }
                 }
+                // Also when the scan fails or is stopped halfway: the next one sees these songs as unchanged.
+                finally { await Index.LinkAsync(context, changed, CancellationToken.None); }
                 offset += items.Length;
                 if (items.Length < request.PageSize) break;
             }

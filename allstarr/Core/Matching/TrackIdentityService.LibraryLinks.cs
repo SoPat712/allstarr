@@ -1,5 +1,6 @@
 using System.Data;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -16,6 +17,8 @@ public sealed partial class TrackIdentityService
 {
     private const int LibraryLinkBatchSize = 25;
     private const int LibraryLinkQuietRetries = 3;
+    // One song searches every stored description a few times; above this many, reading all of them once is quicker.
+    private const int LibraryTracksLinkedAlone = 10;
 
     public Task<LibraryRecordingLinkResult> LinkLibraryRecordingsAsync(ProviderActorContext actor,
         string correlationId, Guid? recordingId = null, Guid? libraryTrackId = null,
@@ -32,6 +35,74 @@ public sealed partial class TrackIdentityService
             all = new(all.Scanned + result.Scanned, all.Linked + result.Linked, all.Conflicts + result.Conflicts);
         }
         return all;
+    }
+
+    public async Task<LibraryRecordingLinkResult> LinkLibraryTracksAsync(ProviderActorContext actor, string correlationId,
+        IReadOnlyCollection<Guid> libraryTrackIds, CancellationToken cancellationToken = default)
+    {
+        if (libraryTrackIds.Count > LibraryTracksLinkedAlone)
+            try
+            {
+                return await LinkLibraryRecordingsAsync(actor, correlationId,
+                    await RecordingsNamedLikeAsync(actor, libraryTrackIds, cancellationToken), cancellationToken);
+            }
+            catch (DbUpdateException) { } // One song that can't be saved holds up the others, so they go one by one.
+        var all = new LibraryRecordingLinkResult(0, 0, 0);
+        DbUpdateException? failure = null;
+        foreach (var id in libraryTrackIds)
+            try
+            {
+                var result = await LinkLibraryRecordingsAsync(actor, correlationId, libraryTrackId: id, cancellationToken: cancellationToken);
+                all = new(all.Scanned + result.Scanned, all.Linked + result.Linked, all.Conflicts + result.Conflicts);
+            }
+            catch (DbUpdateException exception) { failure ??= exception; }
+        if (failure != null) ExceptionDispatchInfo.Throw(failure);
+        return all;
+    }
+
+    // The recordings that have a title or code of one of these songs, or a description that does. Whether they are the same
+    // song is decided when they are linked.
+    private async Task<Guid[]> RecordingsNamedLikeAsync(ProviderActorContext actor, IReadOnlyCollection<Guid> libraryTrackIds,
+        CancellationToken cancellationToken)
+    {
+        EnsureStorageReady();
+        var user = actor.EffectiveUserId ?? throw new UnauthorizedAccessException("Library linking requires a user.");
+        var access = _libraryAccess == null ? null : await _libraryAccess.ResolveUserAsync(user, cancellationToken);
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        await ValidateActorAsync(db, actor, cancellationToken);
+        var ids = libraryTrackIds.ToArray();
+        var tracks = await (access == null ? db.LibraryTracks.Where(item => item.OwnerUserId == user) : LibraryTrackAccess.Query(db, access))
+            .AsNoTracking().Where(item => EF.Parameter(ids).Contains(item.Id)).ToArrayAsync(cancellationToken);
+        var titles = tracks.Select(item => LibraryLinkTitle(item.Title, item.Artist)).Where(title => title.Length > 0).ToHashSet(StringComparer.Ordinal);
+        var isrcs = tracks.Select(LibraryIsrc).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var mbids = tracks.Select(item => LibraryMbid(item.MusicBrainzRecordingId)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+        var attached = new HashSet<Guid>();
+        // A description saved before its source was known is tied to it by service and id.
+        var loose = new HashSet<(string Provider, string IdHash)>();
+        await foreach (var snapshot in db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == user &&
+                (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata"))
+            .Select(item => new { item.ProviderTrackIdentityId, item.ProviderId, item.ExternalIdHash, item.PayloadJson })
+            .AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (ReadLibraryLinkEvidence(snapshot.PayloadJson) is not { } evidence || !titles.Contains(evidence.Title) &&
+                !(evidence.Isrc is { } isrc && isrcs.Contains(isrc)) && !(evidence.Mbid is { } mbid && mbids.Contains(mbid))) continue;
+            if (snapshot.ProviderTrackIdentityId is { } link) attached.Add(link);
+            else loose.Add((snapshot.ProviderId, snapshot.ExternalIdHash));
+        }
+
+        var (linkIds, hashes) = (attached.ToArray(), loose.Select(item => item.IdHash).Distinct().ToArray());
+        var links = await db.ProviderTrackIdentities.AsNoTracking().Where(item => item.ResourceKind == ProviderResourceKind.Track &&
+                (EF.Parameter(linkIds).Contains(item.Id) || EF.Parameter(hashes).Contains(item.ExternalIdHash)))
+            .Select(item => new { item.Id, item.ProviderId, item.ExternalIdHash, item.CanonicalRecordingId }).ToArrayAsync(cancellationToken);
+        var (codes, musicBrainz) = (isrcs.ToArray(), mbids.ToArray());
+        var coded = await db.RecordingIdentifiers.AsNoTracking().Where(item =>
+                item.Kind == RecordingIdentifierKinds.Isrc && EF.Parameter(codes).Contains(item.Value) ||
+                item.Kind == RecordingIdentifierKinds.MusicBrainz && EF.Parameter(musicBrainz).Contains(item.Value))
+            .Select(item => item.RecordingId).ToArrayAsync(cancellationToken);
+        return links.Where(item => attached.Contains(item.Id) || loose.Contains((item.ProviderId, item.ExternalIdHash)))
+            .Select(item => item.CanonicalRecordingId).Concat(coded).Concat(tracks.Select(item => item.CanonicalRecordingId).OfType<Guid>())
+            .Distinct().ToArray();
     }
 
     private async Task<LibraryRecordingLinkResult> LinkLibraryRecordingsAsync(ProviderActorContext actor,

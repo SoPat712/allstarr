@@ -93,14 +93,30 @@ public sealed partial class LibraryIndexServiceTests
     }
 
     [Fact]
+    public async Task OfManySongsOnlyTheNewAndChangedOnesAreLinked()
+    {
+        var viewer = Context(_userA, "principal-a");
+        var unlinked = new List<Guid>();
+        var indexed = await _service.UpsertAsync(viewer, Input(), unlinked);
+        Assert.Equal([indexed.Id], unlinked);
+
+        unlinked.Clear();
+        await _service.UpsertAsync(viewer, Input(), unlinked);
+        Assert.Empty(unlinked);
+
+        await _service.UpsertAsync(viewer, Input() with { Album = "Another album" }, unlinked);
+        Assert.Equal([indexed.Id], unlinked);
+    }
+
+    [Fact]
     public async Task MovingAnUnchangedTrackBetweenLibrariesStillLinksSources()
     {
         var viewer = Context(_userA, "principal-a");
         _libraryAccess.Setup(item => item.ResolveAsync(viewer, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BackendLibraryAccess(true, ["music", "other"]));
         var identities = new Mock<ITrackIdentityService>(MockBehavior.Strict);
-        identities.Setup(item => item.LinkLibraryRecordingsAsync(It.IsAny<ProviderActorContext>(),
-                It.IsAny<string>(), null, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+        identities.Setup(item => item.LinkLibraryTracksAsync(It.IsAny<ProviderActorContext>(),
+                It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new LibraryRecordingLinkResult(0, 0, 0));
         var state = new DurableStorageState(_database.StorageOptions);
         state.Set(DurableStorageReadiness.Ready, "fixture");
@@ -111,8 +127,8 @@ public sealed partial class LibraryIndexServiceTests
         var moved = await service.UpsertAsync(viewer, Input() with { BackendLibraryId = "other" });
 
         Assert.Equal(indexed.Id, moved.Id);
-        identities.Verify(item => item.LinkLibraryRecordingsAsync(It.IsAny<ProviderActorContext>(),
-            viewer.CorrelationId, null, indexed.Id, It.IsAny<CancellationToken>()), Times.Once);
+        identities.Verify(item => item.LinkLibraryTracksAsync(It.IsAny<ProviderActorContext>(),
+            viewer.CorrelationId, new[] { indexed.Id }, It.IsAny<CancellationToken>()), Times.Once);
         await using var db = _factory.CreateDbContext();
         Assert.Equal("other", (await db.LibraryTracks.SingleAsync()).BackendLibraryId);
     }

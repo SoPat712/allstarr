@@ -431,6 +431,50 @@ public sealed partial class TrackIdentityServiceTests
             (await saved.LibraryTracks.SingleAsync()).CanonicalRecordingId);
     }
 
+    [Theory]
+    [InlineData("STAY ALIVE", "Stay Alive", true)]
+    [InlineData("Deja Vu", "Déjà Vu", true)]
+    [InlineData("Stay Alive", "Stay Alive", false)]
+    public async Task LibraryRecordingLink_ManyRetaggedSongsAreLinkedInOnePass(string stored, string inLibrary, bool attached)
+    {
+        var source = await SeedLinkSourceAsync(stored);
+        if (!attached)
+        {
+            await using var db = await _factory.CreateDbContextAsync();
+            Assert.NotEqual(0, await db.ExternalMetadataSnapshots.ExecuteUpdateAsync(update =>
+                update.SetProperty(item => item.ProviderTrackIdentityId, (Guid?)null)));
+        }
+        var retagged = new List<Guid> { (await SeedLinkLibraryTrackAsync("Jung Kook", null, 210000, title: inLibrary)).Id };
+        for (var other = 0; other < 20; other++)
+            retagged.Add((await SeedLinkLibraryTrackAsync("Jung Kook", null, 210000, title: "Another Song " + other)).Id);
+
+        Assert.Equal(1, (await _service.LinkLibraryTracksAsync(Actor(_userA), "retagged", retagged)).Linked);
+        await using var saved = await _factory.CreateDbContextAsync();
+        var linked = await saved.LibraryTracks.SingleAsync(item => item.CanonicalRecordingId != null);
+        Assert.Equal(retagged[0], linked.Id);
+        Assert.Equal((await _service.ResolveRecordingAsync(Actor(_userA), source.ToString("D")))!.Id, linked.CanonicalRecordingId);
+    }
+
+    [Fact]
+    public async Task LibraryRecordingLink_ASongThatCannotBeSavedDoesNotKeepTheOthersFromTheirLinks()
+    {
+        await SeedLinkSourceAsync();
+        await SeedLinkSourceAsync("Deja Vu", "other-track");
+        var songs = new List<Guid>
+        {
+            (await SeedLinkLibraryTrackAsync("Jung Kook", null, 210000, musicBrainzId: "61dc4fe7-f5e1-43b6-90d4-b568655aba87")).Id,
+            (await SeedLinkLibraryTrackAsync("Jung Kook", null, 210000, title: "Deja Vu")).Id
+        };
+        for (var other = 0; other < 20; other++)
+            songs.Add((await SeedLinkLibraryTrackAsync("Jung Kook", null, 210000, title: "Another Song " + other)).Id);
+        await using var db = await _factory.CreateDbContextAsync();
+        // EF Core looks ids up in capitals, so this row can be read but not changed.
+        Assert.NotEqual(0, await db.Database.ExecuteSqlRawAsync("UPDATE recording_identifiers SET Id = lower(Id)"));
+
+        await Assert.ThrowsAnyAsync<DbUpdateException>(() => _service.LinkLibraryTracksAsync(Actor(_userA), "retagged", songs));
+        Assert.NotNull((await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == songs[1])).CanonicalRecordingId);
+    }
+
     [Fact]
     public async Task LibraryRecordingLink_AWordThatTensOfThousandsOfSavedSongsShareStillLinks()
     {
@@ -489,12 +533,12 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Single(await db.ProviderTrackIdentities.ToArrayAsync());
     }
 
-    private async Task<Guid> SeedLinkSourceAsync(string title = "Stay Alive")
+    private async Task<Guid> SeedLinkSourceAsync(string title = "Stay Alive", string id = "catalog-track")
     {
         var actor = Actor(_userA);
-        var source = await _service.RememberSourceAsync(Context(actor, "apple-download"), Track("apple-download", "catalog-track"),
-            "ext-apple-download-song-catalog-track", ProviderIdentityScope.Catalog);
-        await _service.RememberPlaybackMetadataAsync(Context(actor, "apple-download"), Track("apple-download", "catalog-track"),
+        var source = await _service.RememberSourceAsync(Context(actor, "apple-download"), Track("apple-download", id),
+            "ext-apple-download-song-" + id, ProviderIdentityScope.Catalog);
+        await _service.RememberPlaybackMetadataAsync(Context(actor, "apple-download"), Track("apple-download", id),
             new Song { Title = title, Artist = "Jung Kook", Duration = 210 });
         return source;
     }
