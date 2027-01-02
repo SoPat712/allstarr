@@ -209,6 +209,14 @@ public partial class JellyfinController
             return id != originalId ? await RelayCurrentRequestAsync(path) : null;
         if (protocol.Actor == null) return StatusCode(StatusCodes.Status403Forbidden);
         var token = HttpContext.RequestAborted;
+        if (id != null)
+        {
+            // The backend checks the caller's owner/share permissions before a service is asked or any membership is changed.
+            var (permission, permissionStatus) = await _proxyService.PostJsonAsync(
+                $"Playlists/{Uri.EscapeDataString(id)}/Items?UserId={Uri.EscapeDataString(protocol.VerifiedBackendPrincipalId)}", "{}", Request.Headers);
+            permission?.Dispose();
+            if (permissionStatus != StatusCodes.Status204NoContent) return StatusCode(permissionStatus);
+        }
         var named = create || replace && dto?["Ids"] is JsonArray || items && HttpMethods.IsPost(Request.Method)
             ? await WritablePlaylists.ResolveAsync(protocol, ids, token) : [];
         using var lease = await WritablePlaylists.LockAsync(token);
@@ -216,11 +224,6 @@ public partial class JellyfinController
         var current = new List<WritablePlaylistMember>();
         if (id != null)
         {
-            // The backend checks the caller's owner/share permissions before any membership is changed.
-            var (permission, permissionStatus) = await _proxyService.PostJsonAsync(
-                $"Playlists/{Uri.EscapeDataString(id)}/Items?UserId={Uri.EscapeDataString(protocol.VerifiedBackendPrincipalId)}", "{}", Request.Headers);
-            permission?.Dispose();
-            if (permissionStatus != StatusCodes.Status204NoContent) return StatusCode(permissionStatus);
             var read = await ReadWritableNativeItemsAsync(id);
             if (read.Envelope is not { } envelope) return StatusCode(read.Status);
             current = WritablePlaylistMembership.Reconcile(saved, NativeMembers(envelope)).ToList();

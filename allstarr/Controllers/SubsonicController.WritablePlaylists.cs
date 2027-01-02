@@ -39,16 +39,16 @@ public partial class SubsonicController
                 ? await RelayMutation($"rest/{method}", parameters) : null;
         }
         if (CurrentProtocolContext.Actor == null) return _responseBuilder.CreateError(format, 50, "Playlist is not available to this user");
+        if (!string.IsNullOrWhiteSpace(id) && WritablePlaylistMembership.HasProviderIds(ids) &&
+            (await ReadOwnPlaylistAsync(id, parameters, format)).Refusal is { } early) return early;
         var named = method == "deletePlaylist" ? [] : await WritablePlaylists.ResolveAsync(CurrentProtocolContext, ids, HttpContext.RequestAborted);
         using var lease = await WritablePlaylists.LockAsync(HttpContext.RequestAborted);
         saved = string.IsNullOrWhiteSpace(id) ? null : await WritablePlaylists.ReadAsync(CurrentProtocolContext, id, HttpContext.RequestAborted);
         var current = new List<WritablePlaylistMember>();
         if (!string.IsNullOrWhiteSpace(id))
         {
-            var read = await ReadWritableNativePlaylistAsync(id, parameters);
-            if (!SubsonicPlaylistSucceeded(read)) return _relayProtocolAdapter.CreateResult(read, $"application/{format}");
-            if (SubsonicPlaylistOwner(read) != CurrentProtocolContext.VerifiedBackendPrincipalId)
-                return _responseBuilder.CreateError(format, 50, "Playlist is read-only");
+            var (read, refusal) = await ReadOwnPlaylistAsync(id, parameters, format);
+            if (refusal != null) return refusal;
             current = WritablePlaylistMembership.Reconcile(saved, SubsonicNativeMembers(read)).ToList();
         }
         if (method == "deletePlaylist")
@@ -96,6 +96,15 @@ public partial class SubsonicController
         return method == "createPlaylist"
             ? _relayProtocolAdapter.CreateResult(MergeWritablePlaylist(final, new(stored)), $"application/{format}")
             : _relayProtocolAdapter.CreateResult(response, $"application/{format}");
+    }
+
+    private async Task<(SubsonicProxyResponse Playlist, IActionResult? Refusal)> ReadOwnPlaylistAsync(string id,
+        SubsonicRequestParameters parameters, string format)
+    {
+        var playlist = await ReadWritableNativePlaylistAsync(id, parameters);
+        if (!SubsonicPlaylistSucceeded(playlist)) return (playlist, _relayProtocolAdapter.CreateResult(playlist, $"application/{format}"));
+        return (playlist, SubsonicPlaylistOwner(playlist) == CurrentProtocolContext.VerifiedBackendPrincipalId
+            ? null : _responseBuilder.CreateError(format, 50, "Playlist is read-only"));
     }
 
     private async Task<IActionResult> ReadVirtualPlaylistAsync(string id, string format, SubsonicRequestParameters parameters) =>
