@@ -96,7 +96,8 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var recording = await SeedClientDetailsAsync(factory, "listener", "guests", personal: false, metadata: new()
+        // Somebody else in the house looked the song up.
+        var recording = await SeedClientDetailsAsync(factory, "housemate", "guests", personal: false, metadata: new()
         {
             Artists = [credited, "Guest"],
             ArtistIds = ["ext-deezer-artist-1", "ext-deezer-artist-2"]
@@ -117,6 +118,10 @@ public sealed partial class ProtocolRouteFixtureTests
                 ProviderIdsJson = "{}",
                 Revision = 1
             });
+            var looked = await db.ExternalMetadataSnapshots.AsNoTracking().SingleAsync(item => item.ResourceKind == "track");
+            (looked.Id, looked.SnapshotVersion, looked.ProviderTrackIdentityId, looked.RetrievedAt) =
+                (Guid.NewGuid(), looked.SnapshotVersion + 1, (await db.ProviderTrackIdentities.SingleAsync()).Id, DateTimeOffset.UtcNow);
+            db.ExternalMetadataSnapshots.Add(looked);
             await db.SaveChangesAsync();
         }
 

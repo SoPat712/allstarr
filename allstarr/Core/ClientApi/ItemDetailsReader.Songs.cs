@@ -126,23 +126,26 @@ public sealed partial class ItemDetailsReader
 
     private static async Task ReadGuestsAsync(DetailsRead read, AllstarrDbContext db)
     {
-        var links = read.Links.ToLookup(link => link.CanonicalRecordingId);
-        var copies = read.Snapshots.ToLookup(copy => (copy.ProviderId, copy.ExternalIdHash));
-        var described = (from id in read.Requested
-                         where !read.Songs.ContainsKey(id)
-                         let track = read.LibraryTrack(id)
-                         where track != null
-                         from link in links[track.CanonicalRecordingId ?? Guid.Empty]
-                         let copy = Latest(copies[(link.ProviderId, link.ExternalIdHash)])
-                         where copy != null
-                         select (Id: id, track.Artist, Copy: copy)).ToArray();
-        if (described.Length == 0) return;
-        var copyIds = described.Select(item => item.Copy.Id).Distinct().ToArray();
-        var payloads = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => EF.Parameter(copyIds).Contains(item.Id))
-            .ToDictionaryAsync(item => item.Id, item => item.PayloadJson, read.Token);
-        foreach (var song in described.GroupBy(item => (item.Id, item.Artist)))
-            if (SongGuests.MissingFrom(song.Key.Artist, song.Select(item => Described(payloads.GetValueOrDefault(item.Copy.Id), item.Copy.ProviderId))
-                .OfType<Song>()) is { Count: > 0 } guests) read.Guests[song.Key.Id] = guests;
+        var files = (from id in read.Requested
+                     where !read.Songs.ContainsKey(id)
+                     let track = read.LibraryTrack(id)
+                     where track?.CanonicalRecordingId != null
+                     select (Id: id, Track: track)).ToLookup(file => file.Track.CanonicalRecordingId!.Value);
+        var links = read.Links.Where(link => files.Contains(link.CanonicalRecordingId)).ToDictionary(link => link.Id);
+        if (links.Count == 0) return;
+        // A service says the same of a song to everybody, so any listener's copy of it will do.
+        var linkIds = links.Keys.ToArray();
+        var copies = await db.ExternalMetadataSnapshots.AsNoTracking()
+            .Where(copy => copy.ResourceKind == "track" && copy.ProviderTrackIdentityId != null &&
+                EF.Parameter(linkIds).Contains(copy.ProviderTrackIdentityId.Value))
+            .Select(copy => new { Link = copy.ProviderTrackIdentityId!.Value, copy.RetrievedAt, copy.PayloadJson }).ToArrayAsync(read.Token);
+        foreach (var recording in copies.GroupBy(copy => copy.Link).Select(same => same.MaxBy(copy => copy.RetrievedAt)!)
+            .GroupBy(copy => links[copy.Link].CanonicalRecordingId))
+        {
+            var described = recording.Select(copy => Described(copy.PayloadJson, links[copy.Link].ProviderId)).OfType<Song>().ToArray();
+            foreach (var (id, track) in files[recording.Key])
+                if (SongGuests.MissingFrom(track.Artist, described) is { Count: > 0 } guests) read.Guests[id] = guests;
+        }
     }
 
     private static int? LengthOf(string? payload, string provider) => Described(payload, provider)?.Duration;
