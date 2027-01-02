@@ -31,6 +31,7 @@
 - Your mixes are in your music apps without opening the dashboard first. Everyone starts with their first two blends, Uncharted and Just Dropped as playlists, each as soon as it has songs; before, every mix had to be added by hand in **For you**. If you already picked mixes for your apps, nothing changes, and **Remove from apps** works as before.
 - Mixes say when they were last filled. Apps showed them as made in 1970, and Subsonic apps got no date for any playlist from Allstarr.
 - Jellyfin apps can rate songs, albums and artists from a service. The rating was refused before.
+- Albums from a service have an added date in Subsonic apps, the day they came out.
 - A song from a service you removed says it's not found. Jellyfin apps were told the server had a problem, so some kept trying.
 - The setup guide asks whether apps built for Allstarr may connect, and shows you Songbird, the one I'm making. The switch was only in **Settings → Apps**, so such an app just failed to connect until you found it. Now Home also tells an administrator when one couldn't connect, with a button that turns it on.
 - ArtistGrid songs can be found by their title. An administrator has to ask for it: **Build the title index** in ArtistGrid's panel under **Sources** fetches every list once, which takes about twenty minutes and 10 MB. It never starts by itself.

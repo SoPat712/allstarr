@@ -42,6 +42,17 @@ public class SubsonicResponseBuilderTests
         Assert.Equal(sent == "Compilation", opened.RootElement.GetProperty("subsonic-response").GetProperty("album").GetProperty("isCompilation").GetBoolean());
     }
 
+    [Theory]
+    [InlineData("2017-07-21", null, "2017-07-21T00:00:00Z")]
+    [InlineData(null, 2017, "2017-01-01T00:00:00Z")]
+    [InlineData(null, null, null)]
+    public void AServiceAlbumCountsAsAddedTheDayItCameOut(string? date, int? year, string? expected)
+    {
+        var album = new Album { Id = "ext-fixture-album-1", Title = "Lust for Life", Artist = "Lana Del Rey", ReleaseDate = date, Year = year };
+        Assert.Equal(expected, _builder.ConvertAlbumToJson(album).GetValueOrDefault("created"));
+        Assert.Equal(expected, _builder.ConvertAlbumToXml(album, XNamespace.None).Attribute("created")?.Value);
+    }
+
     [Fact]
     public void CreateLyricsBySongIdResponse_Json_SyncedBuildsOpenSubsonicShape()
     {

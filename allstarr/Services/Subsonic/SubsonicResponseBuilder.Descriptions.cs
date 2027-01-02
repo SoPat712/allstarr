@@ -1,3 +1,4 @@
+using System.Globalization;
 using allstarr.Core.Matching;
 using System.Xml.Linq;
 using allstarr.Models.Domain;
@@ -51,7 +52,9 @@ public partial class SubsonicResponseBuilder
         if (!string.IsNullOrWhiteSpace(album.Label)) item["recordLabels"] = new[] { new { name = album.Label } };
         var id = MusicDescriptiveMetadata.Identifier(album.ProviderIds, "MusicBrainzAlbum", "MusicBrainz");
         if (id != null) item["musicBrainzId"] = id;
-        if (MusicDescriptiveMetadata.ReleaseDate(album.ReleaseDate, album.Year) is { } release) item["releaseDate"] = release;
+        if (MusicDescriptiveMetadata.ReleaseDate(album.ReleaseDate, album.Year) is not { } release) return;
+        item["releaseDate"] = release;
+        item["created"] = Created(release);
     }
 
     private static void AddAlbumDescription(Album album, XElement item)
@@ -65,7 +68,13 @@ public partial class SubsonicResponseBuilder
         var id = MusicDescriptiveMetadata.Identifier(album.ProviderIds, "MusicBrainzAlbum", "MusicBrainz");
         if (id != null) item.SetAttributeValue("musicBrainzId", id);
         AddReleaseDate(item, album.ReleaseDate, album.Year);
+        if (MusicDescriptiveMetadata.ReleaseDate(album.ReleaseDate, album.Year) is { } release) item.SetAttributeValue("created", Created(release));
     }
+
+    // OpenSubsonic wants an added date on every album. Nobody added a service's album, so it gets the day it came out.
+    private static string Created(Dictionary<string, int> release) =>
+        new DateTime(release["year"], release.GetValueOrDefault("month", 1), release.GetValueOrDefault("day", 1))
+            .ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     // OpenSubsonic spells the types as MusicBrainz does. Services also file guest appearances here, which aren't a type.
     private static string? ReleaseType(Album album) => album.ReleaseType?.Trim().ToLowerInvariant() switch
