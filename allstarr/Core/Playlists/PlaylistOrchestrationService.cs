@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
@@ -81,6 +82,8 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
     private readonly IProtocolProviderGateway? _providerGateway;
     private readonly IProviderRegistry? _registry;
     private readonly ILogger<PlaylistOrchestrationService>? _logger;
+    private readonly PartitionedRateLimiter<Guid> _updatesByHand = PartitionedRateLimiter.Create<Guid, Guid>(playlist =>
+        RateLimitPartition.GetFixedWindowLimiter(playlist, _ => new() { PermitLimit = 1, Window = TimeSpan.FromMinutes(2) }));
     private readonly allstarr.Core.ManagedFiles.RecordingKeptFiles? _kept;
     private readonly DurableJobQueue _jobs;
     private readonly ITrackIdentityService? _trackIdentities;
@@ -358,6 +361,9 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
             ? (artwork.RequireValue(), null)
             : (null, $"artwork_{artwork.Error!.Kind.ToString().ToLowerInvariant()}");
     }
+
+    /// <summary>Whether somebody may update this playlist by hand now: once in two minutes.</summary>
+    public bool MayUpdateByHand(Guid playlistLinkId) => _updatesByHand.AttemptAcquire(playlistLinkId).IsAcquired;
 
     public async Task<PlaylistRefreshResult> RefreshAsync(
         ProtocolExecutionContext execution,

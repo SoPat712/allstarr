@@ -790,6 +790,13 @@ public sealed partial class PlaylistLinksController(
             var link = await LoadScopedLink(session, id, cancellationToken);
             if (link.ImportMode == PlaylistImportMode.OneTime)
                 return Conflict(new { error = "This was imported once and does not refresh from the source." });
+            // A listener's update can use the household's account at the service, so it isn't repeated right away.
+            if (!session.IsAdministrator && !orchestration.MayUpdateByHand(id))
+                return StatusCode(StatusCodes.Status429TooManyRequests, new
+                {
+                    error = "This playlist was refreshed less than two minutes ago. Try again in a moment.",
+                    code = "updated_recently"
+                });
             var context = await CreateExecutionAsync(session, cancellationToken);
             var refreshed = await orchestration.RefreshAsync(context, id, cancellationToken: cancellationToken);
             var preview = await playlists.ReadPreviewAsync(context, id, refreshed.SnapshotId, cancellationToken);

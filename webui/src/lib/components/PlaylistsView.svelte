@@ -36,6 +36,7 @@
   import SelectField from "$lib/components/SelectField.svelte";
   import { reportHref } from "$lib/support";
   import {
+    ApiError,
     auth,
     home,
     type PlaylistConsentStatus,
@@ -603,14 +604,22 @@
     const results = await runBounded(ids, 3, async id => {
       await playlistLinks.refresh(id);
     });
-    const failed = results.filter(result => result.status === "rejected").length;
+    const rejected = results.filter(result => result.status === "rejected");
+    const waiting = rejected.filter(
+      ({ reason }) =>
+        reason instanceof ApiError && (reason.details as { code?: string } | null)?.code === "updated_recently",
+    ).length;
+    const failed = rejected.length - waiting;
     const elapsed = formatDecimal((performance.now() - started) / 1_000);
-    toast.show(
-      failed
-        ? `${countLabel(ids.length - failed, "playlist")} refreshed; ${failed} failed in ${elapsed}s.`
-        : `${countLabel(ids.length, "playlist")} refreshed in ${elapsed}s.`,
-      failed ? "error" : "success",
-    );
+    const refreshed = `${countLabel(ids.length - rejected.length, "playlist")} refreshed`;
+    const wait = `${countLabel(waiting, "playlist")} ${waiting === 1 ? "was" : "were"} refreshed less than two minutes ago. Try again in a moment.`;
+    if (waiting === ids.length) toast.info(wait);
+    else
+      toast.show(
+        (failed ? `${refreshed}; ${failed} failed in ${elapsed}s.` : `${refreshed} in ${elapsed}s.`) +
+          (waiting ? ` ${wait}` : ""),
+        failed ? "error" : "success",
+      );
     action = "";
     await refresh();
   }

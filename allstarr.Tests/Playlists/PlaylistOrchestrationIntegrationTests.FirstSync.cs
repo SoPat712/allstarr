@@ -83,6 +83,18 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         Assert.Equal(JsonValueKind.Null, after.GetProperty("firstSync").ValueKind);
     }
 
+    [Fact]
+    public async Task ListenerWaitsBetweenUpdatesOfAPlaylistByHand()
+    {
+        Assert.True(_service.MayUpdateByHand(_link));
+
+        var refused = Assert.IsType<ObjectResult>(await FirstSyncController().Refresh(_link, default));
+
+        Assert.Equal(StatusCodes.Status429TooManyRequests, refused.StatusCode);
+        Assert.Equal(0, _source.CollectCalls);
+        Assert.True(_service.MayUpdateByHand(Guid.NewGuid()));
+    }
+
     private async Task<Guid> CreateDashboardLinkAsync(PlaylistLinksController controller, string sourceId, string? name)
     {
         var created = JsonSerializer.SerializeToElement(Assert.IsType<CreatedAtActionResult>(await controller.Create(

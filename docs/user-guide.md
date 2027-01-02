@@ -96,7 +96,7 @@ Open a playlist to see its songs and details. A song that plays from your librar
 
 The playlist's **Actions** menu has:
 
-- **Refresh source** to read the playlist from its service again.
+- **Refresh source** to read the playlist from its service again. Listeners can do that once every two minutes.
 - **Export → Playlist…** to download the playlist's songs in order as **M3U8** (a playlist file music players can open), **CSV** or **JSON**. You can export a playlist once its first update has finished.
 - **Export → Missing songs as CSV** or **as JSON** to download the songs that have nothing to play, in source order.
 - **Rematch playlist songs** to look again at the songs in all your playlists that have no match or an out-of-date one. Songs you chose yourself stay as they are.
