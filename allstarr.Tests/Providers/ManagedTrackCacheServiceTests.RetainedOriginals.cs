@@ -12,6 +12,60 @@ namespace allstarr.Tests;
 
 public sealed partial class ManagedTrackCacheServiceTests
 {
+    [Fact]
+    public async Task APlayedSongDownloadsFromTheSameFile()
+    {
+        await using var fixture = await RetainedOriginalCacheFixture.CreateAsync();
+        var path = await fixture.SaveAsync(download: false, ProviderAudioQuality.Any);
+        await fixture.RestartCacheAsync();
+        var download = (await fixture.OpenAsync())!;
+        using (download.Response) Assert.Equal(fixture.Bytes, await download.Response.Content.ReadAsByteArrayAsync());
+        Assert.Equal(path, download.StoredFilePath);
+        Assert.Equal(path, Assert.Single(await fixture.Mappings.ListCacheMappingsAsync()).LocalPath);
+    }
+
+    [Theory]
+    [InlineData("account")]
+    [InlineData("sign-in")]
+    [InlineData("quality")]
+    [InlineData("changed file")]
+    public async Task APlayedSongIsNotDownloadedWhenItMayBeAnotherFile(string difference)
+    {
+        await using var fixture = await RetainedOriginalCacheFixture.CreateAsync();
+        var path = await fixture.SaveAsync(download: false, ProviderAudioQuality.Any);
+        if (difference == "changed file")
+        {
+            await using var file = File.OpenWrite(path);
+            file.WriteByte(99);
+        }
+        var scope = difference switch
+        {
+            "account" => fixture.OriginalScope with { ProviderAccountId = Guid.CreateVersion7() },
+            "quality" => fixture.OriginalScope with { AudioQuality = ProviderAudioQuality.Lossless },
+            _ => fixture.OriginalScope
+        };
+        Assert.Null(await fixture.OpenAsync(scope, revision: difference == "sign-in" ? 8 : 7));
+    }
+
+    [Fact]
+    public async Task ADownloadKeepsThePlayedFileFromExpiring()
+    {
+        await using var fixture = await RetainedOriginalCacheFixture.CreateAsync();
+        var path = await fixture.SaveAsync(download: false, ProviderAudioQuality.Any);
+        fixture.Clock.Advance(TimeSpan.FromHours(2));
+        using (var download = (await fixture.OpenAsync())!.Response)
+        {
+            fixture.Clock.Advance(TimeSpan.FromHours(2));
+            await fixture.Cache.CleanupExpiredAudioAsync(TimeSpan.FromHours(1));
+            Assert.True(File.Exists(path));
+        }
+        await fixture.Cache.CleanupExpiredAudioAsync(TimeSpan.FromHours(3));
+        Assert.True(File.Exists(path));
+        await fixture.Cache.CleanupExpiredAudioAsync(TimeSpan.FromHours(1));
+        Assert.False(File.Exists(path));
+        Assert.Empty(await fixture.Mappings.ListCacheMappingsAsync());
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

@@ -208,7 +208,7 @@ public sealed partial class ManagedTrackCacheService
             publishedIdentities[path] = updated;
     }
 
-    private async Task MarkAudioPublishedAsync(AudioAllocation entry, DownloadedSongMappingScope scope,
+    private async Task MarkAudioPublishedAsync(AudioAllocation entry, DownloadedSongMappingScope scope, long? accountRevision,
         string provider, string track, bool preparedUnplayed, CancellationToken token)
     {
         await using var stream = File.OpenRead(entry.Path);
@@ -218,7 +218,7 @@ public sealed partial class ManagedTrackCacheService
         var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
         if (hash != entry.ContentHash || !Same(identity, Identity(entry.Path)) || !Same(identity, Identity(entry.Anchor))) return;
         var stamp = new AudioCacheIdentity(identity.DeviceId, identity.FileId, stream.Length, hash, clock.GetUtcNow(),
-            scope.Representation.ToString(), scope.SourceAccountRevision, entry.VerifiedDuration, preparedUnplayed);
+            scope.Representation.ToString(), accountRevision, entry.VerifiedDuration, preparedUnplayed);
         if (cacheMappings != null && await cacheMappings.MarkCacheOwnedAsync(scope, provider, track, entry.Path,
                 JsonSerializer.Serialize(stamp), token) == null) return;
         lock (audioAllocationGate) publishedIdentities[entry.Path] = stamp;

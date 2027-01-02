@@ -151,7 +151,9 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         if (scope.Representation == DownloadedSongRepresentation.Original && cacheMappings == null) return null;
         if (active.TryGetValue(Key(scope, accountRevision, track.ProviderId, track.Value), out var transfer))
             return transfer.Media;
-        var path = await localLibrary.GetLocalPathForExternalSongAsync(scope, track.ProviderId, track.Value);
+        var path = scope.Representation == DownloadedSongRepresentation.Original
+            ? (await FindOriginalAsync(scope, track, cancellationToken))?.LocalPath
+            : await localLibrary.GetLocalPathForExternalSongAsync(scope, track.ProviderId, track.Value);
         if (path == null || !File.Exists(path)) return null;
         if (completedMedia.Get<TrackMediaFacts>(path) is { } retained) return retained.Media;
         try
@@ -195,10 +197,8 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         DownloadedSongMappingEntity? originalMapping = null;
         if (retainedOriginal)
         {
-            if (cacheMappings == null) return null;
-            originalMapping = await cacheMappings.FindAsync(scope, track.ProviderId, track.Value, cancellationToken);
-            if (originalMapping == null || !DownloadedSongMappingScope.TryResolve(originalMapping, out var savedScope) ||
-                savedScope != scope) return null;
+            originalMapping = await FindOriginalAsync(scope, track, cancellationToken);
+            if (originalMapping == null) return null;
         }
         var path = originalMapping?.LocalPath ?? await localLibrary.GetLocalPathForExternalSongAsync(scope, track.ProviderId, track.Value);
         if (path == null) return null;
@@ -218,7 +218,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             catch (FileNotFoundException)
             {
                 if (originalMapping != null)
-                    originalMapping = await cacheMappings!.FindAsync(scope, track.ProviderId, track.Value, cancellationToken);
+                    originalMapping = await FindOriginalAsync(scope, track, cancellationToken);
                 var current = retainedOriginal ? originalMapping?.LocalPath
                     : await localLibrary.GetLocalPathForExternalSongAsync(scope, track.ProviderId, track.Value);
                 if (current == null || current == path) throw;
@@ -294,6 +294,19 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         ProviderAudioQuality quality, long? revision) => CanRetainOriginal(context)
             ? new(account, quality, DownloadedSongRepresentation.Original, revision) : new(account, quality);
 
+    // A play saves the file as its service sent it, so a download asking for the same quality can have that one. Older copies
+    // don't say which sign-in they came from, and a kept one may have new tags.
+    private async Task<DownloadedSongMappingEntity?> FindOriginalAsync(DownloadedSongMappingScope scope,
+        ProviderExternalResourceId track, CancellationToken token)
+    {
+        if (cacheMappings == null) return null;
+        var saved = await cacheMappings.FindAsync(scope, track.ProviderId, track.Value, token);
+        if (saved != null) return DownloadedSongMappingScope.TryResolve(saved, out var savedScope) && savedScope == scope ? saved : null;
+        var played = await cacheMappings.FindAsync(new(scope.ProviderAccountId, scope.AudioQuality), track.ProviderId, track.Value, token);
+        return played != null && RecordingKeptFiles.CachedMoveSource(played) == null &&
+            ReadIdentity(played.CacheIdentityJson) is { } proof && proof.SourceAccountRevision == scope.SourceAccountRevision ? played : null;
+    }
+
     private async Task<bool> VerifyOriginalCacheAsync(Stream file, DownloadedSongMappingEntity mapping, CancellationToken token)
     {
         var source = file is PinnedAudioStream pinned ? pinned.Source : file;
@@ -307,7 +320,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             file.Position = 0;
             return actual == movedHash && Same(identity, Identity(mapping.LocalPath)) && Same(identity, Identity(source));
         }
-        if (!SafeCachePath(mapping.LocalPath) || identity?.LinkCount != 1 || proof == null || proof.Representation != "Original" ||
+        if (!SafeCachePath(mapping.LocalPath) || identity?.LinkCount != 1 || proof == null ||
             proof.Length != file.Length || !Matches(proof, identity) || !Same(identity, Identity(mapping.LocalPath))) return false;
         var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token));
         file.Position = 0;
@@ -387,7 +400,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         {
             if (!disposed && !shutdown.IsCancellationRequested && !active.ContainsKey(key))
             {
-                transfer = new(this, key, scope, providerId, externalId, media, cacheRoot,
+                transfer = new(this, key, scope, stream.ServingAccountRevision, providerId, externalId, media, cacheRoot,
                     partial, output, rangeFill ? null : original, source,
                     stream.Response.StatusCode == HttpStatusCode.PartialContent ? original.Headers.ContentRange?.Length : original.Headers.ContentLength,
                     metadataFactory, retain, shutdown.Token, stream.FileFacts,
@@ -559,6 +572,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         private readonly ManagedTrackCacheService owner;
         private readonly string key;
         private readonly DownloadedSongMappingScope scope;
+        private readonly long? accountRevision;
         private readonly string provider;
         private readonly string track;
         private readonly string cacheRoot;
@@ -605,7 +619,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         public ProviderMediaFormat Media { get; private set; }
         public Task Work { get; private set; } = Task.CompletedTask;
 
-        public Transfer(ManagedTrackCacheService owner, string key, DownloadedSongMappingScope scope,
+        public Transfer(ManagedTrackCacheService owner, string key, DownloadedSongMappingScope scope, long? accountRevision,
             string provider, string track, ProviderMediaFormat media, string cacheRoot, string path, FileStream output,
             HttpContent? original, Stream? source, long? total, Func<Task<Song?>> metadata, bool retain, CancellationToken stopping,
             PlaybackFileFacts fileFacts, CancellationToken preparationToken, bool preparation, long maximumBytes,
@@ -613,6 +627,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             bool retainedOriginal, Func<CancellationToken, Task<HttpResponseMessage>>? fullResponseFactory, ProviderMediaFormat? upgradeFrom)
         {
             this.owner = owner; this.key = key; this.scope = scope; this.provider = provider; this.track = track;
+            this.accountRevision = accountRevision;
             FileFacts = fileFacts;
             Media = media; this.cacheRoot = cacheRoot; this.path = path; this.output = output;
             this.original = original; this.source = source; this.total = total; this.metadata = metadata; this.retain = retain;
@@ -1110,7 +1125,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 }
                 // A rewritten FLAC keeps every byte of audio in its place.
                 if (publicationPath != path && !preparedUnplayed && Media.Container != "flac") owner.KeepStreamed(FileFacts, path, Media);
-                await owner.MarkAudioPublishedAsync(allocation, scope, provider, track, preparedUnplayed, cancel.Token);
+                await owner.MarkAudioPublishedAsync(allocation, scope, accountRevision, provider, track, preparedUnplayed, cancel.Token);
             }
             finally { if (preparation) owner.audioBudgetGate.Release(); }
             if (existing != null && existing != final)

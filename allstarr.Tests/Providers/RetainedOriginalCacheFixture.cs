@@ -80,6 +80,20 @@ internal sealed class RetainedOriginalCacheFixture : IAsyncDisposable
         Cache.WrapAsync(stream, context ?? Context, Track.ProviderId, Track.Value, headOnly,
             () => Task.FromResult<Song?>(new() { Title = "Original track", Artist = "Artist", Album = "Album" }), default);
 
+    /// <summary>Saves the song as a play or a download of it would, and returns where.</summary>
+    public async Task<string> SaveAsync(bool download, ProviderAudioQuality quality)
+    {
+        var context = Context with { IsOriginalDownload = download, RetainOriginalMedia = download };
+        var scope = Cache.ScopeFor(context, Account, quality, 7);
+        using (var response = Response())
+        {
+            await WrapAsync(Stream(response) with { EffectiveQuality = quality }, context);
+            await response.Content.CopyToAsync(System.IO.Stream.Null);
+            await Cache.TransferCompletionAsync(Track, scope, 7, download).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        return (await Mappings.FindAsync(scope, Track.ProviderId, Track.Value))!.LocalPath;
+    }
+
     public Task<ProtocolProviderStream?> OpenAsync(DownloadedSongMappingScope? scope = null, long revision = 7,
         bool retained = true) => Cache.TryOpenAsync(Track, scope ?? OriginalScope, default, revision,
             originalDownload: true, retainOriginalMedia: retained);
@@ -95,9 +109,11 @@ internal sealed class RetainedOriginalCacheFixture : IAsyncDisposable
     }
 
     public ProtocolProviderGateway Gateway(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> open,
-        bool supportsRanges = true)
+        bool supportsRanges = true, Func<ProviderAudioQuality, ProviderMediaFormat?>? sends = null)
     {
         var source = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
+        if (sends != null)
+            source.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>())).Returns(sends);
         source.SetupGet(item => item.ProviderId).Returns(Track.ProviderId);
         source.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
         var lease = new ProviderStreamLease("selected-original", new Uri("https://media.example.test/original"), Context.Deadline,

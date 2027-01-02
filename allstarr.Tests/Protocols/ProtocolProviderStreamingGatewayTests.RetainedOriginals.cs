@@ -147,6 +147,34 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         finally { release.TrySetResult(); }
     }
 
+    [Theory]
+    [InlineData(96000, 0)]
+    [InlineData(192000, 1)]
+    public async Task RetainedOriginalGateway_ADownloadUsesThePlayedFileUnlessTheServiceHasABetterOne(int best, int fetched)
+    {
+        await using var fixture = await RetainedOriginalCacheFixture.CreateAsync();
+        await fixture.SaveAsync(download: false, ProviderAudioQuality.HighResolution);
+        var gateway = fixture.Gateway((_, _) => Task.FromResult(fixture.Response()), sends: quality =>
+            new("audio/flac", "flac", "flac", sampleRate: quality == ProviderAudioQuality.Any ? best : 96000, bitDepth: 24));
+        using (var download = (await gateway.OpenStreamAsync(fixture.Context, "deezer", "original-track", ProviderAudioQuality.Any, null))!.Response)
+            Assert.Equal(fixture.Bytes, await download.Content.ReadAsByteArrayAsync());
+        Assert.Equal(fetched, fixture.LeaseCalls);
+        Assert.Equal(1 + fetched, (await fixture.Mappings.ListCacheMappingsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task RetainedOriginalGateway_ASongDownloadedUnderAQualityLimitPlaysFromTheSameFile()
+    {
+        await using var fixture = await RetainedOriginalCacheFixture.CreateAsync();
+        await fixture.SaveAsync(download: true, ProviderAudioQuality.Lossless);
+        var gateway = fixture.Gateway((_, _) => Task.FromResult(fixture.Response()));
+        var play = fixture.Context with { IsOriginalDownload = false, RetainOriginalMedia = false };
+        using (var opened = (await gateway.OpenStreamAsync(play, "deezer", "original-track", ProviderAudioQuality.Lossless, null))!.Response)
+            Assert.Equal(fixture.Bytes, await opened.Content.ReadAsByteArrayAsync());
+        Assert.Equal(0, fixture.LeaseCalls);
+        Assert.Single(await fixture.Mappings.ListCacheMappingsAsync());
+    }
+
     // Browsers, and apps built on them, can't play Apple Lossless, so a download saved in it is only handed to a play that
     // says it can.
     [MediaToolsTheory]

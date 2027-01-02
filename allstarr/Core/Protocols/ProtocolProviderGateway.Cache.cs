@@ -84,10 +84,15 @@ public sealed partial class ProtocolProviderGateway
         }, (stream, token) => GetSongAsync(ManagedTrackCacheService.UpgradeContext(protocol, token), stream.ServingProviderId, stream.ServingExternalId!));
     }
 
-    private static IEnumerable<ProviderAudioQuality> CachedQualities(ProtocolExecutionContext protocol, ProviderAudioQuality quality, bool range)
+    private IEnumerable<ProviderAudioQuality> CachedQualities(ProtocolExecutionContext protocol, string providerId,
+        ProviderAudioQuality quality, bool range)
     {
         yield return quality;
-        if (protocol.IsOriginalDownload) yield break;
+        if (protocol.IsOriginalDownload)
+        {
+            if (quality == ProviderAudioQuality.Any && SendsItsBestToPlays(providerId)) yield return ProviderAudioQuality.HighResolution;
+            yield break;
+        }
         var delivery = protocol.AudioDelivery;
         if (!range && (delivery == null || delivery.Profiles == null && delivery.Formats == null &&
             delivery.TranscodingProfiles == null && delivery.MaxBitrate == null && delivery.MaxSampleRate == null &&
@@ -97,6 +102,17 @@ public sealed partial class ProtocolProviderGateway
                      ProviderAudioQuality.Lossy, ProviderAudioQuality.DataSaver, ProviderAudioQuality.Any })
             if (other != quality && (range || other == ProviderAudioQuality.Any || other >= quality)) yield return other;
     }
+
+    // Without a quality limit a play asks for high resolution and a download for anything. Most services send the same file
+    // for both, but Apple Music's can be 24-bit/96 kHz for the play and 24-bit/192 kHz for the download.
+    private bool SendsItsBestToPlays(string providerId) =>
+        registry.TryGetCapability<IProviderStreamingCapability>(providerId, ProviderCapabilityKind.Streaming, out var streaming) &&
+        streaming is IProviderAudioFormatSource source && source.PreferredFormat(ProviderAudioQuality.Any) is { } best &&
+        best == source.PreferredFormat(ProviderAudioQuality.HighResolution);
+
+    // A download is saved under the listener's quality limit, or under Any without one.
+    private static IEnumerable<ProviderAudioQuality> DownloadedQualities(ProviderAudioQuality quality) =>
+        new[] { ProviderAudioQuality.Any, quality }.Distinct();
 
     private async Task<ProtocolProviderStream?> OpenAvailableCacheAsync(ProtocolExecutionContext protocol,
         ProviderExecutionContext execution, ProviderExternalResourceId track, ProviderAudioQuality quality,
@@ -110,7 +126,7 @@ public sealed partial class ProtocolProviderGateway
             if (CanDeliverCached(protocol, streamed)) return streamed;
             streamed.Response.Dispose();
         }
-        foreach (var variant in CachedQualities(protocol, quality, range))
+        foreach (var variant in CachedQualities(protocol, track.ProviderId, quality, range))
         {
             var scope = managedTrackCache.ScopeFor(protocol, execution.Account?.AccountId, variant, execution.Account?.Revision);
             var opened = await managedTrackCache.TryOpenAsync(track, scope, token, execution.Account?.Revision,
@@ -121,16 +137,15 @@ public sealed partial class ProtocolProviderGateway
                 opened.Response.Dispose();
             }
         }
-        if (!protocol.IsOriginalDownload && !protocol.IsPreparation)
+        if (protocol.IsOriginalDownload || protocol.IsPreparation) return null;
+        foreach (var variant in DownloadedQualities(quality))
         {
-            var original = await managedTrackCache.TryOpenAsync(track, new(execution.Account?.AccountId, ProviderAudioQuality.Any),
+            var original = await managedTrackCache.TryOpenAsync(track, new(execution.Account?.AccountId, variant),
                 token, execution.Account?.Revision, requestedOffset: offset, originalDownload: true,
                 retainOriginalMedia: true, completeOnly: true);
-            if (original != null)
-            {
-                if (PlaysSavedOriginal(protocol, original.Lease.Media) && CanDeliverCached(protocol, original)) return original;
-                original.Response.Dispose();
-            }
+            if (original == null) continue;
+            if (PlaysSavedOriginal(protocol, original.Lease.Media) && CanDeliverCached(protocol, original)) return original;
+            original.Response.Dispose();
         }
         return null;
     }
@@ -139,22 +154,23 @@ public sealed partial class ProtocolProviderGateway
         ProviderExecutionContext execution, ProviderExternalResourceId track, ProviderAudioQuality quality, CancellationToken token)
     {
         if (managedTrackCache == null) return null;
-        if (protocol.IsOriginalDownload)
-            return managedTrackCache.CanRetainOriginal(protocol)
-                ? await managedTrackCache.ReadCachedMediaAsync(track,
-                    managedTrackCache.ScopeFor(protocol, execution.Account?.AccountId, quality, execution.Account?.Revision),
-                    token, execution.Account?.Revision)
-                : null;
-        foreach (var variant in CachedQualities(protocol, quality, false))
+        if (protocol.IsOriginalDownload && !managedTrackCache.CanRetainOriginal(protocol)) return null;
+        foreach (var variant in CachedQualities(protocol, track.ProviderId, quality, false))
         {
             var media = await managedTrackCache.ReadCachedMediaAsync(track,
-                new(execution.Account?.AccountId, variant), token, execution.Account?.Revision);
+                managedTrackCache.ScopeFor(protocol, execution.Account?.AccountId, variant, execution.Account?.Revision),
+                token, execution.Account?.Revision);
             if (media != null) return media;
         }
-        var original = await managedTrackCache.ReadCachedMediaAsync(track,
-            new(execution.Account?.AccountId, ProviderAudioQuality.Any, DownloadedSongRepresentation.Original, execution.Account?.Revision),
-            token, execution.Account?.Revision);
-        return original != null && PlaysSavedOriginal(protocol, original) ? original : null;
+        if (protocol.IsOriginalDownload) return null;
+        foreach (var variant in DownloadedQualities(quality))
+        {
+            var original = await managedTrackCache.ReadCachedMediaAsync(track,
+                new(execution.Account?.AccountId, variant, DownloadedSongRepresentation.Original, execution.Account?.Revision),
+                token, execution.Account?.Revision);
+            if (original != null && PlaysSavedOriginal(protocol, original)) return original;
+        }
+        return null;
     }
 
     // A download is saved as its service keeps it, which for Apple Music can be Apple Lossless. Browsers and the apps built
