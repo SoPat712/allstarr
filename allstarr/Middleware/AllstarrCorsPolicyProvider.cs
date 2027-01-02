@@ -22,6 +22,8 @@ public sealed class AllstarrCorsPolicyProvider(IOptions<CorsOptions> options, Cl
 
     public async Task<CorsPolicy?> GetPolicyAsync(HttpContext context, string? policyName)
     {
+        // Only the dashboard's own pages use these, whatever origins are configured for music apps.
+        if (context.Request.Path.StartsWithSegments("/api/admin")) return null;
         var policy = await _defaults.GetPolicyAsync(context, policyName);
         if (policy is { Origins.Count: 0 } && IsMusicAppRequest(context)) policy = AnyAddress;
         if (policy == null || !await availability.IsEnabledAsync(context)) return policy;

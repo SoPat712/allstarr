@@ -23,6 +23,7 @@ namespace allstarr.Controllers;
 
 [ApiController]
 [Route("")]
+[RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.SubsonicRequest)]
 [ServiceFilter(typeof(SubsonicAuthFilter), Order = int.MinValue)]
 [ServiceFilter(typeof(ProtocolExecutionContextFilter), Order = int.MinValue + 1)]
 [ServiceFilter(typeof(CleanOnlyProtocolFilter), Order = int.MinValue + 2)]

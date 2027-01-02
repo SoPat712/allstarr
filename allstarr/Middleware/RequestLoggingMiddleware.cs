@@ -238,11 +238,6 @@ public class RequestLoggingMiddleware
             return "Bearer ***";
         }
 
-        if (authHeader.Length > 10)
-        {
-            return authHeader.Substring(0, 10) + "***";
-        }
-
         return "***";
     }
 

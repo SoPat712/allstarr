@@ -53,12 +53,12 @@ public static partial class SafeOperationalText
     private static partial Regex StreamTokenPattern();
 
     [GeneratedRegex(
-        @"\b(token|password|secret|cookie|authorization|api[_-]?key|arl|code|state|nonce|code_verifier|client_secret)\s*[=:]\s*[^\s,;]+",
+        @"\b(\w*(?:token|password|secret)|cookie|authorization|api[_-]?key|arl|code|state|nonce|code_verifier)\s*[=:]\s*(?:(?:Bearer|Basic)\s+)?[^\s,;]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CredentialPattern();
 
     [GeneratedRegex(
-        @"\b(token|password|secret|cookie|authorization|api[_-]?key|arl|code|state|nonce|code_verifier|client_secret)\s*[=:]\s*(?!\{[A-Za-z0-9_@]+(?::[^{}\s]*)?\}(?=[\s,;.)]|$))[^\s,;]+",
+        @"\b(\w*(?:token|password|secret)|cookie|authorization|api[_-]?key|arl|code|state|nonce|code_verifier)\s*[=:]\s*(?:(?:Bearer|Basic)\s+)?(?!\{[A-Za-z0-9_@]+(?::[^{}\s]*)?\}(?=[\s,;.)]|$))[^\s,;]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TemplateCredentialPattern();
 }

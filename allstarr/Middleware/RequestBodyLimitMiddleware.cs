@@ -14,6 +14,9 @@ public static class RequestBodyLimits
 
     /// <summary>A playback report can carry the client's whole queue.</summary>
     public const long PlaybackReport = 4 * 1024 * 1024;
+
+    /// <summary>The sign-in can be in the body, so it's read from anybody. The ids of 100,000 songs fit.</summary>
+    public const long SubsonicRequest = 4 * 1024 * 1024;
 }
 
 /// <summary>

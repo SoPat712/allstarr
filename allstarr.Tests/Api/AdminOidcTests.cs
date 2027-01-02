@@ -29,6 +29,9 @@ public sealed class AdminOidcTests
     [InlineData("nonce=private-nonce")]
     [InlineData("code_verifier=private-verifier")]
     [InlineData("client_secret=private-client-secret")]
+    [InlineData("?Limit=20&access_token=private-token")]
+    [InlineData("accessToken: private-token")]
+    [InlineData("Authorization: Bearer private-token")]
     public void CallbackSecretsAreRedacted(string value)
     {
         var sanitized = allstarr.Core.Operations.SafeOperationalText.Sanitize(value);

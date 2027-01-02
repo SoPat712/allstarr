@@ -366,6 +366,11 @@ public sealed class RequestLoggingMiddlewareTests
         Assert.DoesNotContain("header-secret", log, StringComparison.Ordinal);
         Assert.Contains("?token=<redacted>&id=<redacted>&id=<redacted>", log, StringComparison.Ordinal);
         Assert.Contains("Authorization: Bearer ***", log, StringComparison.Ordinal);
+
+        messages.Clear();
+        context.Request.Headers.Authorization = "0123456789abcdef";
+        await middleware.InvokeAsync(context);
+        Assert.Contains("Authorization: ***", string.Join('\n', messages), StringComparison.Ordinal);
         Assert.Contains("X-Emby-Token: ***", log, StringComparison.Ordinal);
     }
 

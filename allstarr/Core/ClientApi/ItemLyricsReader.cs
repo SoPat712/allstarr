@@ -5,6 +5,7 @@ using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
+using allstarr.Filters;
 using System.Text.Json.Nodes;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
@@ -248,7 +249,7 @@ public sealed class ItemLyricsReader(
             return new(lookup, $"{provider}:{externalId}", new());
         }
 
-        var (body, _) = await jellyfin.GetItemAsync(itemId, http.Request.Headers, execution.CancellationToken);
+        var (body, _) = await jellyfin.GetItemAsync(itemId, JellyfinAuthFilter.CallerHeaders(http.Request), execution.CancellationToken);
         using var document = body;
         if (body == null || body.RootElement.ValueKind != JsonValueKind.Object ||
             !body.RootElement.TryGetProperty("Id", out var nativeId) || nativeId.ValueKind != JsonValueKind.String ||

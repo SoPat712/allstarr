@@ -347,8 +347,6 @@ public class AdminAuthenticationMiddleware
         var segments = path.TrimEnd('/').Split('/');
         if (segments.Length < 4) return false;
         var root = segments[3].ToLowerInvariant();
-        if (root == "library-index")
-            return segments.Length == 5 && segments[4] == "counts" && HttpMethods.IsGet(method);
         if (root is "playlist-sources" or "media-targets")
         {
             if (!HttpMethods.IsGet(method)) return false;
