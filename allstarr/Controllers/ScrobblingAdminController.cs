@@ -109,8 +109,10 @@ public sealed class ScrobblingAdminController : ControllerBase
             });
         }
 
-        var username = request?.Username ?? Secret(managed?.Secrets, "username") ?? _settings.LastFm.Username;
-        var password = request?.Password ?? _settings.LastFm.Password;
+        // The sign-in from the server's settings belongs to whoever runs it. A listener would end up scrobbling as them.
+        var configured = HttpContext.AdminSession()?.IsAdministrator == true ? _settings.LastFm : null;
+        var username = request?.Username ?? Secret(managed?.Secrets, "username") ?? configured?.Username;
+        var password = request?.Password ?? configured?.Password;
         var apiKey = Secret(managed?.Secrets, "apikey") ?? _settings.LastFm.ApiKey;
         var sharedSecret = Secret(managed?.Secrets, "sharedsecret") ?? _settings.LastFm.SharedSecret;
 

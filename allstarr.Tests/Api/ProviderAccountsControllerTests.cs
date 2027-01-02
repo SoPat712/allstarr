@@ -201,6 +201,7 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
     [InlineData("koito")]
     public async Task CompatibleScrobbleAccount_EncryptsConfigurationAndRetainsTokenOnUrlEdit(string providerId)
     {
+        await AllowHostsAsync("127.0.0.1:9078", "192.168.20.10:9078");
         var controller = Controller(Session(_userId));
         using var initial = JsonDocument.Parse("{\"token\":\"private-fixture-token\",\"baseUrl\":\"http://127.0.0.1:9078/1/\"}");
         var created = Assert.IsType<CreatedAtActionResult>(await controller.Create(new() { ProviderId = providerId, Secret = initial.RootElement }));
@@ -220,6 +221,39 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         Assert.DoesNotContain("private-fixture-token", listed);
         Assert.Contains("192.168.20.10", listed);
         Assert.DoesNotContain("private-fixture-token", System.Text.Encoding.UTF8.GetString((await db.SecretVersions.FirstAsync()).Ciphertext));
+    }
+
+    [Theory]
+    [InlineData("http://192.168.20.10:9078/1/")]
+    [InlineData("https://192.168.20.10/1/")]
+    [InlineData("http://scrobbler:9078/1/")]
+    public async Task ListenerNeedsPermissionToSendPlaysToAnAddressAtHome(string address)
+    {
+        using var secret = JsonDocument.Parse(JsonSerializer.Serialize(new { token = "first-token", baseUrl = address }));
+        ProviderAccountsController.CreateProviderAccountRequest Request() => new() { ProviderId = "koito", Secret = secret.RootElement };
+        var listener = Controller(Session(_userId));
+
+        var refused = Assert.IsType<BadRequestObjectResult>(await listener.Create(Request()));
+        Assert.Contains($"Ask an administrator to add {new Uri(address).Authority} ", JsonSerializer.Serialize(refused.Value));
+        Assert.IsType<CreatedAtActionResult>(await Controller(Session(_userId, administrator: true)).Create(Request()));
+
+        // The account has its address now, so the listener can still give it a new token, but can't move it elsewhere.
+        await using var db = await _factory.CreateDbContextAsync();
+        var account = await db.ProviderAccounts.SingleAsync();
+        using var token = JsonDocument.Parse("""{"token":"second-token"}""");
+        Assert.IsType<OkObjectResult>(await listener.ReplaceSecret(account.Id, new() { Secret = token.RootElement }));
+        using var elsewhere = JsonDocument.Parse("""{"baseUrl":"http://192.168.20.1/1/"}""");
+        Assert.IsType<BadRequestObjectResult>(await listener.ReplaceSecret(account.Id, new() { Secret = elsewhere.RootElement }));
+
+        await AllowHostsAsync("192.168.20.1");
+        Assert.IsType<OkObjectResult>(await listener.ReplaceSecret(account.Id, new() { Secret = elsewhere.RootElement }));
+    }
+
+    private async Task AllowHostsAsync(params string[] hosts)
+    {
+        await using var db = await _factory.CreateDbContextAsync();
+        db.ProblemAlertConfigurations.Add(new() { Id = 1, AllowedAuthoritiesJson = JsonSerializer.Serialize(hosts) });
+        await db.SaveChangesAsync();
     }
 
     [Theory]
@@ -967,11 +1001,9 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         using var http = new HttpClient(handler);
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(http);
+        var configured = new LastFmSettings { ApiKey = "fixture-key", SharedSecret = "fixture-secret" };
         ScrobblingAdminController Scrobbling(Guid user) => new(
-            Options.Create(new ScrobblingSettings
-            {
-                LastFm = new LastFmSettings { ApiKey = "fixture-key", SharedSecret = "fixture-secret" }
-            }), clients.Object, NullLogger<ScrobblingAdminController>.Instance,
+            Options.Create(new ScrobblingSettings { LastFm = configured }), clients.Object, NullLogger<ScrobblingAdminController>.Instance,
             _factory, new EncryptedProviderAccountSecretAccessor(_secretStore), _secretStore,
             new ProviderAccountOptions { ListenersCanConnectOwnAccounts = false })
         {
@@ -996,6 +1028,12 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         using var otherStatus = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await Scrobbling(_otherUserId).GetStatus()).Value));
         Assert.False(otherStatus.RootElement.GetProperty("LastFm").GetProperty("HasSessionKey").GetBoolean());
         Assert.DoesNotContain("fixture-listener", otherStatus.RootElement.GetRawText(), StringComparison.Ordinal);
+
+        // The sign-in in the server's settings isn't there for a listener who leaves the password out.
+        configured.Username = "server-owner";
+        configured.Password = "server-password";
+        Assert.IsType<BadRequestObjectResult>(await owner.AuthenticateLastFm(new() { AccountId = account.Id, Username = "server-owner" }));
+        Assert.Equal(1, handler.Calls);
     }
 
     private sealed class LastFmSessionHandler : HttpMessageHandler

@@ -30,6 +30,9 @@ public static class ListenBrainzServiceEndpoint
         return result;
     }
 
+    /// <summary>Whether the address is one at home. Plain HTTP is only accepted for those.</summary>
+    public static bool IsAtHome(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || IsPrivateHttpHost(uri.Host);
+
     private static bool IsPrivateHttpHost(string host)
     {
         host = host.Trim('[', ']').TrimEnd('.').ToLowerInvariant();

@@ -223,7 +223,7 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         return uri;
     }
 
-    internal async Task<bool> DestinationPermittedAsync(AllstarrDbContext db, Guid owner, Uri uri, CancellationToken token)
+    internal static async Task<bool> DestinationPermittedAsync(AllstarrDbContext db, Guid owner, Uri uri, CancellationToken token)
     {
         if (await db.Users.AnyAsync(user => user.Id == owner && user.Enabled && user.IsAdmin, token)) return true;
         var row = await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token);

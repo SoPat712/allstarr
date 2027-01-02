@@ -89,7 +89,7 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
                     new(null, HealthSmokeService.WebhookPurpose, AllowShared: true), deadline.Token);
             var endpoint = channel.HealthScheduleId.HasValue ? new NotificationEndpoint("webhook", ProblemAlertService.ValidateDestination(lease.ReadUtf8()))
                 : NotificationDestination.Parse(channel.Kind, lease.ReadUtf8());
-            if (!await alerts.DestinationPermittedAsync(db, channel.OwnerUserId, endpoint.Uri, token))
+            if (!await ProblemAlertService.DestinationPermittedAsync(db, channel.OwnerUserId, endpoint.Uri, token))
                 return await CancelAsync(db, row, token);
             using var client = clients.CreateClient("problem-alerts");
             using var request = NotificationDestination.Build(endpoint, text, row.Id);

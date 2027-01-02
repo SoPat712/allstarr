@@ -628,7 +628,7 @@
               </div>{/if}
           </fieldset>
         </form>
-        <AdvancedFold description="hosts listeners may send alerts to">
+        <AdvancedFold description="hosts listeners may send alerts and plays to">
           <form
             class="settings-card"
             aria-label="Allowed destination hosts"
@@ -641,8 +641,8 @@
               <div>
                 <strong>Allowed hosts</strong>
                 <small>
-                  One host per line, with an optional port. Administrators can use other hosts. Leave empty to allow no
-                  listener destinations.
+                  One host per line, with an optional port. Listeners can only send alerts to these, and plays to a
+                  scrobbling server on your home network. Administrators can use any host.
                 </small>
               </div>
               <Textarea

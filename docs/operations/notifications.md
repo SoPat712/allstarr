@@ -19,7 +19,7 @@ a synced playlist changed, the weekly mixes are ready.
 The **household** channels belong to administrators. Every listener can add **personal** channels, in the
 dashboard or from an app through the client API (`/allstarr/v1/me/preferences/notifications`, see
 [the client API guide](../api/v1.md#notification-channels)). A listener's channel only uses a host an administrator
-has listed under **Allowed hosts**, in the **Advanced: hosts listeners may send alerts to** fold on the same page. Left
+has listed under **Allowed hosts**, in the **Advanced: hosts listeners may send alerts and plays to** fold on the same page. Left
 empty, it allows no listener destinations. An administrator's own channels may use any address.
 
 Destinations, bot tokens, chat ids and application tokens are encrypted like other saved secrets and are never shown

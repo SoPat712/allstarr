@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using allstarr.Providers.Contracts;
+using allstarr.Core.Health;
 using allstarr.Core.Identity;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Secrets;
@@ -168,7 +169,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
         }
 
         if (request.Secret is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } supplied &&
-            ValidateScrobbleAddress(normalized.ProviderId, supplied) is { } addressError)
+            await ValidateScrobbleAddressAsync(session, normalized.ProviderId, supplied, null, cancellationToken) is { } addressError)
             return BadRequest(new { error = addressError });
 
         byte[]? normalizedSecret = null;
@@ -331,7 +332,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
             bytes = tidal.Secret!;
         }
         using var merged = JsonDocument.Parse(bytes);
-        if (ValidateScrobbleAddress(account.ProviderId, merged.RootElement) is { } addressError)
+        if (await ValidateScrobbleAddressAsync(session, account.ProviderId, merged.RootElement, account, cancellationToken) is { } addressError)
             return BadRequest(new { error = addressError });
         var expectedRevision = account.Revision;
         var expectedOwner = account.OwnerUserId;
@@ -864,11 +865,30 @@ public sealed partial class ProviderAccountsController : ControllerBase
             ? (provider.Settings, provider.Origin) : ([], ProviderOrigin.BuiltIn);
     }
 
-    private static string? ValidateScrobbleAddress(string providerId, JsonElement configuration)
+    private async Task<string?> ValidateScrobbleAddressAsync(AdminAuthSession session, string providerId, JsonElement configuration,
+        ProviderAccountRecord? account, CancellationToken token)
     {
         if (!ListenBrainzServiceEndpoint.IsCompatibleTarget(providerId)) return null;
-        try { ListenBrainzServiceEndpoint.FromSecret(configuration, providerId); return null; }
+        Uri address;
+        try { address = ListenBrainzServiceEndpoint.FromSecret(configuration, providerId); }
         catch (InvalidOperationException) { return "Use a listening service base URL with HTTPS, or HTTP on a private address or intranet host name."; }
+
+        // Allstarr can reach devices at home that a listener can't, so an administrator decides which of them it sends plays to.
+        // An account that has its address already keeps it.
+        if (CanManageAllAccounts(session) || !ListenBrainzServiceEndpoint.IsAtHome(address) || await SavedScrobbleAddressAsync(account, token) == address)
+            return null;
+        await using var db = await _contextFactory.CreateDbContextAsync(token);
+        return session.AllstarrUserId is { } user && await ProblemAlertService.DestinationPermittedAsync(db, user, address, token) ? null
+            : $"This address is on the home network. Ask an administrator to add {address.Authority} under Settings → Alerts → Allowed hosts.";
+    }
+
+    private async Task<Uri?> SavedScrobbleAddressAsync(ProviderAccountRecord? account, CancellationToken token)
+    {
+        if (account?.SecretReferenceId is not { } reference) return null;
+        using var saved = await _secretStore.OpenAsync(reference, SecretAccess(account), token);
+        using var current = JsonDocument.Parse(saved.Value);
+        try { return ListenBrainzServiceEndpoint.FromSecret(current.RootElement, account.ProviderId); }
+        catch (InvalidOperationException) { return null; }
     }
 
     private static bool TryNormalizeProviderSecret(string providerId, JsonElement configuration, out byte[] bytes)

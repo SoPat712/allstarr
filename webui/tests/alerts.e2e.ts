@@ -321,7 +321,7 @@ test("Disk thresholds and allowed hosts validate, save revisions, and preserve e
     thresholds: { ...state.thresholds, criticalBytes: 536870912 },
     expectedRevision: 3,
   });
-  await page.getByText("Advanced: hosts listeners may send alerts to", { exact: true }).click();
+  await page.getByText("Advanced: hosts listeners may send alerts and plays to", { exact: true }).click();
   const hosts = page.getByRole("form", { name: "Allowed destination hosts", exact: true });
   await hosts.getByLabel("Allowed hosts", { exact: true }).fill("https://notify.example/path");
   await hosts.getByLabel("Allowed hosts", { exact: true }).blur();

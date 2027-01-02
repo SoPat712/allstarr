@@ -19,6 +19,8 @@ Allstarr adds `submit-listens` or `validate-token` to the base URL, so include t
 
 Public addresses need HTTPS. HTTP is allowed for private IPv4 ranges, loopback, unique-local IPv6, and intranet names: a single-label name, or a name under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. Every address the name resolves to must be private. Public DNS answers, unspecified or link-local addresses, and redirects are refused, and no proxy is used. If your DNS name doesn't fit these forms, use HTTPS or a private IP address.
 
+For an address at home, a listener needs an administrator to add its host under **Settings → Alerts → Allowed hosts** first, such as `multi-scrobbler:9078`. Otherwise anybody with an account could have Allstarr try the other devices on your network. Accounts that already have their address keep working, and administrators can use any.
+
 A connection test checks the endpoint without sending a listen. Some compatible servers check less strictly than the public service, so to be honest, a passing test doesn't prove that a relay will deliver further. When a relay forwards to another account, pick one path to that account: sending directly and through a relay to the same account can duplicate listens.
 
 ### Last.fm reads need Last.fm Pro
