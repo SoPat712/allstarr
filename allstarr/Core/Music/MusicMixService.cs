@@ -40,7 +40,7 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
         {
             var song = await providers.GetSongAsync(context, providerId, externalId).WaitAsync(context.CancellationToken);
             if (song == null) return [];
-            var recommended = await RecommendedAsync(context, providerId, song, limit);
+            var recommended = await RecommendedAsync(context, providerId, externalId, song, limit);
             candidates = recommended.Count > 0 ? recommended : string.IsNullOrWhiteSpace(song.Artist) ? [] :
                 await SearchSongsAsync(context, providerId, song.Artist, limit);
             candidates = candidates.Where(candidate => !IsSeed(candidate, externalId, publicId)).ToArray();
@@ -54,16 +54,17 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
 
     /// <summary>
     /// Songs recommended after a seed: the provider's recommendations, then the similar-song source chain's
-    /// suggestions resolved on the seed's provider. Unresolved suggestions are dropped.
+    /// suggestions looked up where the seed comes from. Unresolved suggestions are dropped.
     /// </summary>
     private async Task<IReadOnlyList<Song>> RecommendedAsync(
         ProtocolExecutionContext context,
         string providerId,
+        string externalId,
         Song seed,
         int limit)
     {
         context.CancellationToken.ThrowIfCancellationRequested();
-        var recommended = await providers.GetSimilarSongsAsync(context, providerId, seed.ExternalId ?? "", limit)
+        var recommended = await providers.GetSimilarSongsAsync(context, providerId, externalId, limit)
             .WaitAsync(context.CancellationToken) ?? [];
         if (recommended.Count > 0) return recommended;
         IReadOnlyList<SimilarTrackSuggestion> suggestions = similarSongs == null ? [] :
@@ -118,7 +119,8 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
         int limit)
     {
         context.CancellationToken.ThrowIfCancellationRequested();
-        return (await providers.SearchAsync(context, query, limit, 0, 0, providerId)
+        // Allstarr's own id names no service, so each of them is asked.
+        return (await providers.SearchAsync(context, query, limit, 0, 0, providerId == "allstarr" ? null : providerId)
             .WaitAsync(context.CancellationToken)).Songs;
     }
 

@@ -1,4 +1,5 @@
 using allstarr.Providers.Contracts;
+using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
@@ -34,6 +35,52 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
 
         Assert.Equal(5, tracks.Count);
         Assert.Equal([5, 2], requests.Select(request => request.Page.Limit));
+    }
+
+    // A song several services have carries Allstarr's own id. The first service with songs like it answers, asked by its own id.
+    [Fact]
+    public async Task SimilarSongs_OfAllstarrsOwnIdComeFromTheServicesThatHaveTheSong()
+    {
+        var recording = Guid.CreateVersion7();
+        var asked = new List<string>();
+        var capabilities = new[] { "apple", "tidal", "deezer" }.Select(provider =>
+        {
+            var capability = SearchRankingCapability(provider);
+            Mock.Get(capability).Setup(item => item.GetSimilarTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderSimilarTracksRequest>()))
+                .ReturnsAsync((ProviderExecutionContext _, ProviderSimilarTracksRequest request) =>
+                {
+                    asked.Add(request.Seed.ProviderId + ":" + request.Seed.Value);
+                    return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new(provider, provider == "deezer"
+                        ? [new(new("deezer", ProviderResourceKind.Track, "like"), "Like it", [new("Artist")])] : []));
+                });
+            return capability;
+        }).ToArray();
+        var registry = MetadataRegistry(capabilities);
+        var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.Is<ProviderRouteRequest>(request =>
+                request.SourceTrackId == new ProviderExternalResourceId("allstarr", ProviderResourceKind.Track, recording.ToString("D")))))
+            .ReturnsAsync((ProviderRouteRequest request) =>
+            {
+                var plan = MetadataPlan(request, registry, capabilities);
+                return plan with
+                {
+                    // Tidal doesn't have the song.
+                    Candidates = plan.Candidates.Select(candidate => candidate.Provider.Id == "tidal" ? candidate
+                        : candidate with { TrackId = new(candidate.Provider.Id, ProviderResourceKind.Track, candidate.Provider.Id + "-song") }).ToArray()
+                };
+            });
+        var identities = new Mock<ITrackIdentityService>();
+        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<ProviderActorContext>(), "ext-allstarr-song-shown", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CanonicalRecordingIdentity(recording, Guid.CreateVersion7(), null, null, 0));
+        identities.Setup(item => item.ResolveManyAsync(It.IsAny<IReadOnlyList<TrackIdentityLookup>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<TrackIdentityLookup> lookups, CancellationToken _) => new TrackIdentityResolution?[lookups.Count]);
+        var gateway = new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), identities: identities.Object);
+
+        var songs = await gateway.GetSimilarSongsAsync(Context(), "allstarr", "shown", 5);
+
+        Assert.Equal("Like it", Assert.Single(songs).Title);
+        Assert.Equal(["apple:apple-song", "deezer:deezer-song"], asked);
+        Assert.Empty(await gateway.GetSimilarSongsAsync(Context(), "allstarr", "unknown", 5));
     }
 
     [Fact]

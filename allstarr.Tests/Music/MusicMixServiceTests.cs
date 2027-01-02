@@ -85,6 +85,23 @@ public sealed class MusicMixServiceTests
         gateway.VerifyAll();
     }
 
+    // Allstarr's own id stands for what several services have. The song comes back as one of them knows it, whose id means
+    // nothing to the others.
+    [Fact]
+    public async Task SimilarSongs_OfAllstarrsOwnIdAreAskedByThatIdAndThenInEveryService()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "allstarr", "recording")).ReturnsAsync(Song("ext-allstarr-song-recording", "42"));
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "allstarr", "recording", 2)).ReturnsAsync([]);
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Fixture Artist", 2, 0, 0, null))
+            .ReturnsAsync(new SearchResult { Songs = [Song("ext-deezer-song-43", "43")] });
+
+        var songs = await new MusicMixService(gateway.Object).SimilarSongsAsync(_context, "allstarr", "recording", "ext-allstarr-song-recording", 2);
+
+        Assert.Equal(["ext-deezer-song-43"], songs.Select(song => song.Id));
+        gateway.VerifyAll();
+    }
+
     [Fact]
     public async Task SimilarSongs_AreEmptyWhenTheSeedHasNoArtist()
     {

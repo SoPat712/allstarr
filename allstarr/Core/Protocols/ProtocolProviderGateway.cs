@@ -997,18 +997,38 @@ public sealed partial class ProtocolProviderGateway(
     {
         ArgumentNullException.ThrowIfNull(protocol);
         var routedProviderId = NormalizeProvider(providerId);
+        if (routedProviderId == "allstarr") return await GetSongsLikeRecordingAsync(protocol, externalId, limit);
         var routed = await PlanExactAsync<IProviderMetadataCapability>(
             protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-similar-tracks");
         if (routed.Candidate == null) return [];
-        var outcome = await routed.Candidate.Implementation.GetSimilarTracksAsync(
-            routed.Candidate.Context,
-            new ProviderSimilarTracksRequest(
-                new ProviderExternalResourceId(routedProviderId, ProviderResourceKind.Track, externalId),
-                Math.Clamp(limit, 1, 200)));
+        return await ReadSimilarSongsAsync(protocol, routed.Candidate, new(routedProviderId, ProviderResourceKind.Track, externalId), limit);
+    }
+
+    // Allstarr's own id stands for a recording that several services can have. The first of them with songs like it answers.
+    private async Task<List<Song>> GetSongsLikeRecordingAsync(ProtocolExecutionContext protocol, string externalId, int limit)
+    {
+        if (identities == null) return [];
+        var actor = protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null);
+        var recording = await identities.ResolveRecordingAsync(actor, $"ext-allstarr-song-{externalId}", protocol.CancellationToken);
+        if (recording == null) return [];
+        var plan = await router.PlanAsync<IProviderMetadataCapability>(Request(protocol, actor, ProviderCapabilityKind.Metadata,
+            "protocol-metadata-similar-tracks", ResolveProviderOrder(ProviderCapabilityKind.Metadata, await ResolveEffectivePolicyAsync(protocol)),
+            new("allstarr", ProviderResourceKind.Track, recording.Id.ToString("D"))));
+        foreach (var candidate in plan.Candidates)
+            if (candidate.TrackId is { } track && await ReadSimilarSongsAsync(protocol, candidate, track, limit) is { Count: > 0 } found)
+                return found;
+        return [];
+    }
+
+    private async Task<List<Song>> ReadSimilarSongsAsync(ProtocolExecutionContext protocol,
+        ProviderRouteCandidate<IProviderMetadataCapability> candidate, ProviderExternalResourceId track, int limit)
+    {
+        var outcome = await candidate.Implementation.GetSimilarTracksAsync(candidate.Context,
+            new ProviderSimilarTracksRequest(track, Math.Clamp(limit, 1, 200)));
         if (!outcome.IsSuccess) return [];
         var tracks = outcome.RequireValue().Items.Select(Map).ToList();
         var policy = await ResolveEffectivePolicyAsync(protocol);
-        await ApplyKnownPublicIdsAsync(routed.Candidate.Context, tracks, protocol);
+        await ApplyKnownPublicIdsAsync(candidate.Context, tracks, protocol);
         return tracks.Where(song => policy?.Includes(song) != false).ToList();
     }
 
