@@ -35,19 +35,21 @@ public static class AdminSignInRateLimiting
 
         services.AddRateLimiter(options =>
         {
+            // ASP.NET asks this one before the policy and never hands its permit back. So the address is counted here: what one
+            // address tries beyond its own limit then takes nothing from the limit everybody shares.
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
                 IsSignInEndpoint(context)
                     ? RateLimitPartition.GetFixedWindowLimiter(
-                        // Somebody trying passwords on the public music address must not keep administrators out.
-                        context.Request.Path.StartsWithSegments("/api/admin") ? DashboardPartition : MusicAppPartition,
-                        _ => CreateFixedWindowOptions(window, globalPermitLimit))
+                        AddressPartition(context),
+                        _ => CreateFixedWindowOptions(window, perAddressPermitLimit))
                     : RateLimitPartition.GetNoLimiter(UnrestrictedPartition));
 
             options.AddPolicy(PolicyName, context =>
                 IsSignInEndpoint(context)
                     ? RateLimitPartition.GetFixedWindowLimiter(
-                        AddressPartition(context),
-                        _ => CreateFixedWindowOptions(window, perAddressPermitLimit))
+                        // Somebody trying passwords on the public music address must not keep administrators out.
+                        context.Request.Path.StartsWithSegments("/api/admin") ? DashboardPartition : MusicAppPartition,
+                        _ => CreateFixedWindowOptions(window, globalPermitLimit))
                     : RateLimitPartition.GetNoLimiter(UnrestrictedPartition));
 
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

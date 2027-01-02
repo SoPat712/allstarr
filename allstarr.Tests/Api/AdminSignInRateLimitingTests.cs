@@ -105,6 +105,19 @@ public sealed class AdminSignInRateLimitingTests
     }
 
     [Fact]
+    public async Task OneAddressCannotUseUpTheLimitEverybodyShares()
+    {
+        await using var fixture = await RateLimitFixture.StartAsync(perAddressLimit: 2, globalLimit: 3);
+        for (var attempt = 0; attempt < 10; attempt++)
+            (await fixture.PostAsync("/Users/AuthenticateByName", "203.0.113.31", forwardedFor: "203.0.113.31")).Dispose();
+
+        using var somebodyElse = await fixture.PostAsync("/Users/AuthenticateByName", "203.0.113.32", forwardedFor: "203.0.113.32");
+
+        Assert.Equal(HttpStatusCode.OK, somebodyElse.StatusCode);
+        Assert.Equal(3, fixture.AcceptedActions);
+    }
+
+    [Fact]
     public async Task ForwardedHeadersUseOnlyTrustedProxyAndNormalizeForwardedAddresses()
     {
         await using var untrusted = await RateLimitFixture.StartAsync(
