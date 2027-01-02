@@ -241,12 +241,13 @@ public partial class JellyfinController
         else if (items && HttpMethods.IsDelete(Request.Method))
         {
             var entries = Request.Query["EntryIds"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
-            var removed = current.Where(member => entries.Contains(member.OccurrenceId)).ToArray();
-            // The media server can give a song added twice one entry id for both rows; removing that entry removes every row
-            // that carries it, as the media server itself does.
-            if (removed.Select(member => member.OccurrenceId).Distinct(StringComparer.Ordinal).Count() != entries.Count)
+            // At the media server an entry's id is its song's id, and apps like Jellify send that one. A song added twice has
+            // the same id in both rows, and removing it removes both, as the media server itself does.
+            bool Named(WritablePlaylistMember member) => entries.Contains(member.OccurrenceId) || entries.Contains(member.ItemId);
+            var removed = current.Where(Named).ToArray();
+            if (!entries.All(entry => removed.Any(member => member.OccurrenceId == entry || member.ItemId == entry)))
                 return BadRequest(new { error = "A playlist occurrence is unavailable." });
-            desired = current.Where(member => !entries.Contains(member.OccurrenceId)).ToArray();
+            desired = current.Where(member => !Named(member)).ToArray();
             var nativeEntries = removed.Where(member => !member.IsProvider).Select(member => member.NativeEntryId)
                 .Distinct(StringComparer.Ordinal).ToArray();
             if (nativeEntries.Length == 0)
@@ -261,6 +262,7 @@ public partial class JellyfinController
         else if (move)
         {
             var index = current.FindIndex(member => member.OccurrenceId == segments[3]);
+            if (index < 0) index = current.FindIndex(member => member.ItemId == segments[3]);
             if (index < 0 || !int.TryParse(segments[5], NumberStyles.None, CultureInfo.InvariantCulture, out var destination) ||
                 destination < 0 || destination >= current.Count) return BadRequest();
             var member = current[index];

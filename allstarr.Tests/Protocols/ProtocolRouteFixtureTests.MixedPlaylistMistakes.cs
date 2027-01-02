@@ -59,6 +59,26 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal([MistakesSongB, "ext-deezer-song-A"], ids);
     }
 
+    // An entry's id is its song's id at Jellyfin, so Jellify sends that one. A service song's entry has an id of its own.
+    [Fact]
+    public async Task JellyfinMixedPlaylist_RemovesAServiceSongNamedByItsOwnId()
+    {
+        var backend = new List<(string Id, string Entry)>();
+        using var factory = MixedPlaylistMistakesFactory(backend);
+        using var client = factory.CreateClient();
+        await SeedMixedPlaylistUserAsync(factory, "jellyfin", "user-1");
+        using (var created = await client.PostAsync("/Playlists?api_key=fixture-key", new StringContent(
+                   $$"""{"Name":"Mixed","IsPublic":true,"UserId":"user-1","Ids":["{{MistakesSongA}}","ext-deezer-song-A"]}""",
+                   Encoding.UTF8, "application/json")))
+            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        using var removed = await client.DeleteAsync($"/Playlists/{MistakesPlaylistId}/Items?api_key=fixture-key&entryIds=ext-deezer-song-A");
+
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        using var read = await client.GetAsync($"/Playlists/{MistakesPlaylistId}/Items?api_key=fixture-key&UserId=user-1");
+        Assert.Equal([MistakesSongA], JsonNode.Parse(await read.Content.ReadAsStringAsync())!["Items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
+    }
+
     // A media server that, like Jellyfin 12, gives a song already in the playlist the entry id of its first copy.
     private static ProtocolFactory MixedPlaylistMistakesFactory(List<(string Id, string Entry)> backend)
     {
