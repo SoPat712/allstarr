@@ -69,11 +69,11 @@ public sealed partial class WritablePlaylistMembership
         var owner = context.RequireActor().EffectiveUserId ?? throw new UnauthorizedAccessException();
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var hash = Key(context, fork.OriginalPlaylistId);
-        var version = await db.ExternalMetadataSnapshots.Where(item => item.OwnerUserId == owner &&
+        var versions = db.ExternalMetadataSnapshots.Where(item => item.OwnerUserId == owner &&
             item.ProviderId == "allstarr" && item.ResourceKind == ForkResourceKind && item.ExternalIdHash == hash &&
             item.Protocol == "jellyfin" && item.BackendInstanceId == context.BackendInstanceId &&
-            item.BackendPrincipalId == context.VerifiedBackendPrincipalId)
-            .Select(item => (int?)item.SnapshotVersion).MaxAsync(cancellationToken) ?? 0;
+            item.BackendPrincipalId == context.VerifiedBackendPrincipalId);
+        var version = await versions.Select(item => (int?)item.SnapshotVersion).MaxAsync(cancellationToken) ?? 0;
         var payload = JsonSerializer.Serialize(fork);
         db.ExternalMetadataSnapshots.Add(new()
         {
@@ -93,6 +93,7 @@ public sealed partial class WritablePlaylistMembership
             CorrelationId = context.CorrelationId
         });
         await db.SaveChangesAsync(cancellationToken);
+        await PlaylistSnapshotRetention.PruneDocumentsAsync(versions.Where(item => item.SnapshotVersion <= version + 1 - KeptVersions), cancellationToken);
     }
 
     private static bool SamePlaylistId(string left, string right) =>

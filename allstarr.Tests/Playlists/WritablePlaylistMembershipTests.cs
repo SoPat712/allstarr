@@ -71,6 +71,40 @@ public sealed class WritablePlaylistMembershipTests
     }
 
     [Fact]
+    public async Task Save_KeepsTheNewestVersionsOnly()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new TestDbContextFactory(database.Options);
+        var context = Context();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(TestRows.User(context.Principal!.UserId, "owner", "Owner", at: DateTimeOffset.UtcNow, instance: "primary"));
+            await db.SaveChangesAsync();
+        }
+        var store = new WritablePlaylistMembership(factory, Mock.Of<IProtocolProviderGateway>(), Mock.Of<ILibraryIndexService>());
+        await store.SaveAsync(context, "another-playlist", [new("other", "native-track")], default);
+
+        for (var change = 1; change <= 10; change++)
+            await store.SaveAsync(context, "playlist", [new($"entry-{change}", "native-track")], default);
+
+        Assert.Equal("entry-10", Assert.Single((await store.ReadAsync(context, "playlist", default))!.Members).OccurrenceId);
+        Assert.Single((await store.ReadAsync(context, "another-playlist", default))!.Members);
+        await using var saved = factory.CreateDbContext();
+        var versions = await saved.ExternalMetadataSnapshots.Select(row => row.SnapshotVersion).Order().ToArrayAsync();
+        Assert.Equal([1, 9, 10], versions);
+    }
+
+    [Fact]
+    public async Task Resolve_RefusesAChangeThatNamesTooManySongs()
+    {
+        var store = new WritablePlaylistMembership(Mock.Of<IDbContextFactory<AllstarrDbContext>>(),
+            new Mock<IProtocolProviderGateway>(MockBehavior.Strict).Object, new Mock<ILibraryIndexService>(MockBehavior.Strict).Object);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.ResolveAsync(Context(), Enumerable.Repeat("native-track", 10_001).ToArray(), default));
+    }
+
+    [Fact]
     public async Task Resolve_KnownProviderCopiesUseBackendIdsWithoutLosingDuplicateOccurrences()
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);

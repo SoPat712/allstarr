@@ -88,6 +88,35 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task JellyfinPlaylistFork_ASlowServiceHoldsUpNobodyElsesChange()
+    {
+        using var fixture = new ForkFixture();
+        await fixture.SeedAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "B"))
+            .Returns(async () =>
+            {
+                entered.TrySetResult();
+                await release.Task;
+                return new allstarr.Models.Domain.Song { Id = "ext-deezer-song-B", Title = "B", ExternalProvider = "deezer", ExternalId = "B" };
+            });
+        var slow = fixture.Client.PostAsync($"/Playlists/{fixture.Source.ProtocolId}/Items?api_key=fixture-key&Ids=ext-deezer-song-B", null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var entry = (await fixture.ReadAsync(ForkFixture.NativeId))[2]["PlaylistItemId"]!.GetValue<string>();
+
+        using var moved = await fixture.Client.PostAsync($"/Playlists/{ForkFixture.NativeId}/Items/{entry}/Move/0?api_key=fixture-key", null)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(HttpStatusCode.NoContent, moved.StatusCode);
+        release.SetResult();
+        using var added = await slow;
+        Assert.Equal(HttpStatusCode.NoContent, added.StatusCode);
+        Assert.Equal(["ext-deezer-song-A", "native-song", "native-song", "ext-deezer-song-B"],
+            ForkFixture.Ids(await fixture.ReadAsync(ForkFixture.NativeId)));
+    }
+
+    [Fact]
     public async Task JellyfinPlaylistFork_ConcurrentFirstEditsCreateOneDurableCopyAndKeepBothEdits()
     {
         using var fixture = new ForkFixture();

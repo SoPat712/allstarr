@@ -39,6 +39,7 @@ public partial class SubsonicController
                 ? await RelayMutation($"rest/{method}", parameters) : null;
         }
         if (CurrentProtocolContext.Actor == null) return _responseBuilder.CreateError(format, 50, "Playlist is not available to this user");
+        var named = method == "deletePlaylist" ? [] : await WritablePlaylists.ResolveAsync(CurrentProtocolContext, ids, HttpContext.RequestAborted);
         using var lease = await WritablePlaylists.LockAsync(HttpContext.RequestAborted);
         saved = string.IsNullOrWhiteSpace(id) ? null : await WritablePlaylists.ReadAsync(CurrentProtocolContext, id, HttpContext.RequestAborted);
         var current = new List<WritablePlaylistMember>();
@@ -65,8 +66,7 @@ public partial class SubsonicController
         IReadOnlyList<WritablePlaylistMember> desired;
         if (method == "createPlaylist")
         {
-            desired = await WritablePlaylists.ResolveAsync(CurrentProtocolContext, ids, HttpContext.RequestAborted);
-            desired = WritablePlaylistMembership.PreserveOccurrences(current, desired);
+            desired = WritablePlaylistMembership.PreserveOccurrences(current, named);
             parameters = PlaylistValues(parameters, "songId", desired.Where(member => !member.IsProvider).Select(member => member.ItemId));
         }
         else
@@ -81,9 +81,8 @@ public partial class SubsonicController
             var nativeRemovals = current.Where((member, index) => !member.IsProvider && removals.Contains(index))
                 .Select(member => member.NativePosition!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
             parameters = PlaylistValues(parameters, "songIndexToRemove", nativeRemovals);
-            var added = await WritablePlaylists.ResolveAsync(CurrentProtocolContext, ids, HttpContext.RequestAborted);
-            desired = current.Where((_, index) => !removals.Contains(index)).Concat(added).ToArray();
-            parameters = PlaylistValues(parameters, "songIdToAdd", added.Where(member => !member.IsProvider).Select(member => member.ItemId));
+            desired = current.Where((_, index) => !removals.Contains(index)).Concat(named).ToArray();
+            parameters = PlaylistValues(parameters, "songIdToAdd", named.Where(member => !member.IsProvider).Select(member => member.ItemId));
         }
         var endpoint = Request.Path.Value?.TrimStart('/') ?? $"rest/{method}";
         var response = await _proxyService.RelayRawAsync(endpoint, parameters, HttpContext.RequestAborted, Request.Headers);

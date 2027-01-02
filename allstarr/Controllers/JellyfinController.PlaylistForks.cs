@@ -28,7 +28,6 @@ public partial class JellyfinController
             body = await reader.ReadToEndAsync(token);
             Request.Body.Position = 0;
         }
-        using var lease = await WritablePlaylists.LockAsync(token);
         var fork = await WritablePlaylists.ReadForkAsync(protocol, segments[1], token);
         var link = fork == null ? await WritablePlaylists.FindImportedPlaylistAsync(protocol, segments[1], token) : null;
         if (fork == null && link == null) return null;
@@ -36,15 +35,39 @@ public partial class JellyfinController
         var items = segments.Length == 3 && segments[2].Equals("Items", StringComparison.OrdinalIgnoreCase);
         var move = segments.Length == 6 && segments[2].Equals("Items", StringComparison.OrdinalIgnoreCase) &&
                    segments[4].Equals("Move", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsPost(Request.Method);
-        if (!(items && (HttpMethods.IsPost(Request.Method) || HttpMethods.IsDelete(Request.Method))) && !move && !replace)
+        var add = items && HttpMethods.IsPost(Request.Method);
+        if (!add && !(items && HttpMethods.IsDelete(Request.Method)) && !move && !replace)
             return Conflict(new { error = "Imported playlist metadata and sharing are read-only." });
-        JsonObject? dto = null;
-        if (replace)
+        string[] ids = [];
+        IReadOnlyList<WritablePlaylistMember> added = [];
+        if (add || replace)
         {
-            try { dto = string.IsNullOrWhiteSpace(body) ? null : JsonNode.Parse(body) as JsonObject; }
-            catch (System.Text.Json.JsonException) { return BadRequest(); }
-            if (dto?["Ids"] is not JsonArray) return Conflict(new { error = "Imported playlist metadata is read-only." });
+            if (replace)
+            {
+                JsonObject? dto;
+                try { dto = string.IsNullOrWhiteSpace(body) ? null : JsonNode.Parse(body) as JsonObject; }
+                catch (System.Text.Json.JsonException) { return BadRequest(); }
+                if (dto?["Ids"] is not JsonArray named) return Conflict(new { error = "Imported playlist metadata is read-only." });
+                if (named.Any(item => item is not JsonValue value || value.GetValueKind() != System.Text.Json.JsonValueKind.String))
+                    return BadRequest(new { error = "Every playlist item id must be a string." });
+                ids = named.Select(item => item!.GetValue<string>()).ToArray();
+                // An app that renames a playlist sends its songs along.
+                if (fork == null && await _virtualPlaylistProtocolAdapter.ReadOriginalAsync(protocol,
+                        PlaylistVirtualizationService.CreateProtocolId(link!.Id), token) is { } imported &&
+                    ids.SequenceEqual(imported.Tracks.Select(track => track.BackendItemId)))
+                    return Conflict(new { error = "Imported playlist metadata is read-only." });
+            }
+            else ids = Request.Query["Ids"].SelectMany(value => (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)).ToArray();
+            if (ids.Any(string.IsNullOrWhiteSpace)) return BadRequest();
+            if (add && ids.Length == 0) return NoContent();
+            try { added = await WritablePlaylists.ResolveAsync(protocol, ids, token); }
+            catch (ArgumentException exception) { return BadRequest(new { error = exception.Message }); }
+            if (await ForkSongsMistakeAsync(protocol, added) is { } mistake) return mistake;
         }
+        using var lease = await WritablePlaylists.LockAsync(token);
+        fork = await WritablePlaylists.ReadForkAsync(protocol, segments[1], token);
+        link = fork == null ? await WritablePlaylists.FindImportedPlaylistAsync(protocol, segments[1], token) : null;
+        if (fork == null && link == null) return NotFound();
         var original = fork?.Playlist ?? await _virtualPlaylistProtocolAdapter.ReadOriginalAsync(protocol,
             PlaylistVirtualizationService.CreateProtocolId(link!.Id), token);
         if (original == null) return NotFound();
@@ -69,34 +92,6 @@ public partial class JellyfinController
             }
             else
             {
-                var ids = replace ? dto!["Ids"]!.AsArray().Select(item => item?.GetValue<string>() ?? throw new ArgumentException("Invalid song identifier.")).ToArray() :
-                    Request.Query["Ids"].SelectMany(value => (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)).ToArray();
-                if (ids.Any(string.IsNullOrWhiteSpace)) return BadRequest();
-                if (!replace && ids.Length == 0) return NoContent();
-                if (fork == null && replace && ids.SequenceEqual(current.Select(track => track.BackendItemId)))
-                    return Conflict(new { error = "Imported playlist metadata is read-only." });
-                var added = await WritablePlaylists.ResolveAsync(protocol, ids, token);
-                var nativeIds = added.Where(member => !member.IsProvider).Select(member => member.ItemId).Distinct().ToArray();
-                if (nativeIds.Length > 0)
-                {
-                    var query = new Dictionary<string, string>
-                    {
-                        ["Ids"] = string.Join(',', nativeIds),
-                        ["UserId"] = protocol.VerifiedBackendPrincipalId,
-                        ["Limit"] = nativeIds.Length.ToString(CultureInfo.InvariantCulture)
-                    };
-                    foreach (var name in new[] { "api_key", "access_token", "ApiKey" })
-                        if (Request.Query.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)) query[name] = value.ToString();
-                    var (native, status) = await _proxyService.GetJsonAsync("Items", query, Request.Headers);
-                    using (native)
-                    {
-                        if (status is < 200 or >= 300) return StatusCode(status);
-                        if (native == null || !native.RootElement.TryGetProperty("Items", out var rows) ||
-                            nativeIds.Any(id => !rows.EnumerateArray().Any(row => row.GetProperty("Id").GetString() == id &&
-                                row.TryGetProperty("Type", out var type) && type.GetString() == "Audio")))
-                            return BadRequest(new { error = "A playlist song is unavailable." });
-                    }
-                }
                 var remaining = replace ? current.ToList() : [];
                 if (replace) current.Clear();
                 foreach (var member in added)
@@ -132,6 +127,31 @@ public partial class JellyfinController
             });
         await WritablePlaylists.SaveForkAsync(protocol, fork with { Playlist = fork.Playlist with { Tracks = tracks } }, token);
         return NoContent();
+    }
+
+    // The library's own songs among those named must exist for this listener, and be songs.
+    private async Task<IActionResult?> ForkSongsMistakeAsync(ProtocolExecutionContext protocol, IReadOnlyList<WritablePlaylistMember> named)
+    {
+        var nativeIds = named.Where(member => !member.IsProvider).Select(member => member.ItemId).Distinct().ToArray();
+        if (nativeIds.Length == 0) return null;
+        var query = new Dictionary<string, string>
+        {
+            ["Ids"] = string.Join(',', nativeIds),
+            ["UserId"] = protocol.VerifiedBackendPrincipalId,
+            ["Limit"] = nativeIds.Length.ToString(CultureInfo.InvariantCulture)
+        };
+        foreach (var name in new[] { "api_key", "access_token", "ApiKey" })
+            if (Request.Query.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)) query[name] = value.ToString();
+        var (native, status) = await _proxyService.GetJsonAsync("Items", query, Request.Headers);
+        using (native)
+        {
+            if (status is < 200 or >= 300) return StatusCode(status);
+            if (native == null || !native.RootElement.TryGetProperty("Items", out var rows) ||
+                nativeIds.Any(id => !rows.EnumerateArray().Any(row => row.GetProperty("Id").GetString() == id &&
+                    row.TryGetProperty("Type", out var type) && type.GetString() == "Audio")))
+                return BadRequest(new { error = "A playlist song is unavailable." });
+        }
+        return null;
     }
 
     private static string ForkOccurrence(VirtualPlaylistReadModel playlist, VirtualPlaylistTrack track) =>

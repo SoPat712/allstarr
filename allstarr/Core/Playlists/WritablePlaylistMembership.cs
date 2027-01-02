@@ -36,6 +36,8 @@ public sealed partial class WritablePlaylistMembership(
     ILibraryIndexService library)
 {
     private const string ResourceKind = "playlist-membership";
+    private const int MaximumSongsPerChange = 10_000;
+    private const int KeptVersions = 2;
     private readonly SemaphoreSlim _writer = new(1, 1);
 
     public async Task<IDisposable> LockAsync(CancellationToken cancellationToken)
@@ -110,9 +112,9 @@ public sealed partial class WritablePlaylistMembership(
         var owner = context.RequireActor().EffectiveUserId ?? throw new UnauthorizedAccessException();
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var hash = Key(context, playlistId);
-        var version = await db.ExternalMetadataSnapshots.Where(item => item.ResourceKind == ResourceKind &&
-                item.ProviderId == "allstarr" && item.ExternalIdHash == hash)
-            .Select(item => (int?)item.SnapshotVersion).MaxAsync(cancellationToken) ?? 0;
+        var versions = db.ExternalMetadataSnapshots.Where(item => item.ResourceKind == ResourceKind &&
+            item.ProviderId == "allstarr" && item.ExternalIdHash == hash);
+        var version = await versions.Select(item => (int?)item.SnapshotVersion).MaxAsync(cancellationToken) ?? 0;
         var payload = JsonSerializer.Serialize(new WritablePlaylistState(members));
         db.ExternalMetadataSnapshots.Add(new()
         {
@@ -132,6 +134,7 @@ public sealed partial class WritablePlaylistMembership(
             RetrievedAt = DateTimeOffset.UtcNow
         });
         await db.SaveChangesAsync(cancellationToken);
+        await PlaylistSnapshotRetention.PruneDocumentsAsync(versions.Where(item => item.SnapshotVersion <= version + 1 - KeptVersions), cancellationToken);
     }
 
     public async Task ForgetSyntheticDeletedPlaylistAsync(ProtocolExecutionContext context, string playlistId,
@@ -152,9 +155,11 @@ public sealed partial class WritablePlaylistMembership(
         db.InvalidateFeedReads(owner);
     }
 
+    /// <summary>The songs a change names. Services are asked for them, so this comes before <see cref="LockAsync"/>.</summary>
     public async Task<IReadOnlyList<WritablePlaylistMember>> ResolveAsync(ProtocolExecutionContext context,
         IReadOnlyList<string> itemIds, CancellationToken cancellationToken)
     {
+        if (itemIds.Count > MaximumSongsPerChange) throw new ArgumentException($"A playlist change can name {MaximumSongsPerChange} songs at most.");
         var result = new List<WritablePlaylistMember>();
         var resolved = new Dictionary<string, (string Id, Song? Song)>(StringComparer.Ordinal);
         foreach (var id in itemIds)

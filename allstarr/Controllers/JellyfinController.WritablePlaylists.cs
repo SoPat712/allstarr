@@ -208,9 +208,11 @@ public partial class JellyfinController
         if (saved == null && !WritablePlaylistMembership.HasProviderIds(ids))
             return id != originalId ? await RelayCurrentRequestAsync(path) : null;
         if (protocol.Actor == null) return StatusCode(StatusCodes.Status403Forbidden);
-        using var lease = await WritablePlaylists.LockAsync(HttpContext.RequestAborted);
-        saved = id == null ? null : await WritablePlaylists.ReadAsync(protocol, id, HttpContext.RequestAborted);
         var token = HttpContext.RequestAborted;
+        var named = create || replace && dto?["Ids"] is JsonArray || items && HttpMethods.IsPost(Request.Method)
+            ? await WritablePlaylists.ResolveAsync(protocol, ids, token) : [];
+        using var lease = await WritablePlaylists.LockAsync(token);
+        saved = id == null ? null : await WritablePlaylists.ReadAsync(protocol, id, token);
         var current = new List<WritablePlaylistMember>();
         if (id != null)
         {
@@ -226,17 +228,15 @@ public partial class JellyfinController
         IReadOnlyList<WritablePlaylistMember> desired;
         if (create || replace && dto?["Ids"] is JsonArray)
         {
-            desired = await WritablePlaylists.ResolveAsync(protocol, ids, token);
-            desired = WritablePlaylistMembership.PreserveOccurrences(current, desired);
+            desired = WritablePlaylistMembership.PreserveOccurrences(current, named);
             dto ??= new JsonObject();
             dto["Ids"] = new JsonArray(desired.Where(member => !member.IsProvider).Select(member => (JsonNode?)JsonValue.Create(member.ItemId)).ToArray());
         }
         else if (items && HttpMethods.IsPost(Request.Method))
         {
-            var added = await WritablePlaylists.ResolveAsync(protocol, ids, token);
-            desired = current.Concat(added).ToArray();
+            desired = current.Concat(named).ToArray();
             var query = Request.Query.ToDictionary(pair => pair.Key, pair => (string?)pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
-            query["Ids"] = string.Join(',', added.Where(member => !member.IsProvider).Select(member => member.ItemId));
+            query["Ids"] = string.Join(',', named.Where(member => !member.IsProvider).Select(member => member.ItemId));
             path = QueryHelpers.AddQueryString(path, query);
         }
         else if (items && HttpMethods.IsDelete(Request.Method))
