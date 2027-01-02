@@ -115,7 +115,8 @@ public sealed class ProviderPlaylistSnapshotCollector
         ArgumentNullException.ThrowIfNull(capability);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
-        if (context.Account == null && context.Actor.Kind != ProviderActorKind.PublicRead)
+        // An imported file has no account. It's read as the listener it belongs to.
+        if (context.Account == null && context.Actor.Kind != ProviderActorKind.PublicRead && context.ProviderId != PlaylistFiles.ProviderId)
             throw new InvalidOperationException("Playlist snapshot collection requires an explicit account or public-read context.");
         if (!context.ProviderId.Equals(capability.ProviderId, StringComparison.Ordinal) ||
             context.Account != null && !context.Account.ProviderId.Equals(capability.ProviderId, StringComparison.Ordinal))

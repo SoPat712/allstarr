@@ -4,6 +4,7 @@ using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
+using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -161,6 +162,32 @@ public sealed class PlaylistFilesTests : IAsyncLifetime
         Assert.Equal(1, Assert.Single(rest.Tracks.Items).Position);
         Assert.False((await source.GetPlaylistTracksAsync(SourceContext(Guid.CreateVersion7()), new(playlist, new()))).IsSuccess);
         Assert.False((await source.GetPlaylistTracksAsync(SourceContext(null), new(playlist, new()))).IsSuccess);
+    }
+
+    [Fact]
+    public async Task AnImportedFilesSongsAreCollectedForItsPlaylist()
+    {
+        var preview = await _files.PreviewAsync(_listener, "road trip.txt", Text("Daft Punk - Digital Love\nJustice - D.A.N.C.E.\n"), default);
+        await _files.ImportAsync(Context(_listener), preview.UploadId, "Road trip", default);
+        var link = new PlaylistLinkRecord
+        {
+            Id = Guid.CreateVersion7(),
+            OwnerUserId = _listener,
+            SourceProviderId = PlaylistFiles.ProviderId,
+            SourcePlaylistId = preview.UploadId.ToString("N"),
+            TargetProtocol = "jellyfin",
+            TargetBackendInstanceId = "main",
+            ImportMode = PlaylistImportMode.OneTime
+        };
+        var gateway = new ProviderPlaylistSourceGateway(new ProviderRegistry([FilePlaylistCapability.Registration(new(_factory))]),
+            new ProviderPlaylistSnapshotCollector(), _factory, new SystemPlatformClock());
+
+        var collected = await gateway.CollectAsync(Context(_listener), link, default);
+
+        Assert.Equal("Road trip", collected.Name);
+        Assert.Equal(2, collected.Entries.Count);
+        link.OwnerUserId = Guid.CreateVersion7();
+        await Assert.ThrowsAnyAsync<Exception>(() => gateway.CollectAsync(Context(link.OwnerUserId), link, default));
     }
 
     [Fact]
