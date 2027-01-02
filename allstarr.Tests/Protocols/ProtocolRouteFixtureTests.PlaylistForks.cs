@@ -144,6 +144,47 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task JellyfinPlaylistFork_ASlowRequestDoesNotHoldUpOtherEdits()
+    {
+        using var fixture = new ForkFixture();
+        await fixture.SeedAsync();
+        using var leaving = new CancellationTokenSource();
+        var body = new UnfinishedContent(leaving.Token);
+        var slow = fixture.Client.PostAsync($"/Playlists/{ForkFixture.NativeId}?api_key=fixture-key", body, leaving.Token);
+        await body.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // Long enough for the server to have begun reading it.
+        await Task.Delay(300);
+
+        using var changed = await fixture.Client.PostAsync($"/Playlists/{ForkFixture.NativeId}/Items?api_key=fixture-key&Ids=ext-deezer-song-B", null)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        Assert.False(slow.IsCompleted);
+        await leaving.CancelAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => slow.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    private sealed class UnfinishedContent(CancellationToken leaving) : HttpContent
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The test server copies a body without the caller's token, so the content brings its own way out.
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            await stream.WriteAsync("{"u8.ToArray(), leaving);
+            await stream.FlushAsync(leaving);
+            Started.SetResult();
+            await Task.Delay(Timeout.Infinite, leaving);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    [Fact]
     public async Task JellyfinPlaylistFork_InvalidEditsAndRenameDoNotCreateCopy_EmptyImportCanFork()
     {
         using var fixture = new ForkFixture();

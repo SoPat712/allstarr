@@ -18,6 +18,16 @@ public partial class JellyfinController
                 segments[0].Equals("Items", StringComparison.OrdinalIgnoreCase))) return null;
         var protocol = HttpContext.RequireProtocolExecutionContext();
         var token = HttpContext.RequestAborted;
+        var replace = segments.Length == 2 && segments[0].Equals("Playlists", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsPost(Request.Method);
+        // Read before the lock: everybody's playlist changes wait for it, and an app can send its body as slowly as it likes.
+        string? body = null;
+        if (replace)
+        {
+            Request.EnableBuffering();
+            using var reader = new StreamReader(Request.Body, leaveOpen: true);
+            body = await reader.ReadToEndAsync(token);
+            Request.Body.Position = 0;
+        }
         using var lease = await WritablePlaylists.LockAsync(token);
         var fork = await WritablePlaylists.ReadForkAsync(protocol, segments[1], token);
         var link = fork == null ? await WritablePlaylists.FindImportedPlaylistAsync(protocol, segments[1], token) : null;
@@ -26,16 +36,11 @@ public partial class JellyfinController
         var items = segments.Length == 3 && segments[2].Equals("Items", StringComparison.OrdinalIgnoreCase);
         var move = segments.Length == 6 && segments[2].Equals("Items", StringComparison.OrdinalIgnoreCase) &&
                    segments[4].Equals("Move", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsPost(Request.Method);
-        var replace = segments.Length == 2 && segments[0].Equals("Playlists", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsPost(Request.Method);
         if (!(items && (HttpMethods.IsPost(Request.Method) || HttpMethods.IsDelete(Request.Method))) && !move && !replace)
             return Conflict(new { error = "Imported playlist metadata and sharing are read-only." });
         JsonObject? dto = null;
         if (replace)
         {
-            Request.EnableBuffering();
-            using var reader = new StreamReader(Request.Body, leaveOpen: true);
-            var body = await reader.ReadToEndAsync(token);
-            Request.Body.Position = 0;
             try { dto = string.IsNullOrWhiteSpace(body) ? null : JsonNode.Parse(body) as JsonObject; }
             catch (System.Text.Json.JsonException) { return BadRequest(); }
             if (dto?["Ids"] is not JsonArray) return Conflict(new { error = "Imported playlist metadata is read-only." });
