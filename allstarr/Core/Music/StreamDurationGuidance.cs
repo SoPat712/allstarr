@@ -12,11 +12,17 @@ internal static class StreamDurationGuidance
 {
     private const int PrefixLimit = 1024 * 1024;
 
-    public static void Attach(ProtocolProviderStream routed, Func<Task<Song?>> metadata, Action<string>? selected = null)
+    /// <param name="keepsSourceBytes">Whether the listener wants the source's file as it is, such as a download.</param>
+    public static void Attach(ProtocolProviderStream routed, Func<Task<Song?>> metadata, Action<string>? selected = null,
+        bool keepsSourceBytes = false)
     {
         if (routed.IsCached || ManagedTrackCacheService.SeekRung(routed.Response.Content) != null ||
-            routed.Lease.SupportsByteRanges || routed.Response.StatusCode != HttpStatusCode.OK)
+            routed.Response.StatusCode != HttpStatusCode.OK)
             return;
+        // Without a size the source is still making the file, and its header has no length yet, whatever the lease says
+        // about ranges.
+        var isFinished = routed.Response.Content.Headers.ContentLength != null;
+        if (isFinished && (keepsSourceBytes || routed.Lease.SupportsByteRanges)) return;
         var container = routed.Lease.Media.Container.ToLowerInvariant();
         if (container is not ("flac" or "mp3" or "mp4" or "m4a")) return;
         var original = routed.Response.Content;

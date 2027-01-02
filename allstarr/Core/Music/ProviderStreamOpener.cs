@@ -266,7 +266,8 @@ public sealed class ProviderStreamOpener(
         Task<allstarr.Models.Domain.Song?> Metadata() => metadataTask ??= providers.GetSongAsync(
             context.IsOriginalDownload ? context with { IsReadOnly = true } : context, routed.ServingProviderId, servingId);
         void Selected(string rung) => activity?.SeekRungSelected(context, play.ItemId, routed.EffectiveQuality, routed, rung);
-        if (!context.IsOriginalDownload && !play.PreserveSourceBytes && (!headOnly || timeSeek)) StreamDurationGuidance.Attach(routed, Metadata, Selected);
+        if (!headOnly || timeSeek)
+            StreamDurationGuidance.Attach(routed, Metadata, Selected, keepsSourceBytes: context.IsOriginalDownload || play.PreserveSourceBytes);
         if (cache != null)
             await cache.WrapAsync(routed, context, routed.ServingProviderId, servingId, headOnly && !timeSeek, Metadata, http.RequestAborted);
         if (!headOnly && (conversion != null || timeSeek))

@@ -136,7 +136,7 @@ public sealed partial class ProtocolProviderGateway
             Task<Song?>? reading = null;
             Task<Song?> Metadata() => reading ??= gateway.GetSongAsync(Protocol.IsOriginalDownload ? Protocol with { IsReadOnly = true } : Protocol,
                 stream.ServingProviderId, stream.ServingExternalId!);
-            if (!Protocol.IsOriginalDownload) StreamDurationGuidance.Attach(stream, Metadata);
+            StreamDurationGuidance.Attach(stream, Metadata, keepsSourceBytes: Protocol.IsOriginalDownload);
             await cache.WrapAsync(stream, Protocol, stream.ServingProviderId, stream.ServingExternalId!, false, Metadata, Leaving);
         }
 

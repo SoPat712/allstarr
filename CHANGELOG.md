@@ -91,6 +91,7 @@
 - A song from a service that wants a new sign-in plays from your other services. Extensions like Amazon Music and Tidal ask for one now and then, and until they had it, a song you picked from them could fail even though Apple Music or Deezer had it too. A copy that's already saved plays without the sign-in as well.
 - A remix with a guest doesn't play your copy of the original any more. "bad guy" with Justin Bieber started the one without him if that's the one in your library. A song on the same album still counts as yours, also when your file leaves the guest out.
 - Songs start on the first try in iPhone apps like Finer. Those apps ask for a song's size before they play it. Some services only know it once the whole song is there, and sometimes one service gave the size and another one the song, so the app gave up and you had to press play again.
+- You can drag through a song the first time you play it. While Apple Music is still sending a song, the file doesn't say how long it is. Allstarr fills that in for your other services and skipped Apple's, so apps like Finer saw a song of 0 seconds and wouldn't seek until the next play.
 - An artist from one of your services shows the songs you own as your own, each one once and without `[A]`.
 - An album you own a part of stays in one piece. Deezer's songs came without a disc number, so some apps moved your own song to a second disc. Deezer albums with two discs are in order now, too.
 - Open an album straight from your search results, and its missing songs are there the first time.

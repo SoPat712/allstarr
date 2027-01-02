@@ -161,6 +161,30 @@ public sealed partial class ProviderStreamOpenerTests
         gateway.VerifyAll();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SongStillBeingMadeGetsItsLengthEvenWhenItsSourceWillServeRanges(bool download)
+    {
+        using var source = new ProgressiveAudioTail(Flac(), false);
+        source.Completion.SetResult();
+        using var upstream = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(source) };
+        upstream.Headers.Add("X-Allstarr-Duration-Seconds", "2.5");
+        var context = _context with { IsOriginalDownload = download };
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.OpenStreamAsync(context, "deezer", "42", ProviderAudioQuality.Any, null, false))
+            .ReturnsAsync(new ProtocolProviderStream(upstream, Lease(), "deezer", "42"));
+
+        var result = await new ProviderStreamOpener(gateway.Object, new ProtocolStreamingResponseAdapter())
+            .OpenAsync(new DefaultHttpContext(), context, "deezer", "42", ProviderAudioQuality.Any);
+        using var output = new MemoryStream();
+        await Assert.IsType<FileStreamResult>(result).FileStream.CopyToAsync(output);
+        var delivered = output.ToArray();
+
+        Assert.Equal(120000UL, BinaryPrimitives.ReadUInt64BigEndian(delivered.AsSpan(18, 8)) & ((1UL << 36) - 1));
+        Assert.Equal(Flac()[26..], delivered[26..]);
+    }
+
     [Fact]
     public void MappingRetainsSubsecondDurationWithoutChangingSongWireShape()
     {
