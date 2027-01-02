@@ -211,13 +211,13 @@ public sealed partial class LibraryDuplicates
     private static int? Disc(string path)
     {
         var match = DiscPattern().Match(path);
-        return match.Success ? int.Parse(match.Groups["disc"].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+        return int.TryParse(match.Groups["disc"].Value, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
     }
 
     private static int? TrackNumber(string path)
     {
         var match = TrackPattern().Match(FileName(path));
-        return match.Success ? int.Parse(match.Groups["track"].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+        return int.TryParse(match.Groups["track"].Value, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
     }
 
     private static string Normalize(string path) => path.Replace('\\', '/').TrimEnd('/');

@@ -213,6 +213,7 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
     [InlineData("Song", "Album", "/m/A/Album/01 Song.flac", "Song", "Live at the Hall", "/m/A/Live/01 Song.flac", "version")]
     [InlineData("Song, Part II", "Album", "/m/A/Album/02 a.flac", "Song, Part III", "Album 2", "/m/A/Album 2/03 b.flac", "part")]
     [InlineData("Song", "Album", "/m/A/Album/Disc 1/01 Song.flac", "Song", "Album", "/m/A/Album/Disc 2/01 Song.flac", "disc")]
+    [InlineData("Song", "Album", "/m/A/Album/Disc 99999999999999999999/01 Song.flac", "Song", "Album", "/m/A/Album/Disc 2/01 Song.flac", null)]
     [InlineData("Intro", "Album", "/m/A/Album/01 Intro.flac", "Intro", "Album", "/m/A/Album/09 Intro.flac", "track")]
     [InlineData("Song", "Album", "/music/A/Album/01 Song.flac", "Song", "Album", "/mnt/share/A/Album/01 Song.flac", "same-file")]
     public void CopiesAreKeptApartByWhatMakesThemDifferent(string titleA, string albumA, string pathA, string titleB, string albumB, string pathB, string? veto)

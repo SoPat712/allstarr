@@ -33,6 +33,11 @@ public sealed class ListeningStatsTests : IAsyncLifetime
     }
 
     [Fact]
+    public void AnArtistNameHoldingTheInternalMarkersIsSplitLikeAnyOther() =>
+        Assert.Equal(["Tyler, The Creator", "7", "Guest"],
+            ListeningStatsService.SplitArtistNames("Tyler, The Creator, \u00017\u0002, Guest", ["Tyler, The Creator"]));
+
+    [Fact]
     public async Task CleanOnlyRecapRechecksPolicyBeforeReturningCachedHistory()
     {
         var filter = "All";

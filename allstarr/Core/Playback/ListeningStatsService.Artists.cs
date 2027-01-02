@@ -255,9 +255,10 @@ public sealed partial class ListeningStatsService
         });
     }
 
-    private static string[] SplitArtistNames(string? value, IReadOnlyList<string> known)
+    internal static string[] SplitArtistNames(string? value, IReadOnlyList<string> known)
     {
-        var protectedText = value ?? "";
+        // The two characters mark the known names below, so a name can't bring its own.
+        var protectedText = (value ?? "").Replace("\u0001", "", StringComparison.Ordinal).Replace("\u0002", "", StringComparison.Ordinal);
         for (var index = 0; index < known.Count; index++)
             protectedText = protectedText.Replace(known[index], $"\u0001{index}\u0002", StringComparison.OrdinalIgnoreCase);
         return CombinedNames().Split(protectedText)
