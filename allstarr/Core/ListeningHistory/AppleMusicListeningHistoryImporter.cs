@@ -25,6 +25,9 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
     private const int MaximumRecordLength = 1024 * 1024;
     // 200 MB of text. A listener with 200,000 plays needs about a tenth of it.
     private const long MaximumKeptCharacters = 100_000_000;
+    // What an entry costs besides its text, in characters, so that empty ones count too.
+    private const int EntryCost = 32;
+    private const int SetCost = 128;
 
     public string Format => "apple-music-play-activity";
     public string SourceName => "Apple Music";
@@ -286,7 +289,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
                 var trackId = idColumn >= 0 && idColumn < record.Length ? AppleId(record[idColumn]) : null;
                 var day = record[dateColumn].Trim();
                 if (!_days.TryGetValue(day, out var rows)) _days[day] = rows = [];
-                budget.Keep(description.Length);
+                budget.Keep(description.Length + hours.Count * 8);
                 rows.Add((hours, description, trackId));
                 // "Artist - Title": the title is whatever follows the last separator that leaves a known song.
                 var separator = description.IndexOf(" - ", StringComparison.Ordinal);
@@ -294,7 +297,11 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
                 {
                     budget.Keep(description.Length);
                     var title = description[(separator + 3)..];
-                    if (!_artistsByTitle.TryGetValue(title, out var artists)) _artistsByTitle[title] = artists = new(StringComparer.Ordinal);
+                    if (!_artistsByTitle.TryGetValue(title, out var artists))
+                    {
+                        budget.Keep(SetCost);
+                        _artistsByTitle[title] = artists = new(StringComparer.Ordinal);
+                    }
                     artists.Add(description[..separator]);
                     separator = description.IndexOf(" - ", separator + 3, StringComparison.Ordinal);
                 }
@@ -310,7 +317,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
                 var artist = Text(track, "Artist");
                 if (title == null || artist == null) continue;
                 var album = Text(track, "Album") ?? "";
-                budget.Keep(title.Length + artist.Length + album.Length);
+                budget.Keep(title.Length + artist.Length + album.Length + SetCost);
                 var id = track.TryGetProperty("Apple Music Track Identifier", out var value)
                     ? AppleId(value.ValueKind == JsonValueKind.Number ? value.GetRawText() : value.ValueKind == JsonValueKind.String ? value.GetString() : null)
                     : null;
@@ -392,7 +399,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
 
         public void Keep(long characters)
         {
-            if ((_kept += characters) > MaximumKeptCharacters) throw ArchiveLimit();
+            if ((_kept += characters + EntryCost) > MaximumKeptCharacters) throw ArchiveLimit();
         }
     }
 }

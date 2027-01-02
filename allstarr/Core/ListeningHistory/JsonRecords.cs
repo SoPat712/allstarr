@@ -12,6 +12,7 @@ internal sealed class JsonRecords(Stream source, string? field = null)
 {
     // A page of a Last.fm export holds up to a thousand plays and is the largest record there is.
     public const int MaximumRecordBytes = 8 * 1024 * 1024;
+    private const int MaximumHeaderFields = 64;
     private static ReadOnlySpan<byte> ByteOrderMark => [0xEF, 0xBB, 0xBF];
 
     private readonly Dictionary<string, string?> _header = new(StringComparer.Ordinal);
@@ -111,6 +112,6 @@ internal sealed class JsonRecords(Stream source, string? field = null)
         if (reader.CurrentDepth != 1) return;
         if (reader.TokenType == JsonTokenType.PropertyName) _name = reader.GetString();
         else if (reader.TokenType == JsonTokenType.StartArray && _name == field) Found = _inRecords = true;
-        else if (reader.TokenType == JsonTokenType.String) _header[_name!] = reader.GetString();
+        else if (reader.TokenType == JsonTokenType.String && _header.Count < MaximumHeaderFields) _header[_name!] = reader.GetString();
     }
 }

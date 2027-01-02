@@ -227,6 +227,9 @@ public sealed class ListeningHistoryImportService(
     IPlatformClock clock,
     DurableJobQueue jobs)
 {
+    // A scan keeps a large part of the file in memory, so there is one at a time.
+    private readonly SemaphoreSlim _scanning = new(1, 1);
+
     public async Task<ListeningHistoryImportPreviewResult> PreviewAsync(
         IntelligenceScope scope,
         string displayFileName,
@@ -273,11 +276,17 @@ public sealed class ListeningHistoryImportService(
                 ? (DateTimeOffset?)null
                 : IntelligencePolicyService.RetentionCutoff(previewedAt, retentionDays.Value);
             var accumulator = new PreviewAccumulator(factory, scope, retentionCutoff);
-            var scan = await importers.ScanAsync(
-                () => artifacts.OpenRead(importId),
-                new(previewedAt, options.MaximumRows),
-                accumulator.AddAsync,
-                cancellationToken);
+            ListeningHistoryImportScan scan;
+            await _scanning.WaitAsync(cancellationToken);
+            try
+            {
+                scan = await importers.ScanAsync(
+                    () => artifacts.OpenRead(importId),
+                    new(previewedAt, options.MaximumRows),
+                    accumulator.AddAsync,
+                    cancellationToken);
+            }
+            finally { _scanning.Release(); }
             await accumulator.FlushAsync(cancellationToken);
             var preview = new ListeningHistoryImportPreview(
                 scan.Format,
