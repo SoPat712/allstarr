@@ -233,9 +233,9 @@ public partial class JellyfinController
                 httpRequestException.StatusCode.Value);
             _logger.LogDebug(ex, "Detailed streaming failure for external song {Provider}:{ExternalId}", provider, externalId);
         }
-        else if (ex is ProviderAudioProfileException or ProviderAudioOffsetException)
+        else if (ex is ProviderAudioProfileException or ProviderAudioOffsetException or FileNotFoundException)
         {
-            _logger.LogWarning("The app can't be sent {Provider}:{ExternalId} the way it asked for it: {Reason}", provider, externalId, ex.Message);
+            _logger.LogWarning("The app can't be sent {Provider}:{ExternalId}: {Reason}", provider, externalId, ex.Message);
         }
         else
         {
@@ -250,6 +250,9 @@ public partial class JellyfinController
     internal static (int statusCode, string errorMessage) MapExternalStreamException(Exception ex)
     {
         if (ex is LocalCapacityException busy) return (503, busy.SafeMessage);
+
+        // Gone from its service, or the service was removed. A 5xx would have apps try it again.
+        if (ex is FileNotFoundException) return (StatusCodes.Status404NotFound, "External track not found");
 
         if (ex is ProviderAudioOffsetException offset) return ((int)offset.StatusCode, offset.Message);
 

@@ -115,6 +115,14 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public void ExternalStream_OfASongThatIsGoneIsNotFoundInBothKindsOfApps()
+    {
+        var error = new FileNotFoundException("The requested song was not found.");
+        Assert.Equal(404, allstarr.Controllers.JellyfinController.MapExternalStreamException(error).statusCode);
+        Assert.Equal(404, allstarr.Filters.SubsonicExceptionFilter.Map(error).StatusCode);
+    }
+
+    [Fact]
     public void ExternalStream_RangeFailuresExplainTheUnavailablePositionWithoutLeakingProviderText()
     {
         var error = new HttpRequestException("raw signed secret", null, HttpStatusCode.RequestedRangeNotSatisfiable);
