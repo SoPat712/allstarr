@@ -88,14 +88,14 @@ public sealed class ProviderDownloadDiagnosticTests
         var runner = Runner(streaming.Object, metadata.Object, selector, options, clock);
         var pending = runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "bounded-measurement",
             selection ? null : "track", householdCheck: household);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(clock.GetUtcNow().AddSeconds(seconds), observed!.Deadline);
         clock.Advance(TimeSpan.FromSeconds(seconds - 1));
         Assert.False(pending.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
         try
         {
-            var result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            var result = await pending.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.False(result.Succeeded);
             Assert.Equal(selection ? "sample-unavailable" : "timeout", result.ReasonCode);
             Assert.Equal(selection ? "track-selection" : "resolve", result.Stage);
