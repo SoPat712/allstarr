@@ -39,6 +39,8 @@ public partial class SubsonicController
                 ? await RelayMutation($"rest/{method}", parameters) : null;
         }
         if (CurrentProtocolContext.Actor == null) return _responseBuilder.CreateError(format, 50, "Playlist is not available to this user");
+        if (ids.Count > WritablePlaylistMembership.MaximumSongsPerChange)
+            return _responseBuilder.CreateError(format, 0, WritablePlaylistMembership.TooManySongs);
         if (!string.IsNullOrWhiteSpace(id) && WritablePlaylistMembership.HasProviderIds(ids) &&
             (await ReadOwnPlaylistAsync(id, parameters, format)).Refusal is { } early) return early;
         var named = method == "deletePlaylist" ? [] : await WritablePlaylists.ResolveAsync(CurrentProtocolContext, ids, HttpContext.RequestAborted);

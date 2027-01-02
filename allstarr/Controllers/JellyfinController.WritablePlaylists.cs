@@ -208,6 +208,7 @@ public partial class JellyfinController
         if (saved == null && !WritablePlaylistMembership.HasProviderIds(ids))
             return id != originalId ? await RelayCurrentRequestAsync(path) : null;
         if (protocol.Actor == null) return StatusCode(StatusCodes.Status403Forbidden);
+        if (ids.Length > WritablePlaylistMembership.MaximumSongsPerChange) return BadRequest(new { error = WritablePlaylistMembership.TooManySongs });
         var token = HttpContext.RequestAborted;
         if (id != null)
         {

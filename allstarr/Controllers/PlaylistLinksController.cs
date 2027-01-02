@@ -782,6 +782,14 @@ public sealed partial class PlaylistLinksController(
         });
     }
 
+    // A listener's update can use the household's account at the service, so it isn't repeated right away.
+    private ObjectResult? TooSoon(AdminAuthSession session, Guid id) => session.IsAdministrator || orchestration.MayUpdateByHand(id) ? null
+        : StatusCode(StatusCodes.Status429TooManyRequests, new
+        {
+            error = "This playlist was refreshed less than two minutes ago. Try again in a moment.",
+            code = "updated_recently"
+        });
+
     [HttpPost("{id:guid}/refresh")]
     public async Task<IActionResult> Refresh(Guid id, CancellationToken cancellationToken)
     {
@@ -790,13 +798,7 @@ public sealed partial class PlaylistLinksController(
             var link = await LoadScopedLink(session, id, cancellationToken);
             if (link.ImportMode == PlaylistImportMode.OneTime)
                 return Conflict(new { error = "This was imported once and does not refresh from the source." });
-            // A listener's update can use the household's account at the service, so it isn't repeated right away.
-            if (!session.IsAdministrator && !orchestration.MayUpdateByHand(id))
-                return StatusCode(StatusCodes.Status429TooManyRequests, new
-                {
-                    error = "This playlist was refreshed less than two minutes ago. Try again in a moment.",
-                    code = "updated_recently"
-                });
+            if (TooSoon(session, id) is { } refused) return refused;
             var context = await CreateExecutionAsync(session, cancellationToken);
             var refreshed = await orchestration.RefreshAsync(context, id, cancellationToken: cancellationToken);
             var preview = await playlists.ReadPreviewAsync(context, id, refreshed.SnapshotId, cancellationToken);
@@ -892,6 +894,7 @@ public sealed partial class PlaylistLinksController(
             if (!link.Enabled) return Conflict(new { error = "The playlist is paused. Resume it before running." });
             var generation = request?.Generation ?? clock.UtcNow.UtcTicks;
             if (generation <= 0) return BadRequest(new { error = "Generation must be positive" });
+            if (request?.SnapshotId == null && TooSoon(session, id) is { } refused) return refused;
             if (link.ImportMode == PlaylistImportMode.OneTime && request?.SnapshotId is { } requestedSnapshot)
             {
                 await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);

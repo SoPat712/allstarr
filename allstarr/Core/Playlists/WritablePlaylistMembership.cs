@@ -36,7 +36,8 @@ public sealed partial class WritablePlaylistMembership(
     ILibraryIndexService library)
 {
     private const string ResourceKind = "playlist-membership";
-    private const int MaximumSongsPerChange = 10_000;
+    public const int MaximumSongsPerChange = 10_000;
+    public const string TooManySongs = "A playlist change can name 10000 songs at most.";
     private const int KeptVersions = 2;
     private readonly SemaphoreSlim _writer = new(1, 1);
 
@@ -159,7 +160,7 @@ public sealed partial class WritablePlaylistMembership(
     public async Task<IReadOnlyList<WritablePlaylistMember>> ResolveAsync(ProtocolExecutionContext context,
         IReadOnlyList<string> itemIds, CancellationToken cancellationToken)
     {
-        if (itemIds.Count > MaximumSongsPerChange) throw new ArgumentException($"A playlist change can name {MaximumSongsPerChange} songs at most.");
+        if (itemIds.Count > MaximumSongsPerChange) throw new ArgumentException(TooManySongs);
         var result = new List<WritablePlaylistMember>();
         var resolved = new Dictionary<string, (string Id, Song? Song)>(StringComparer.Ordinal);
         foreach (var id in itemIds)
