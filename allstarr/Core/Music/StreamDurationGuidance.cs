@@ -27,7 +27,7 @@ internal static class StreamDurationGuidance
         if (container is not ("flac" or "mp3" or "mp4" or "m4a")) return;
         var original = routed.Response.Content;
         var replacement = new GuidedContent(new DeferredGuidanceStream(original, cancellationToken =>
-            PrepareAsync(original, routed, container, metadata, selected, cancellationToken),
+            PrepareAsync(original, routed, container, metadata, selected, keepsSourceBytes, cancellationToken),
             length => routed.FileFacts.Size = routed.FileFacts.DeliveredSize = length));
         foreach (var header in original.Headers)
             replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
@@ -42,7 +42,7 @@ internal static class StreamDurationGuidance
     }
 
     private static async Task<PreparedAudio> PrepareAsync(HttpContent original, ProtocolProviderStream routed, string container,
-        Func<Task<Song?>> metadata, Action<string>? selected, CancellationToken cancellationToken)
+        Func<Task<Song?>> metadata, Action<string>? selected, bool keepsSourceBytes, CancellationToken cancellationToken)
     {
         var source = await original.ReadAsStreamAsync(cancellationToken);
         using var prefix = new MemoryStream();
@@ -117,6 +117,7 @@ internal static class StreamDurationGuidance
                 selected?.Invoke($"{(container == "m4a" ? "mp4" : container)}-duration");
             }
         }
+        if (keepsSourceBytes) skip = 0;
         return new(new PrefetchedStream(source, original, prepared.AsMemory(skip)), skip);
     }
 
