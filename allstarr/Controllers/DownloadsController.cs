@@ -14,7 +14,6 @@ using allstarr.Core.Settings;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using System.Globalization;
 
 namespace allstarr.Controllers;
 
@@ -409,69 +408,6 @@ public partial class DownloadsController : ControllerBase
         {
             _logger.LogError(exception, "Failed to download {Storage} file: {Path}", storage, path);
             return StatusCode(500, new { error = "Failed to download file" });
-        }
-    }
-
-    [HttpGet("downloads/all")]
-    public async Task<IActionResult> DownloadAllFiles([FromQuery] string storage = "kept")
-    {
-        try
-        {
-            var roots = ResolveListRoots(storage);
-            var allFiles = roots.SelectMany(root => EnumerateFiles(root.Path).Select(path => (root, path))).ToArray();
-            if (await RequiresCleanAsync(HttpContext.RequestAborted))
-            {
-                var ownership = await LoadOwnershipAsync(allFiles.Select(item => item.path), HttpContext.RequestAborted);
-                allFiles = allFiles.Where(item => VerifiedClean(ownership.GetValueOrDefault(Path.GetFullPath(item.path)))).ToArray();
-            }
-            var imported = await LoadImportedRecordsAsync(storage, HttpContext.RequestAborted);
-            if (allFiles.Length == 0 && imported.Length == 0) return NotFound(new { error = "No audio files found" });
-
-            var memoryStream = new MemoryStream();
-            using (var archive = new System.IO.Compression.ZipArchive(memoryStream, System.IO.Compression.ZipArchiveMode.Create, true))
-            {
-                var addedEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var includeRootPrefix = allFiles.Select(item => item.root.Key).Distinct().Count() > 1;
-                foreach (var (root, filePath) in allFiles)
-                {
-                    var prefix = includeRootPrefix ? $"{root.Key}/" : string.Empty;
-                    var relativePath = prefix + Path.GetRelativePath(root.Path, filePath).Replace('\\', '/');
-                    await AddFileToArchiveAsync(archive, filePath, relativePath, addedEntries);
-                    var sidecarPath = await EnsureLyricsSidecarIfPossibleAsync(filePath, HttpContext.RequestAborted);
-                    if (System.IO.File.Exists(sidecarPath))
-                    {
-                        var sidecarRelativePath = prefix + Path.GetRelativePath(root.Path, sidecarPath).Replace('\\', '/');
-                        await AddFileToArchiveAsync(archive, sidecarPath, sidecarRelativePath, addedEntries);
-                    }
-                }
-                var placement = imported.Length == 0 ? null :
-                    HttpContext.RequestServices.GetRequiredService<FilePlacementService>();
-                foreach (var item in imported)
-                {
-                    var record = EfManagedFileOwnershipStore.Map(item.File)!;
-                    await using var input = placement!.OpenOwnedPlaybackRead(record, HttpContext.RequestAborted);
-                    var leaf = Path.GetFileName(record.CanonicalPath).Replace('\\', '_');
-                    var entry = archive.CreateEntry($"imported/{record.Id:N}/{leaf}");
-                    await using var output = entry.Open();
-                    await input.CopyToAsync(output, HttpContext.RequestAborted);
-                }
-            }
-            memoryStream.Position = 0;
-            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-            return File(memoryStream, "application/zip", $"allstarr_{NormalizeStorage(storage)}_{timestamp}.zip");
-        }
-        catch (ArgumentException exception)
-        {
-            return BadRequest(new { error = exception.Message });
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return Conflict(new { error = "A file is missing or changed. Restore its mounted folder and retry the download." });
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "Failed to create {Storage} download archive", storage);
-            return StatusCode(500, new { error = "Failed to create download archive" });
         }
     }
 
@@ -875,8 +811,8 @@ public partial class DownloadsController : ControllerBase
         var archiveStream = new MemoryStream();
         using (var archive = new System.IO.Compression.ZipArchive(archiveStream, System.IO.Compression.ZipArchiveMode.Create, true))
         {
-            await AddFileToArchiveAsync(archive, audioFilePath, Path.GetFileName(audioFilePath), null);
-            await AddFileToArchiveAsync(archive, sidecarPath, Path.GetFileName(sidecarPath), null);
+            await AddFileToArchiveAsync(archive, audioFilePath, Path.GetFileName(audioFilePath));
+            await AddFileToArchiveAsync(archive, sidecarPath, Path.GetFileName(sidecarPath));
         }
         archiveStream.Position = 0;
         return File(archiveStream, "application/zip", $"{Path.GetFileNameWithoutExtension(fileName)}.zip");
@@ -885,10 +821,8 @@ public partial class DownloadsController : ControllerBase
     private static async Task AddFileToArchiveAsync(
         System.IO.Compression.ZipArchive archive,
         string filePath,
-        string entryPath,
-        HashSet<string>? addedEntries)
+        string entryPath)
     {
-        if (addedEntries != null && !addedEntries.Add(entryPath)) return;
         var entry = archive.CreateEntry(entryPath, System.IO.Compression.CompressionLevel.NoCompression);
         await using var entryStream = entry.Open();
         await using var fileStream = System.IO.File.OpenRead(filePath);

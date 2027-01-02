@@ -334,15 +334,9 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var download = Assert.IsType<FileStreamResult>(await controller.DownloadFile(reference));
         using (var read = new StreamReader(download.FileStream)) Assert.Equal("original fixture bytes", await read.ReadToEndAsync());
         Assert.IsType<ConflictObjectResult>(await controller.DeleteDownload(reference));
-        var all = Assert.IsType<FileStreamResult>(await controller.DownloadAllFiles());
-        using (all.FileStream)
-        using (var archive = new System.IO.Compression.ZipArchive(all.FileStream, System.IO.Compression.ZipArchiveMode.Read))
-        using (var read = new StreamReader(Assert.Single(archive.Entries).Open()))
-            Assert.Equal("original fixture bytes", await read.ReadToEndAsync());
         System.IO.File.Move(original, original + ".saved");
         await System.IO.File.WriteAllTextAsync(original, "replacement fixture bytes");
         Assert.IsType<ConflictObjectResult>(await controller.DownloadFile(reference));
-        Assert.IsType<ConflictObjectResult>(await controller.DownloadAllFiles());
         System.IO.File.Delete(original);
         System.IO.File.Move(original + ".saved", original);
         sidecars.VerifyNoOtherCalls();

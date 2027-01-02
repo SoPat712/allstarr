@@ -51,16 +51,13 @@ public class DownloadsControllerLyricsArchiveTests
             using var body = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(listing.Value));
             Assert.Equal(0, body.RootElement.GetProperty("count").GetInt32());
             Assert.IsType<NotFoundObjectResult>(await controller.DownloadFile("explicit.mp3", storage));
-            Assert.IsType<NotFoundObjectResult>(await controller.DownloadAllFiles(storage));
             Assert.True(File.Exists(Path.Combine(directory, "explicit.mp3")));
         }
         finally { DeleteTestRoot(root); }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SpicyLyricsCannotEnterGeneratedSingleOrBulkExports(bool bulk)
+    [Fact]
+    public async Task SpicyLyricsCannotEnterADownload()
     {
         var root = CreateTestRoot();
         var downloads = Path.Combine(root, "downloads");
@@ -89,16 +86,9 @@ public class DownloadsControllerLyricsArchiveTests
             controller.HttpContext.Items[allstarr.Core.Protocols.ProtocolExecutionContextFactory.HttpContextItemKey] = new allstarr.Core.Protocols.ProtocolExecutionContext(
                 allstarr.Core.Protocols.ProtocolKind.Jellyfin, "backend", "principal", new allstarr.Core.Identity.AllstarrPrincipal(Guid.NewGuid(), "jellyfin", "backend", "principal", "Listener", false),
                 "export", DateTimeOffset.UtcNow.AddMinutes(1), default);
-            var response = bulk ? await controller.DownloadAllFiles() : await controller.DownloadFile("Artist/track.flac");
-            var file = Assert.IsType<FileStreamResult>(response);
-            using var stream = file.FileStream;
-            if (bulk)
-            {
-                var entries = ReadArchiveEntries(stream);
-                Assert.Contains(entries, name => name.EndsWith("track.flac", StringComparison.Ordinal));
-                Assert.DoesNotContain(entries, name => name.EndsWith(".lrc", StringComparison.Ordinal));
-            }
-            else Assert.NotEqual("application/zip", file.ContentType);
+            var file = Assert.IsType<FileStreamResult>(await controller.DownloadFile("Artist/track.flac"));
+            await using var stream = file.FileStream;
+            Assert.NotEqual("application/zip", file.ContentType);
             Assert.False(File.Exists(Path.ChangeExtension(audio, ".lrc")));
             resolver.VerifyAll();
         }
@@ -129,36 +119,6 @@ public class DownloadsControllerLyricsArchiveTests
             var entries = ReadArchiveEntries(fileResult.FileStream);
             Assert.Contains("track.mp3", entries);
             Assert.Contains("track.lrc", entries);
-        }
-        finally
-        {
-            DeleteTestRoot(testRoot);
-        }
-    }
-
-    [Fact]
-    public async Task DownloadAllFiles_BackfillsLyricsSidecarsIntoArchive()
-    {
-        var testRoot = CreateTestRoot();
-        var downloadsRoot = Path.Combine(testRoot, "downloads");
-        var artistDir = Path.Combine(downloadsRoot, "kept", "Artist", "Album");
-        var audioPath = Path.Combine(artistDir, "01 - track.mp3");
-
-        Directory.CreateDirectory(artistDir);
-        await File.WriteAllTextAsync(audioPath, "audio-data");
-
-        try
-        {
-            var controller = CreateController(downloadsRoot, new FakeKeptLyricsSidecarService(createSidecar: true));
-
-            var result = await controller.DownloadAllFiles();
-
-            var fileResult = Assert.IsType<FileStreamResult>(result);
-            Assert.Equal("application/zip", fileResult.ContentType);
-
-            var entries = ReadArchiveEntries(fileResult.FileStream);
-            Assert.Contains(Path.Combine("Artist", "Album", "01 - track.mp3").Replace('\\', '/'), entries);
-            Assert.Contains(Path.Combine("Artist", "Album", "01 - track.lrc").Replace('\\', '/'), entries);
         }
         finally
         {
