@@ -65,20 +65,26 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
                 "The ListenBrainz history file is not valid UTF-8.",
                 exception);
         }
+        // Another service's export can be one long line, or more lines than ListenBrainz has plays.
+        catch (ListeningHistoryImportException) when (!tally.Recognized) { }
     }
 
     private static async Task ScanLinesAsync(Stream source, ListeningHistoryImportTally tally, CancellationToken cancellationToken)
     {
-        using var reader = new StreamReader(source, StrictUtf8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        // A line is only complete once all of it is in memory, so what was read since the last one is counted as it comes in.
+        long sinceLastLine = 0;
+        var lines = new CountingStream(source, bytes =>
+        {
+            if ((sinceLastLine += bytes) > MaximumLineCharacters * 4) throw LineTooLong();
+        });
+        using var reader = new StreamReader(lines, StrictUtf8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            sinceLastLine = 0;
             if (string.IsNullOrWhiteSpace(line)) continue;
             tally.CountRow();
-            if (line.Length > MaximumLineCharacters)
-                throw new ListeningHistoryImportException(
-                    "history_import_line_limit",
-                    $"A ListenBrainz row exceeds the {MaximumLineCharacters} character limit.");
+            if (line.Length > MaximumLineCharacters) throw LineTooLong();
 
             JsonDocument document;
             try
@@ -221,6 +227,10 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
         }
         return listens;
     }
+
+    private static ListeningHistoryImportException LineTooLong() => new(
+        "history_import_line_limit",
+        $"A ListenBrainz row exceeds the {MaximumLineCharacters} character limit.");
 
     private static ListeningHistoryImportException ArchiveInvalid() => new(
         "history_import_archive_invalid",

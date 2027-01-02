@@ -18,33 +18,23 @@ public sealed class MalojaListeningHistoryImporter : IListeningHistoryImporter
         Func<ListeningHistoryImportRow, CancellationToken, ValueTask>? onRow = null,
         CancellationToken cancellationToken = default)
     {
-        JsonDocument document;
+        var scrobbles = new JsonRecords(source, "scrobbles");
+        var tally = new ListeningHistoryImportTally(context, onRow);
         try
         {
-            document = await JsonDocument.ParseAsync(
-                source,
-                new JsonDocumentOptions { MaxDepth = 16 },
-                cancellationToken);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("scrobbles", out var scrobbles) || scrobbles.ValueKind != JsonValueKind.Array)
-                return null;
-            var tally = new ListeningHistoryImportTally(context, onRow);
-            foreach (var element in scrobbles.EnumerateArray())
+            await foreach (var element in scrobbles.ReadAsync(cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 tally.CountRow();
                 if (Parse(element, tally) is { } row) await tally.AddAsync(row, cancellationToken);
             }
-            return tally.ToScan(Format);
         }
+        catch (JsonException exception)
+        {
+            if (tally.Rows == 0) return null;
+            throw new ListeningHistoryImportException("history_import_json_invalid", "The Maloja export contains invalid JSON.", exception);
+        }
+        return scrobbles.Found ? tally.ToScan(Format) : null;
     }
 
     private static ListeningHistoryImportRow? Parse(JsonElement element, ListeningHistoryImportTally tally)

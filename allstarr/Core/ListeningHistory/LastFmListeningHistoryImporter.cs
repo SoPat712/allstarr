@@ -7,7 +7,6 @@ namespace allstarr.Core.ListeningHistory;
 public sealed class LastFmListeningHistoryImporter : IListeningHistoryImporter
 {
     public const string ImporterRevision = "lastfm-recent-tracks-v1";
-    private static readonly JsonSerializerOptions JsonOptions = new() { MaxDepth = 16 };
 
     public string Format => "lastfm-recent-tracks";
     public string SourceName => "Last.fm";
@@ -22,8 +21,7 @@ public sealed class LastFmListeningHistoryImporter : IListeningHistoryImporter
         var tally = new ListeningHistoryImportTally(context, onRow);
         try
         {
-            await foreach (var page in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(
-                               source, JsonOptions, cancellationToken).ConfigureAwait(false))
+            await foreach (var page in new JsonRecords(source).ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (page.ValueKind != JsonValueKind.Object ||

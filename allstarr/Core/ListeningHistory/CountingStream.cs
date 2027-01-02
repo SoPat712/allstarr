@@ -3,10 +3,10 @@ using allstarr.Services.Common;
 namespace allstarr.Core.ListeningHistory;
 
 /// <summary>
-/// A file inside an uploaded zip. Every read is reported to <paramref name="unpacked"/>, which throws once the archive
-/// has unpacked to more than the importer allows, because the size the zip gives for a file can be wrong.
+/// Reports every read to <paramref name="counted"/>, which throws once an importer has read more than it allows. The size
+/// a zip gives for a file can be wrong, and a line has no size until it ends.
 /// </summary>
-internal sealed class ArchiveEntryStream(Stream source, Action<int> unpacked) : ReadOnlyStream
+internal sealed class CountingStream(Stream source, Action<int> counted) : ReadOnlyStream
 {
     public override bool CanRead => source.CanRead;
 
@@ -25,7 +25,7 @@ internal sealed class ArchiveEntryStream(Stream source, Action<int> unpacked) : 
 
     private int Report(int read)
     {
-        unpacked(read);
+        counted(read);
         return read;
     }
 }

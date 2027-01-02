@@ -94,7 +94,6 @@ public abstract class JsonArrayListeningHistoryImporter : IListeningHistoryImpor
 {
     private const int MaximumArchiveEntries = 4096;
     private const long MaximumExpandedBytes = 1024L * 1024 * 1024;
-    private static readonly JsonSerializerOptions JsonOptions = new() { MaxDepth = 16 };
 
     public abstract string Format { get; }
     public abstract string SourceName { get; }
@@ -116,9 +115,13 @@ public abstract class JsonArrayListeningHistoryImporter : IListeningHistoryImpor
                 var entries = archive.Entries.Where(entry => WantsEntry(entry.Name))
                     .OrderBy(entry => entry.FullName, StringComparer.Ordinal).ToArray();
                 if (entries.Length == 0 || entries.Sum(entry => Math.Max(0, entry.Length)) > MaximumExpandedBytes) return null;
+                long unpacked = 0;
                 foreach (var entry in entries)
                 {
-                    await using var stream = entry.Open();
+                    await using var stream = new CountingStream(entry.Open(), bytes =>
+                    {
+                        if ((unpacked += bytes) > MaximumExpandedBytes) throw new InvalidDataException("The archive unpacks to more than allowed.");
+                    });
                     await ScanRowsAsync(stream, tally, cancellationToken);
                 }
             }
@@ -139,8 +142,7 @@ public abstract class JsonArrayListeningHistoryImporter : IListeningHistoryImpor
 
     private async Task ScanRowsAsync(Stream source, ListeningHistoryImportTally tally, CancellationToken cancellationToken)
     {
-        await foreach (var element in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(source, JsonOptions, cancellationToken)
-                           .ConfigureAwait(false))
+        await foreach (var element in new JsonRecords(source).ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
             tally.CountRow();

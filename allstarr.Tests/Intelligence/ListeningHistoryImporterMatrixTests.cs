@@ -89,6 +89,18 @@ public sealed class ListeningHistoryImporterMatrixTests
         Assert.Equal("history_import_row_limit", exception.Code);
     }
 
+    [Theory]
+    [MemberData(nameof(Formats))]
+    public async Task Scan_LeavesAlonePlayThatNeverEnds(string format)
+    {
+        byte[] endless = [.. "[{\"song\":\""u8, .. Enumerable.Repeat((byte)'a', 20 * 1024 * 1024)];
+        var source = new MemoryStream(endless);
+
+        Assert.Null(await Importer(format).ScanAsync(source, new(DateTimeOffset.UtcNow)));
+
+        Assert.InRange(source.Position, 1, 16 * 1024 * 1024 + 1);
+    }
+
     private static IListeningHistoryImporter Importer(string format) => format switch
     {
         "spotify-extended-streaming-history" => new SpotifyListeningHistoryImporter(),

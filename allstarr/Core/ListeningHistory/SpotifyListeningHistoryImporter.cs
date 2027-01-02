@@ -8,7 +8,6 @@ namespace allstarr.Core.ListeningHistory;
 public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
 {
     public const string ImporterRevision = "spotify-extended-streaming-history-v3";
-    private static readonly JsonSerializerOptions JsonOptions = new() { MaxDepth = 16 };
     private const long MaximumMillisecondsPlayed = 24L * 60 * 60 * 1000;
     private const int MaximumArchiveEntries = 1024;
     private const long MaximumExpandedBytes = 1024L * 1024 * 1024;
@@ -61,7 +60,7 @@ public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
             foreach (var entry in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await using var stream = new ArchiveEntryStream(entry.Open(), bytes =>
+                await using var stream = new CountingStream(entry.Open(), bytes =>
                 {
                     if ((unpacked += bytes) > MaximumExpandedBytes) throw ArchiveLimit();
                 });
@@ -82,8 +81,7 @@ public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
 
     private static async Task ScanRowsAsync(Stream source, ListeningHistoryImportTally tally, CancellationToken cancellationToken)
     {
-        await foreach (var element in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(
-                           source, JsonOptions, cancellationToken).ConfigureAwait(false))
+        await foreach (var element in new JsonRecords(source).ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
             tally.CountRow();

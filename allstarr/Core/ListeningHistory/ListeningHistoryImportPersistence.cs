@@ -253,6 +253,15 @@ public sealed class ListeningHistoryImportService(
                 $"Choose a history file up to {options.MaximumUploadBytes / (1024 * 1024)} MB.");
         var importId = Guid.CreateVersion7();
         var previewedAt = clock.UtcNow;
+        await using (var waitingDb = await factory.CreateDbContextAsync(cancellationToken))
+        {
+            var waiting = await waitingDb.ListeningHistoryImports.Where(item => item.OwnerUserId == scope.OwnerUserId &&
+                item.State == ListeningHistoryImportState.Previewed && item.ExpiresAt > previewedAt).SumAsync(item => item.SizeBytes, cancellationToken);
+            if (waiting + sizeBytes > 2 * options.MaximumUploadBytes)
+                throw new ListeningHistoryImportException(
+                    "history_import_waiting_limit",
+                    "Import or cancel the history files you already uploaded first.");
+        }
         try
         {
             var artifact = await artifacts.StageAsync(importId, content, sizeBytes, cancellationToken);

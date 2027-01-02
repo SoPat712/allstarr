@@ -21,44 +21,43 @@ public sealed class KoitoListeningHistoryImporter : IListeningHistoryImporter
         Func<ListeningHistoryImportRow, CancellationToken, ValueTask>? onRow = null,
         CancellationToken cancellationToken = default)
     {
-        JsonDocument document;
+        // Koito writes its version and the user before the listens.
+        var listens = new JsonRecords(source, "listens");
+        var tally = new ListeningHistoryImportTally(context, onRow);
+        string? sourceUserKey = null;
         try
         {
-            document = await JsonDocument.ParseAsync(
-                source,
-                new JsonDocumentOptions { MaxDepth = 16 },
-                cancellationToken);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.String ||
-                !root.TryGetProperty("listens", out var listens) || listens.ValueKind != JsonValueKind.Array)
-                return null;
-            if (version.GetString() != "1")
-                throw new ListeningHistoryImportException(
-                    "history_import_version_unsupported",
-                    "This Koito export version is not supported.");
-            if (!TryString(root, "user", 200, out var user))
-                throw new ListeningHistoryImportException(
-                    "history_import_schema_invalid",
-                    "The Koito export user is invalid.");
-
-            var tally = new ListeningHistoryImportTally(context, onRow);
-            var sourceUserKey = Hash(user ?? "koito-export");
-            foreach (var element in listens.EnumerateArray())
+            await foreach (var element in listens.ReadAsync(cancellationToken))
             {
+                if (listens.Header("version") == null) return null;
+                sourceUserKey ??= SourceUserKey(listens);
                 cancellationToken.ThrowIfCancellationRequested();
                 tally.CountRow();
                 if (Parse(element, sourceUserKey, tally) is { } row) await tally.AddAsync(row, cancellationToken);
             }
-            return tally.ToScan(Format);
         }
+        catch (JsonException exception)
+        {
+            if (tally.Rows == 0) return null;
+            throw new ListeningHistoryImportException("history_import_json_invalid", "The Koito export contains invalid JSON.", exception);
+        }
+        if (!listens.Found || listens.Header("version") == null) return null;
+        if (sourceUserKey == null) _ = SourceUserKey(listens);
+        return tally.ToScan(Format);
+    }
+
+    private static string SourceUserKey(JsonRecords export)
+    {
+        if (export.Header("version") != "1")
+            throw new ListeningHistoryImportException(
+                "history_import_version_unsupported",
+                "This Koito export version is not supported.");
+        var user = export.Header("user")?.Trim();
+        if (user != null && (user.Length > 200 || user.Any(char.IsControl)))
+            throw new ListeningHistoryImportException(
+                "history_import_schema_invalid",
+                "The Koito export user is invalid.");
+        return Hash(string.IsNullOrEmpty(user) ? "koito-export" : user);
     }
 
     private static ListeningHistoryImportRow? Parse(JsonElement element, string sourceUserKey, ListeningHistoryImportTally tally)

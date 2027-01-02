@@ -275,6 +275,21 @@ public sealed partial class ListeningHistoryImportIntegrationTests : IAsyncLifet
     }
 
     [Fact]
+    public async Task UploadsNobodyImportedLeaveRoomForOnlyTwoOfTheLargestFiles()
+    {
+        var service = new ListeningHistoryImportService(_factory, _importers, _artifacts, _importOptions, _clock, _jobs);
+        var waiting = await PreviewAsync(service, "Song", "7777777777777777777777");
+        await using (var db = await _factory.CreateDbContextAsync())
+            await db.ListeningHistoryImports.ExecuteUpdateAsync(set => set.SetProperty(item => item.SizeBytes, 2 * _importOptions.MaximumUploadBytes));
+
+        var refused = await Assert.ThrowsAsync<ListeningHistoryImportException>(() => PreviewAsync(service, "Other", "8888888888888888888888"));
+
+        Assert.Equal("history_import_waiting_limit", refused.Code);
+        _clock.UtcNow += TimeSpan.FromHours(_importOptions.PreviewLifetimeHours);
+        Assert.NotEqual(waiting.ImportId, (await PreviewAsync(service, "Other", "8888888888888888888888")).ImportId);
+    }
+
+    [Fact]
     public async Task PreviewRejectsSpotifyVideoHistoryBeforeSavingAnImport()
     {
         var service = new ListeningHistoryImportService(

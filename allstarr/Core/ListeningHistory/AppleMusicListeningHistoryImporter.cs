@@ -108,7 +108,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         }
     }
 
-    private static ArchiveEntryStream Open(ZipArchiveEntry entry, Budget budget)
+    private static CountingStream Open(ZipArchiveEntry entry, Budget budget)
     {
         if (entry.Length is < 0 or > MaximumEntryBytes || entry.CompressedLength < 0 ||
             entry.Length > 1024 * 1024 + entry.CompressedLength * 100) throw ArchiveLimit();
@@ -261,7 +261,6 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         private readonly Dictionary<string, HashSet<string>> _artistsByTitle = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Title, string Album), (string Artist, string? Id)> _library = new();
         private readonly Dictionary<string, HashSet<string>> _libraryArtistsByTitle = new(StringComparer.Ordinal);
-        private static readonly JsonSerializerOptions LibraryList = new() { MaxDepth = 16 };
 
         public void ReadDaily(TextReader reader, CancellationToken cancellationToken)
         {
@@ -304,7 +303,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
 
         public async Task ReadLibraryAsync(Stream json, CancellationToken cancellationToken)
         {
-            await foreach (var track in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(json, LibraryList, cancellationToken))
+            await foreach (var track in new JsonRecords(json).ReadAsync(cancellationToken))
             {
                 if (track.ValueKind != JsonValueKind.Object) continue;
                 var title = Text(track, "Title");
