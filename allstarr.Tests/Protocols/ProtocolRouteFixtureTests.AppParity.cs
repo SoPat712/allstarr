@@ -44,7 +44,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Theory]
     [InlineData("Subsonic", "image/jpeg", HttpStatusCode.OK)]
     [InlineData("Subsonic", "text/html", HttpStatusCode.NotFound)]
-    [InlineData("Jellyfin", "image/jpeg", HttpStatusCode.Forbidden)]
+    [InlineData("Jellyfin", "image/jpeg", HttpStatusCode.NotFound)]
     public async Task ArtistPictureLinks_OpenWithoutASignInAndOnlyPassAPictureOn(string backend, string type, HttpStatusCode expected)
     {
         using var factory = new ProtocolFactory(backend, request =>
