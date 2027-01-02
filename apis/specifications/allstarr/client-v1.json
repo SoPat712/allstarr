@@ -17619,7 +17619,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/V2Ref"
-            }
+            },
+            "description": "Everyone credited. When a library file names only the main artist, the guests its linked services name follow."
           },
           "albumArtists": {
             "type": "array",

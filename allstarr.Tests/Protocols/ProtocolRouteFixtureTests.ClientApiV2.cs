@@ -83,6 +83,50 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.All(authorizations, value => Assert.Equal("MediaBrowser Token=\"listener-token\"", value));
     }
 
+    [Theory]
+    [InlineData("Library artist", "Library artist|Guest")]
+    [InlineData("Somebody else", "Library artist")]
+    public async Task ClientApiV2_ALibrarySongNamesTheGuestsItsServiceKnows(string credited, string expected)
+    {
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"listener"}"""),
+            "/Users/listener/Items" => Json(200, V2LibrarySong),
+            _ => Json(200, """{"Items":[]}""")
+        });
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        var recording = await SeedClientDetailsAsync(factory, "listener", "guests", personal: false, metadata: new()
+        {
+            Artists = [credited, "Guest"],
+            ArtistIds = ["ext-deezer-artist-1", "ext-deezer-artist-2"]
+        });
+        var owner = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        {
+            db.LibraryTracks.Add(new()
+            {
+                Id = Guid.NewGuid(),
+                OwnerUserId = owner,
+                Protocol = "jellyfin",
+                BackendInstanceId = "primary",
+                BackendItemId = "native1",
+                CanonicalRecordingId = recording,
+                Title = "Library song",
+                Artist = "Library artist",
+                ProviderIdsJson = "{}",
+                Revision = 1
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var json = JsonDocument.Parse(await client.GetStringAsync("/allstarr/v1/tracks?ids=native1"));
+
+        var track = Assert.Single(json.RootElement.GetProperty("tracks").EnumerateArray());
+        Assert.Equal(expected, string.Join('|', track.GetProperty("artists").EnumerateArray().Select(artist => artist.GetProperty("name").GetString())));
+        Assert.Equal(expected.Contains('|') ? 1 : 0, track.GetProperty("featuring").GetArrayLength());
+    }
+
     [Fact]
     public async Task ClientApiV2_AServiceSongNotPlayedYetReadsAsTheLibraryCopyItsIsrcNames()
     {

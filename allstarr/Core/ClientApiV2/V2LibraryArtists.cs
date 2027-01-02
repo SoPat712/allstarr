@@ -35,7 +35,10 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
 
     internal async Task<IReadOnlyList<V2Track>> LinkAsync(HttpContext http, ProtocolExecutionContext execution, IReadOnlyList<V2Track> tracks)
     {
-        if (!tracks.Any(track => track.IsExternal)) return tracks;
+        // A library song names artists of a service only as its guests.
+        bool NamesServiceArtists(V2Track track) => track.IsExternal ||
+            track.Artists.Any(artist => V2Ids.ServiceSource(artist.Id, V2IdKind.Artist) != null);
+        if (!tracks.Any(NamesServiceArtists)) return tracks;
         var library = await ByNameAsync(http, execution);
         var owner = execution.Actor?.EffectiveUserId;
         // A service artist sharing a library artist's name links to it unless someone said it is another artist.
@@ -44,7 +47,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
             LocalLibraryService.ParseExternalResource(source) is { isExternal: true, provider: { } provider, externalId: { } external }
                 ? ServiceCatalog.Key(provider, external) : null;
         var named = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var artist in tracks.Where(track => track.IsExternal).SelectMany(track => track.Artists.Concat(track.AlbumArtists).Concat(track.Featuring)))
+        foreach (var artist in tracks.Where(NamesServiceArtists).SelectMany(track => track.Artists.Concat(track.AlbumArtists).Concat(track.Featuring)))
             if (artist.LibraryId == null && Answerable(artist) != null && FuzzyMatcher.NormalizeForMatching(artist.Name) is { Length: > 0 } key &&
                 library.ContainsKey(key)) named.TryAdd(key, artist.Name);
         // Every such name's answers in one read. Without them the service artists stay, rather than risk a link someone refused.
@@ -66,7 +69,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
                 return artist with { Provider = ServiceProvider(artist.Id, V2IdKind.Artist) };
             return new V2Ref(V2Ids.Artist(libraryId), artist.Name);
         }
-        return tracks.Select(track => !track.IsExternal ? track : track with
+        return tracks.Select(track => !NamesServiceArtists(track) ? track : track with
         {
             Artists = track.Artists.Select(Link).ToList(),
             AlbumArtists = track.AlbumArtists.Select(Link).ToList(),

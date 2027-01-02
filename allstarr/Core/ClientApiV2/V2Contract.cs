@@ -23,7 +23,7 @@ public sealed record V2Track(
     [property: JsonPropertyName("provider")] V2Provider? Provider,
     [property: JsonPropertyName("externalIds"), Description("Known identifiers such as `isrc`, `musicbrainzRecording` and the service's own id under its name.")] IReadOnlyDictionary<string, string> ExternalIds,
     [property: JsonPropertyName("title")] string Title,
-    [property: JsonPropertyName("artists")] IReadOnlyList<V2Ref> Artists,
+    [property: JsonPropertyName("artists"), Description("Everyone credited. When a library file names only the main artist, the guests its linked services name follow.")] IReadOnlyList<V2Ref> Artists,
     [property: JsonPropertyName("albumArtists")] IReadOnlyList<V2Ref> AlbumArtists,
     [property: JsonPropertyName("featuring"), Description("Track artists after the first who are not album artists.")] IReadOnlyList<V2Ref> Featuring,
     [property: JsonPropertyName("album")] V2AlbumRef? Album,

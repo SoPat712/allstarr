@@ -107,6 +107,8 @@ public sealed partial class ItemDetailsReader(
         timing.Step("stored songs");
         KeepSongs(read, found, await FetchUnreadSongsAsync(read, found));
         timing.Step("songs");
+        await ReadGuestsAsync(read, db);
+        timing.Step("guests");
         await ReadMatchedSongsAsync(read, db);
         await ReadPlaysAsync(read, db);
         timing.Step("plays");
@@ -499,6 +501,7 @@ public sealed partial class ItemDetailsReader(
             provider, AudioOf(song, kept?.Artifact), explicitContent ?? recording?.IsExplicit,
             song == null ? native!.Saved : read.Saved.Contains(id), keep, match, lyrics)
         {
+            Guests = read.Guests.GetValueOrDefault(id) ?? [],
             PlayCount = isSong ? plays.Sum(item => item.Count) : null,
             LastPlayedAt = isSong ? plays.Select(item => item.Last).Max() : null,
             OnlyAtProvider = song != null && local == null && provider != null && recordingId is { } played &&
@@ -660,6 +663,7 @@ public sealed partial class ItemDetailsReader(
         public ProviderAccountRecord[] Accounts = [];
 
         public readonly Dictionary<string, Song> Songs = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, IReadOnlyList<SongGuest>> Guests = new(StringComparer.Ordinal);
         public readonly Dictionary<string, ExternalMetadataSnapshotRecord> SelectedSnapshots = new(StringComparer.Ordinal);
         public readonly Dictionary<string, string?> ServingProviders = new(StringComparer.Ordinal);
         public readonly Dictionary<string, ItemDetailsProvider?> Providers = new(StringComparer.Ordinal);

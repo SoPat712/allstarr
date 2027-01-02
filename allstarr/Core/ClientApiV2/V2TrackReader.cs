@@ -293,7 +293,9 @@ public sealed class V2TrackReader(
         var artwork = V2ArtworkUrls.ForLibrarySong(local.ItemId, local.ImageTag, local.AlbumId, local.AlbumImageTag);
         var format = local.Format;
         if (format == null && item.Audio is { } audio) format = FormatOf(null, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, null);
-        var built = Compose(TrackId(target, item.CanonicalRecordingId), item, target, externalIds, local.Title, local.Artists,
+        var artists = local.Artists.Count > 1 ? local.Artists
+            : [.. local.Artists, .. item.Guests.Select(guest => new V2Ref(ArtistId(guest.Id), guest.Name))];
+        var built = Compose(TrackId(target, item.CanonicalRecordingId), item, target, externalIds, local.Title, artists,
             local.AlbumArtists, album, local.Disc, local.Track, local.DurationMs, local.Year,
             artwork, format, local.TrackGain, null);
         if (built == null) return null;

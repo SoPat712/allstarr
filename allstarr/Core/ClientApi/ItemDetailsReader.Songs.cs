@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
+using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -123,9 +124,32 @@ public sealed partial class ItemDetailsReader
                 .FirstOrDefault(length => length is > 0) ?? item.Song.Duration;
     }
 
-    private static int? LengthOf(string? payload, string provider)
+    private static async Task ReadGuestsAsync(DetailsRead read, AllstarrDbContext db)
     {
-        try { return payload == null ? null : TrackIdentityService.ReadDisplaySong(payload, provider, "")?.Duration; }
+        var links = read.Links.ToLookup(link => link.CanonicalRecordingId);
+        var copies = read.Snapshots.ToLookup(copy => (copy.ProviderId, copy.ExternalIdHash));
+        var described = (from id in read.Requested
+                         where !read.Songs.ContainsKey(id)
+                         let track = read.LibraryTrack(id)
+                         where track != null
+                         from link in links[track.CanonicalRecordingId ?? Guid.Empty]
+                         let copy = Latest(copies[(link.ProviderId, link.ExternalIdHash)])
+                         where copy != null
+                         select (Id: id, track.Artist, Copy: copy)).ToArray();
+        if (described.Length == 0) return;
+        var copyIds = described.Select(item => item.Copy.Id).Distinct().ToArray();
+        var payloads = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => EF.Parameter(copyIds).Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, item => item.PayloadJson, read.Token);
+        foreach (var song in described.GroupBy(item => (item.Id, item.Artist)))
+            if (SongGuests.MissingFrom(song.Key.Artist, song.Select(item => Described(payloads.GetValueOrDefault(item.Copy.Id), item.Copy.ProviderId))
+                .OfType<Song>()) is { Count: > 0 } guests) read.Guests[song.Key.Id] = guests;
+    }
+
+    private static int? LengthOf(string? payload, string provider) => Described(payload, provider)?.Duration;
+
+    private static Song? Described(string? payload, string provider)
+    {
+        try { return payload == null ? null : TrackIdentityService.ReadDisplaySong(payload, provider, ""); }
         catch (JsonException) { return null; }
     }
 

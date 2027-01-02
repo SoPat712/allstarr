@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using allstarr.Core.Favorites;
+using allstarr.Core.Music;
 
 namespace allstarr.Core.ClientApi;
 
@@ -29,6 +30,9 @@ public sealed record ItemDetails(
 
     /// <summary>The song's recording is linked to one service, the one named as its provider, and to no file of the listener's.</summary>
     internal bool OnlyAtProvider { get; init; }
+
+    /// <summary>Artists a library song's file leaves out and its services name.</summary>
+    internal IReadOnlyList<SongGuest> Guests { get; init; } = [];
 }
 
 public sealed record ItemDetailsProvider(
