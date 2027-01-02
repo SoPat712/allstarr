@@ -108,6 +108,38 @@ it("refreshes subscribers after reconnect and ignores malformed stream messages"
   vi.unstubAllGlobals();
 });
 
+it("opens the stream again after an error answer", () => {
+  vi.useFakeTimers();
+  const streams: Stream[] = [];
+  class Stream {
+    readyState = 0;
+    onerror?: () => void;
+    constructor() {
+      streams.push(this);
+    }
+    addEventListener() {}
+    close() {}
+  }
+  vi.stubGlobal("EventSource", Stream);
+  liveUpdates.connect(true, "everyone");
+  streams[0].onerror?.();
+  vi.advanceTimersByTime(60_000);
+  expect(streams).toHaveLength(1);
+
+  streams[0].readyState = 2;
+  streams[0].onerror?.();
+  vi.advanceTimersByTime(5_000);
+  expect(streams).toHaveLength(2);
+  expect(liveUpdates.state.status).toBe("stale");
+
+  streams[1].readyState = 2;
+  streams[1].onerror?.();
+  liveUpdates.close();
+  vi.advanceTimersByTime(60_000);
+  expect(streams).toHaveLength(2);
+  vi.unstubAllGlobals();
+});
+
 it("reconnects with a fresh cursor when administrators change scope", () => {
   const opened: string[] = [];
   const closed = vi.fn();

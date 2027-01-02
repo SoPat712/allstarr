@@ -33,6 +33,7 @@
 - Songs your media server can't open show up in **Library → Damaged**. When Jellyfin isn't allowed to read a file, the song just didn't play, and only the log said why. If a service has the song too, it plays from there instead.
 - Jellyfin apps can rate songs, albums and artists from a service. The rating was refused before.
 - Albums from a service have an added date in Subsonic apps, the day they came out.
+- The dashboard comes back by itself after a restart, or when your media server was away. It waited for you to press **Try again**, and a page that was open could stay on "Reconnecting".
 - A song from a service you removed says it's not found. Jellyfin apps were told the server had a problem, so some kept trying.
 - The setup guide asks whether apps built for Allstarr may connect, and shows you Songbird, the one I'm making. The switch was only in **Settings → Apps**, so such an app just failed to connect until you found it. Now Home also tells an administrator when one couldn't connect, with a button that turns it on.
 - ArtistGrid songs can be found by their title. An administrator has to ask for it: **Build the title index** in ArtistGrid's panel under **Sources** fetches every list once, which takes about twenty minutes and 10 MB. It never starts by itself.

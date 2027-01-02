@@ -294,6 +294,14 @@
     return () => window.clearInterval(timer);
   });
 
+  // Allstarr may be restarting, or its media server is away for a moment.
+  $effect(() => {
+    if (!bootstrapFailed) return;
+    const retry = () => bootstrapFailed && void bootstrap();
+    const timer = window.setInterval(() => void auth.session().then(retry, () => undefined), 5_000);
+    return () => window.clearInterval(timer);
+  });
+
   async function bootstrap() {
     loading = true;
     bootstrapFailed = false;

@@ -23,6 +23,7 @@ let source: EventSource | null = null;
 let connectedAdministrator = false;
 let connectedScope: ActivityScope = "mine";
 let staleTimer: ReturnType<typeof setTimeout> | null = null;
+let reopenTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<(event: UpdateEvent) => void>();
 const revisions = new Map<string, number>();
 const seenEventIds = new Set<string>();
@@ -114,11 +115,46 @@ export function createManualRefresh() {
   };
 }
 
-function scheduleStale() {
-  if (staleTimer) clearTimeout(staleTimer);
-  staleTimer = setTimeout(() => {
-    state.status = "stale";
-  }, 10_000);
+// A browser retries a dropped connection itself, but gives up for good on an error answer, which a reverse proxy sends
+// while Allstarr restarts.
+const closedStream = 2;
+
+function openStream() {
+  const stream = new EventSource(adminUrl(`/api/admin/updates/stream?scope=${connectedScope}`));
+  source = stream;
+  stream.addEventListener("stream-status", () => {
+    if (source !== stream) return;
+    if (staleTimer) clearTimeout(staleTimer);
+    staleTimer = null;
+    revisions.clear();
+    seenEventIds.clear();
+    state.status = "live";
+    state.lastEventAt = new Date();
+    for (const listener of listeners) listener({});
+  });
+  stream.addEventListener("update", message => {
+    if (source !== stream) return;
+    const event = message as MessageEvent<string>;
+    let update: UpdateEvent;
+    try {
+      const parsed = JSON.parse(event.data);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      update = parsed as UpdateEvent;
+    } catch {
+      return;
+    }
+    const eventId = event.lastEventId || update.eventId || "";
+    if (!acceptUpdate(update, eventId, revisions, seenEventIds)) return;
+    state.revision += 1;
+    state.lastEventAt = new Date();
+    for (const listener of listeners) listener(update);
+  });
+  stream.onerror = () => {
+    if (source !== stream) return;
+    if (state.status !== "stale") state.status = "reconnecting";
+    staleTimer ??= setTimeout(() => (state.status = "stale"), 10_000);
+    if (stream.readyState === closedStream) reopenTimer = setTimeout(openStream, 5_000);
+  };
 }
 
 export const liveUpdates = {
@@ -129,39 +165,7 @@ export const liveUpdates = {
     connectedAdministrator = administrator;
     connectedScope = administrator ? scope : "mine";
     state.status = "connecting";
-    const stream = new EventSource(adminUrl(`/api/admin/updates/stream?scope=${connectedScope}`));
-    source = stream;
-    stream.addEventListener("stream-status", () => {
-      if (source !== stream) return;
-      if (staleTimer) clearTimeout(staleTimer);
-      revisions.clear();
-      seenEventIds.clear();
-      state.status = "live";
-      state.lastEventAt = new Date();
-      for (const listener of listeners) listener({});
-    });
-    stream.addEventListener("update", message => {
-      if (source !== stream) return;
-      const event = message as MessageEvent<string>;
-      let update: UpdateEvent;
-      try {
-        const parsed = JSON.parse(event.data);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
-        update = parsed as UpdateEvent;
-      } catch {
-        return;
-      }
-      const eventId = event.lastEventId || update.eventId || "";
-      if (!acceptUpdate(update, eventId, revisions, seenEventIds)) return;
-      state.revision += 1;
-      state.lastEventAt = new Date();
-      for (const listener of listeners) listener(update);
-    });
-    stream.onerror = () => {
-      if (source !== stream) return;
-      state.status = "reconnecting";
-      scheduleStale();
-    };
+    openStream();
   },
   setScope(scope: ActivityScope) {
     if (!source || !connectedAdministrator || scope === connectedScope) return;
@@ -190,7 +194,8 @@ export const liveUpdates = {
     source?.close();
     source = null;
     if (staleTimer) clearTimeout(staleTimer);
-    staleTimer = null;
+    if (reopenTimer) clearTimeout(reopenTimer);
+    staleTimer = reopenTimer = null;
     revisions.clear();
     seenEventIds.clear();
     state.status = "connecting";

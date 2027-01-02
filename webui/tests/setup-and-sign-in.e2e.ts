@@ -79,15 +79,15 @@ test("Durable onboarding controls first setup and targeted recovery", async ({ p
   await expect(setup).toBeHidden();
 });
 
-test("Signal boot exposes a retryable bootstrap failure", async ({ page }) => {
+test("The dashboard opens by itself once Allstarr answers again", async ({ page }) => {
   const failing = ["/api/admin/auth/me"];
   await mockApi(page, { fail: failing });
   await page.goto("#/");
 
   await expect(page.getByRole("heading", { name: "Allstarr could not start." })).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("Fixture unavailable");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   failing.length = 0;
-  await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
 });
 
