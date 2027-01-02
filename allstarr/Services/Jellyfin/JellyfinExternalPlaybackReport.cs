@@ -6,6 +6,14 @@ namespace allstarr.Services.Jellyfin;
 
 internal static class JellyfinExternalPlaybackReport
 {
+    /// <summary>What the media server's report says about a play. A report is kept for as long as the app is connected.</summary>
+    internal static readonly IReadOnlySet<string> KeptFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "ItemId", "SessionId", "PlaySessionId", "PlaylistItemId", "MediaSourceId", "LiveStreamId", "AudioStreamIndex",
+        "SubtitleStreamIndex", "CanSeek", "IsPaused", "IsMuted", "VolumeLevel", "PositionTicks", "PlaybackStartTimeTicks",
+        "PlayMethod", "RepeatMode", "PlaybackOrder", "NowPlayingQueue", "NextMediaType", "Failed", "EventName"
+    };
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Builds a stable name-based id, not a security digest.")]
     internal static string UpstreamId(string itemId)
     {

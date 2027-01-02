@@ -19,12 +19,16 @@ public readonly record struct JellyfinSessionKey(string BackendInstanceId, strin
 
 public partial class JellyfinSessionManager : IDisposable
 {
+    private const int MaximumDeviceIdLength = 200;
+    private const int MaximumSessionsPerListener = 32;
+
     private readonly JellyfinProxyService _proxyService;
     private readonly JellyfinSettings _settings;
     private readonly ILogger<JellyfinSessionManager> _logger;
     private readonly IDbContextFactory<AllstarrDbContext>? _factory;
     private readonly ConcurrentDictionary<JellyfinSessionKey, SessionInfo> _sessions = new();
-    private readonly ConcurrentDictionary<JellyfinSessionKey, SemaphoreSlim> _sessionInitLocks = new();
+    // One per listener, so they don't grow with the device ids an app makes up.
+    private readonly ConcurrentDictionary<(string Backend, string Principal), SemaphoreSlim> _sessionInitLocks = new();
     private readonly ConcurrentDictionary<JellyfinSessionKey, byte> _proxiedWebSocketConnections = new();
     private readonly Timer _keepAliveTimer;
     private int _keepAliveRunning;
@@ -65,8 +69,9 @@ public partial class JellyfinSessionManager : IDisposable
             _logger.LogError("Cannot create session - no device ID");
             return false;
         }
+        if (key.DeviceId.Length > MaximumDeviceIdLength) return false;
 
-        var initLock = _sessionInitLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+        var initLock = _sessionInitLocks.GetOrAdd((key.BackendInstanceId, key.BackendPrincipalId), _ => new SemaphoreSlim(1, 1));
         await initLock.WaitAsync();
         try
         {
@@ -102,6 +107,9 @@ public partial class JellyfinSessionManager : IDisposable
             }
 
             _logger.LogDebug("Creating new session for device: {DeviceId} ({Client} on {Device})", key, client, device);
+            var others = _sessions.Values.Where(session => session.Key.BackendInstanceId == key.BackendInstanceId &&
+                session.Key.BackendPrincipalId == key.BackendPrincipalId).ToArray();
+            if (others.Length >= MaximumSessionsPerListener) await RemoveSessionAsync(others.MinBy(session => session.LastActivity)!.Key);
 
             if (!hasProxiedWebSocket)
             {

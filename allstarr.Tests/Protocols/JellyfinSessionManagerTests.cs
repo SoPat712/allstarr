@@ -38,6 +38,24 @@ public partial class JellyfinSessionManagerTests
     }
 
     [Fact]
+    public async Task EnsureSessionAsync_KeepsTheNewestDevicesOfAListener()
+    {
+        var handler = new DelegateHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
+        using var manager = CreateManager(handler);
+        for (var device = 1; device <= 50; device++)
+        {
+            Assert.True(await manager.EnsureSessionAsync(Key($"device-{device}"), "Client", "Phone", "1.0", CreateHeaders()));
+            manager.UpdatePlayingItem(Key($"device-{device}"), "item", 42);
+        }
+
+        var devices = manager.GetActivePlaybackStates(TimeSpan.FromMinutes(1)).Select(state => state.DeviceId).ToArray();
+        Assert.Equal(32, devices.Length);
+        Assert.Contains("device-50", devices);
+        Assert.DoesNotContain("device-1", devices);
+        Assert.False(await manager.EnsureSessionAsync(Key(new string('d', 201)), "Client", "Phone", "1.0", CreateHeaders()));
+    }
+
+    [Fact]
     public async Task GetActivePlaybackStates_ReturnsTrackedPlayingItems()
     {
         var handler = new DelegateHttpMessageHandler((_, _) =>

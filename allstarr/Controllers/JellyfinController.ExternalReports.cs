@@ -32,7 +32,7 @@ public partial class JellyfinController
         report.Remove("EventName");
         foreach (var property in supplied)
         {
-            if (property.Key is "Item" or "ItemName") continue;
+            if (!JellyfinExternalPlaybackReport.KeptFields.Contains(property.Key)) continue;
             if (property.Key == "NowPlayingQueue" && property.Value == null) continue;
             report[property.Key] = property.Value?.DeepClone();
         }

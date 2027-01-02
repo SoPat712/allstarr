@@ -535,6 +535,8 @@ public partial class JellyfinController : ControllerBase
 
     #region Recommendations & Instant Mix
 
+    private const int MaximumSuggestions = 500;
+
     [HttpGet("Items/{itemId}/Similar")]
     [HttpGet("Albums/{itemId}/Similar")]
     [HttpGet("Songs/{itemId}/Similar")]
@@ -544,7 +546,10 @@ public partial class JellyfinController : ControllerBase
         [FromQuery] int limit = 50,
         [FromQuery] string? fields = null,
         [FromQuery] string? userId = null)
-        => ReadRecommendationAsync(itemId, limit, fields, userId, "similar", () => GetSimilarItemsCoreAsync(itemId, limit, fields, userId));
+    {
+        limit = Math.Min(limit, MaximumSuggestions);
+        return ReadRecommendationAsync(itemId, limit, fields, userId, "similar", () => GetSimilarItemsCoreAsync(itemId, limit, fields, userId));
+    }
 
     private async Task<IActionResult> GetSimilarItemsCoreAsync(string itemId, int limit, string? fields, string? userId)
     {
@@ -643,7 +648,10 @@ public partial class JellyfinController : ControllerBase
         [FromQuery] int limit = 50,
         [FromQuery] string? fields = null,
         [FromQuery] string? userId = null)
-        => ReadRecommendationAsync(itemId, limit, fields, userId, "instant", () => GetInstantMixCoreAsync(itemId, limit));
+    {
+        limit = Math.Min(limit, MaximumSuggestions);
+        return ReadRecommendationAsync(itemId, limit, fields, userId, "instant", () => GetInstantMixCoreAsync(itemId, limit));
+    }
 
     private async Task<IActionResult> GetInstantMixCoreAsync(string itemId, int limit)
     {
