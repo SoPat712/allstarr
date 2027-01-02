@@ -159,6 +159,7 @@ public sealed partial class LibraryPromotionService
             songs = await RequestSongsAsync(context, request, unit, token);
         foreach (var song in songs)
         {
+            token.ThrowIfCancellationRequested();
             var destination = await PromotionDestinationNaming.ResolveAsync(db, context, access, root, profile, song, request.NamingYear, token);
             if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
             if (PromotionNaming.RenderForPromotion(profile.NamingScript, PromotionSongFields.FromSong(song, namingYear: request.NamingYear)).RelativePath == null)

@@ -303,7 +303,7 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
     {
         var preview = await SongService(title: "../../outside").PreviewAsync(Context, Request());
         Assert.StartsWith(Path.Combine(directory, "library", "music") + Path.DirectorySeparatorChar, preview.DestinationPath);
-        Assert.EndsWith("/.._.._outside.flac", preview.DestinationPath.Replace('\\', '/'));
+        Assert.EndsWith("/_._.._outside.flac", preview.DestinationPath.Replace('\\', '/'));
     }
 
     [Fact]

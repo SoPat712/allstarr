@@ -1,6 +1,7 @@
 using System.Text.Json;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Enrichment;
@@ -161,10 +162,14 @@ public sealed class PromotionProfiles(IDbContextFactory<AllstarrDbContext> facto
         return user;
     }
 
+    private static readonly Song ExampleSong = new()
+    { Title = "Title", Artist = "Artist", AlbumArtist = "Artist", Album = "Album", Year = 2000, Track = 1, DiscNumber = 1 };
+
     private async Task ValidateAsync(PromotionProfile profile, CancellationToken token)
     {
         if (profile == null) throw new ArgumentException("A promotion profile is required.");
         var errors = PromotionNaming.Validate(profile.NamingScript);
+        if (errors.Count == 0) errors = PromotionNaming.RenderFile(profile.NamingScript, PromotionSongFields.FromSong(ExampleSong)).Errors;
         if (errors.Count > 0) throw new PromotionProfileValidationException(errors);
         var floor = profile.QualityFloor;
         var ceiling = profile.HiResCeiling;

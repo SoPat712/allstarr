@@ -176,6 +176,41 @@ public sealed class PromotionNamingTests
         Assert.EndsWith(".flac", result.RelativePath);
     }
 
+    [Theory]
+    [InlineData(".ignore")]
+    [InlineData("%albumartist%/.ignore")]
+    [InlineData("%albumartist%/%title%")]
+    [InlineData("%albumartist%/%title%.nfo")]
+    public void AddedSong_KeepsItsAudioExtension(string script)
+    {
+        var result = PromotionNaming.RenderForPromotion(script, Fields());
+        Assert.Null(result.RelativePath);
+        Assert.Equal("The file name has to end with .%_extension%.", Assert.Single(result.Errors).Message);
+    }
+
+    [Fact]
+    public void AddedSong_IsNeverHidden()
+    {
+        var fields = Fields();
+        fields["album"] = "...Baby One More Time";
+        fields["title"] = ".38 Special";
+        Assert.Equal("_..Baby One More Time/_38 Special.flac",
+            PromotionNaming.RenderForPromotion("%album%/%title%.%_extension%", fields).RelativePath);
+    }
+
+    [Fact]
+    public void SlowExpressions_ShareOneTimeLimit()
+    {
+        var fields = Fields();
+        fields["title"] = string.Concat(Enumerable.Repeat(new string('a', 18) + "! ", 200));
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        var result = PromotionNaming.Render("$rreplace(%title%,\\(a+\\)+b|!,x).%_extension%", fields);
+
+        Assert.Null(result.RelativePath);
+        Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(5));
+    }
+
     [Fact]
     public void Collisions_AreDeterministicCaseInsensitiveAndPreserveExtension()
     {

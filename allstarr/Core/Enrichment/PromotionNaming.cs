@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -18,6 +19,7 @@ public static class PromotionNaming
     private const int MaxWork = 200000;
     private const int MaxSegmentBytes = 180;
     private const int MaxPathBytes = 1024;
+    private static readonly TimeSpan MaxTime = TimeSpan.FromMilliseconds(500);
     private const char Separator = '\uF000';
     private static readonly HashSet<string> Variables = new(StringComparer.Ordinal)
     {
@@ -128,7 +130,15 @@ public static class PromotionNaming
             if (string.IsNullOrWhiteSpace(value) || value == "0")
                 throw new PromotionException(PromotionFailure.NamingMetadataMissing);
         }
-        return Render(script, fields);
+        return RenderFile(script, fields);
+    }
+
+    /// <summary>The path of one song's file, which has to keep the extension of its audio.</summary>
+    internal static PromotionNamingResult RenderFile(string script, IReadOnlyDictionary<string, string?> fields)
+    {
+        var result = Render(script, fields);
+        return result.RelativePath == null || result.RelativePath.EndsWith("." + fields.GetValueOrDefault("_extension"), StringComparison.OrdinalIgnoreCase)
+            ? result : new(null, [new(0, script.Length, "The file name has to end with .%_extension%.")]);
     }
 
     /// <summary>Checks lexical containment only; callers separately control filesystem links.</summary>
@@ -213,6 +223,8 @@ public static class PromotionNaming
         }
         var result = builder.ToString().TrimEnd(' ', '.');
         if (result.Length == 0) return "_";
+        // A leading dot hides a file or folder, and media servers read some of those as instructions.
+        if (result[0] == '.') result = "_" + result[1..];
         if (ReservedFileNames.IsReserved(result)) result = "_" + result;
         return result;
     }
@@ -384,6 +396,7 @@ public static class PromotionNaming
     {
         private readonly Dictionary<string, string> fields = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> variables = new(StringComparer.Ordinal);
+        private readonly long started = Stopwatch.GetTimestamp();
         private int work;
         private int regexCount;
 
@@ -405,6 +418,7 @@ public static class PromotionNaming
         {
             work += amount;
             if (work > MaxWork) throw Error(0, 0, "The naming expression exceeded its work limit.");
+            if (Stopwatch.GetElapsedTime(started) > MaxTime) throw Error(0, 0, "The naming expression took too long.");
         }
 
         public string Evaluate(IReadOnlyList<Node> nodes)

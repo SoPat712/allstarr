@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
@@ -120,8 +121,12 @@ public sealed class PromotionNamingPreviewService(IDbContextFactory<AllstarrDbCo
 
         var paths = new List<string>();
         var rendered = new List<PromotionNamingExample>();
+        var started = Stopwatch.GetTimestamp();
         foreach (var candidate in selected)
         {
+            token.ThrowIfCancellationRequested();
+            if (Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(2))
+                return new(script, !builder, tokens, rendered, [new(0, script.Length, "This pattern takes too long.")]);
             PromotionNamingResult result;
             try { result = PromotionNaming.RenderForPromotion(script, PromotionSongFields.FromSong(candidate.Song)); }
             catch (PromotionException error) when (error.Failure == PromotionFailure.NamingMetadataMissing)
