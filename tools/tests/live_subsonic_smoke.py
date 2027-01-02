@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import BinaryIO
 
 MAX_BODY_BYTES = 65_536
+# Lists get more room than audio and pictures: an artist with every album and single from the services is over 100 KB.
+MAX_LIST_BYTES = 1_048_576
 STREAM_SAMPLES = 5
 CONCURRENT_STREAM_SAMPLES = 3
 API_VERSION = "1.16.1"
@@ -56,12 +58,10 @@ def normalize_base_url(value: str) -> str:
     )
 
 
-def read_bounded(stream: BinaryIO) -> bytes:
-    body = stream.read(MAX_BODY_BYTES + 1)
-    if len(body) > MAX_BODY_BYTES:
-        raise SmokeError(
-            f"response exceeded the {MAX_BODY_BYTES}-byte qualification limit"
-        )
+def read_bounded(stream: BinaryIO, limit: int = MAX_BODY_BYTES) -> bytes:
+    body = stream.read(limit + 1)
+    if len(body) > limit:
+        raise SmokeError(f"response exceeded the {limit}-byte qualification limit")
     return body
 
 
@@ -299,7 +299,12 @@ class SubsonicClient:
         except urllib.error.HTTPError as error:
             response = error
         try:
-            body = read_early_close(response) if early_close else read_bounded(response)
+            limit = MAX_LIST_BYTES if response_format else MAX_BODY_BYTES
+            body = (
+                read_early_close(response)
+                if early_close
+                else read_bounded(response, limit)
+            )
             return Response(
                 response.status,
                 response.headers.get_content_type(),
