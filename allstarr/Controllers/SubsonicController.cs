@@ -1454,6 +1454,8 @@ public partial class SubsonicController : ControllerBase
                 parameters,
                 HttpContext.RequestAborted,
                 Request.Headers);
+            if ("getUser".Equals(method, StringComparison.OrdinalIgnoreCase))
+                result = result with { Body = SubsonicMusicEndpointPolicy.WithoutRefusedRights(result.Body) };
             if ((method is "savePlayQueue" or "savePlayQueueByIndex") && UpcomingPlaybackQueue.IsSuccessfulSubsonicSave(result))
             {
                 var queue = UpcomingPlaybackQueue.ParseSubsonic(parameters, method == "savePlayQueueByIndex");

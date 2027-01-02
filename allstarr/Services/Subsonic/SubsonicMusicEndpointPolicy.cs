@@ -1,10 +1,13 @@
+using System.Text;
+using System.Text.RegularExpressions;
+
 namespace allstarr.Services.Subsonic;
 
 /// <summary>
 /// The Subsonic methods relayed to the media server unchanged. Those Allstarr answers have routes of their own, and the
 /// rest (video, podcasts, shares, chat, administration, changing radio stations) is refused.
 /// </summary>
-public static class SubsonicMusicEndpointPolicy
+public static partial class SubsonicMusicEndpointPolicy
 {
     private const string MethodPrefix = "rest/";
     private const string ViewSuffix = ".view";
@@ -47,4 +50,14 @@ public static class SubsonicMusicEndpointPolicy
 
     public static bool CanRelay(string? endpoint) =>
         MethodName(endpoint) is { } method && RelayedMethods.Contains(method);
+
+    /// <summary>
+    /// The media server's <c>getUser</c> answer without the rights to methods that are refused here, so an app doesn't
+    /// offer to share a song or start a podcast and then fail.
+    /// </summary>
+    public static byte[] WithoutRefusedRights(byte[] user) =>
+        Encoding.UTF8.GetBytes(RefusedRight().Replace(Encoding.UTF8.GetString(user), "$1false"));
+
+    [GeneratedRegex("""(\b(?:shareRole|podcastRole|jukeboxRole|videoConversionRole)(?:"\s*:\s*|="))true\b""")]
+    private static partial Regex RefusedRight();
 }

@@ -2603,6 +2603,22 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.DoesNotContain(observed, request => !request.PathAndQuery.StartsWith("/rest/ping.view", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("json", """{"subsonic-response":{"status":"ok","user":{"username":"fixture","adminRole":true,"podcastRole": true,"shareRole":true}}}""",
+        """{"subsonic-response":{"status":"ok","user":{"username":"fixture","adminRole":true,"podcastRole": false,"shareRole":false}}}""")]
+    [InlineData("xml", """<subsonic-response status="ok"><user username="fixture" streamRole="true" shareRole="true"/></subsonic-response>""",
+        """<subsonic-response status="ok"><user username="fixture" streamRole="true" shareRole="false"/></subsonic-response>""")]
+    public async Task SubsonicUser_HasNoRightToMethodsAllstarrRefuses(string format, string answer, string expected)
+    {
+        using var factory = new ProtocolFactory("Subsonic", request =>
+            request.RequestUri!.AbsolutePath.Contains("getUser", StringComparison.OrdinalIgnoreCase)
+                ? format == "xml" ? Xml(answer) : Json(200, answer)
+                : Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}"""));
+        using var client = factory.CreateClient();
+
+        Assert.Equal(expected, await client.GetStringAsync($"/rest/getUser.view?u=fixture&p=secret&v=1.16.1&c=fixture&f={format}&username=fixture"));
+    }
+
     [Fact]
     public async Task SubsonicCatchAll_RelaysAllowlistedMusicMethodsUnchanged()
     {
