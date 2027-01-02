@@ -177,16 +177,13 @@ public sealed class PromotionNamingTests
     }
 
     [Theory]
-    [InlineData(".ignore")]
-    [InlineData("%albumartist%/.ignore")]
-    [InlineData("%albumartist%/%title%")]
-    [InlineData("%albumartist%/%title%.nfo")]
-    public void AddedSong_KeepsItsAudioExtension(string script)
-    {
-        var result = PromotionNaming.RenderForPromotion(script, Fields());
-        Assert.Null(result.RelativePath);
-        Assert.Equal("The file name has to end with .%_extension%.", Assert.Single(result.Errors).Message);
-    }
+    [InlineData(".ignore", "_ignore.flac")]
+    [InlineData("Artist/.ignore", "Artist/_ignore.flac")]
+    [InlineData("Artist/Song", "Artist/Song.flac")]
+    [InlineData("Artist/Song.nfo", "Artist/Song.nfo.flac")]
+    [InlineData("Artist/Song.%_extension%", "Artist/Song.flac")]
+    public void AddedSong_KeepsItsAudioExtension(string script, string path) =>
+        Assert.Equal(path, PromotionNaming.RenderForPromotion(script, Fields()).RelativePath);
 
     [Fact]
     public void AddedSong_IsNeverHidden()

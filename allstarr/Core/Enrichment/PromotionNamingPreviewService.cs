@@ -131,7 +131,7 @@ public sealed class PromotionNamingPreviewService(IDbContextFactory<AllstarrDbCo
             try { result = PromotionNaming.RenderForPromotion(script, PromotionSongFields.FromSong(candidate.Song)); }
             catch (PromotionException error) when (error.Failure == PromotionFailure.NamingMetadataMissing)
             { result = new(null, [new(0, 0, "This example is missing a year or track number used by the pattern. Its destination cannot be verified.")]); }
-            if (result.RelativePath != null) result = PromotionNaming.Render(script, PromotionSongFields.FromSong(candidate.Song), paths);
+            if (result.RelativePath != null) result = PromotionNaming.RenderFile(script, PromotionSongFields.FromSong(candidate.Song), paths);
             if (result.RelativePath != null) paths.Add(result.RelativePath);
             rendered.Add(new(candidate.LibraryTrackId, candidate.RecordingId, candidate.Song.Title, Kind(candidate.Song), result.RelativePath, result.Errors));
         }

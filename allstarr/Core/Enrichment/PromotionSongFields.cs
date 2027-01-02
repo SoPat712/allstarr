@@ -23,7 +23,7 @@ public static class PromotionSongFields
             ["totaldiscs"] = Number(song.TotalDiscs ?? 1),
             ["genre"] = song.Genre ?? song.Genres.FirstOrDefault(),
             ["label"] = song.Label,
-            ["_extension"] = (extension ?? song.Container ?? "flac").TrimStart('.').ToLowerInvariant(),
+            ["_extension"] = (new[] { extension, song.Container }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "flac").TrimStart('.').ToLowerInvariant(),
             ["_quality"] = string.Join(' ', new[] { song.Codec?.ToUpperInvariant(), song.BitDepth.HasValue && song.SampleRate.HasValue
                 ? $"{song.BitDepth.Value.ToString(CultureInfo.InvariantCulture)}-{(song.SampleRate.Value / 1000m).ToString("0.###", CultureInfo.InvariantCulture)}" : null }
                 .Where(value => !string.IsNullOrWhiteSpace(value)))

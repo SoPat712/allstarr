@@ -133,12 +133,13 @@ public static class PromotionNaming
         return RenderFile(script, fields);
     }
 
-    /// <summary>The path of one song's file, which has to keep the extension of its audio.</summary>
-    internal static PromotionNamingResult RenderFile(string script, IReadOnlyDictionary<string, string?> fields)
+    /// <summary>The path of one song's file. It always ends with the extension of its audio, whatever the pattern says.</summary>
+    internal static PromotionNamingResult RenderFile(string script, IReadOnlyDictionary<string, string?> fields,
+        IEnumerable<string>? existingPaths = null)
     {
-        var result = Render(script, fields);
+        var result = Render(script, fields, existingPaths);
         return result.RelativePath == null || result.RelativePath.EndsWith("." + fields.GetValueOrDefault("_extension"), StringComparison.OrdinalIgnoreCase)
-            ? result : new(null, [new(0, script.Length, "The file name has to end with .%_extension%.")]);
+            ? result : Render(script + ".%_extension%", fields, existingPaths);
     }
 
     /// <summary>Checks lexical containment only; callers separately control filesystem links.</summary>

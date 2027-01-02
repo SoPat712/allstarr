@@ -150,8 +150,6 @@ public sealed class PromotionProfileTests : IAsyncLifetime
         var error = await Assert.ThrowsAsync<PromotionProfileValidationException>(() =>
             profiles.SaveMineAsync(Context(listener), new() { NamingScript = "%title%/$unknown(x)" }));
         Assert.Contains(error.Errors, item => item.Position == 8);
-        await Assert.ThrowsAsync<PromotionProfileValidationException>(() =>
-            profiles.SaveMineAsync(Context(listener), new() { NamingScript = "%albumartist%/.ignore" }));
         await Assert.ThrowsAsync<ArgumentException>(() => profiles.SaveMineAsync(Context(listener), new() { CoverMode = "invalid" }));
         // The cover inside a file is full size (0) or a side a cover can have; a thumbnail's is refused.
         await Assert.ThrowsAsync<ArgumentException>(() => profiles.SaveMineAsync(Context(listener), new() { EmbeddedCoverSize = 96 }));
