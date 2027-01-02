@@ -88,9 +88,10 @@ public sealed partial class ProblemReportService(
                     return new(existing.Id, existing.Status, existing.CreatedAt, true);
                 }
                 var hourAgo = clock.UtcNow.AddHours(-1);
-                if (await db.ProblemReports.CountAsync(item => item.ActorUserId == actor.Id && item.CreatedAt > hourAgo, token) >= MaximumPerHour ||
-                    await db.ProblemReports.CountAsync(item => item.ActorUserId == actor.Id && item.Status != "fixed", token) >= MaximumUnfixed)
+                if (await db.ProblemReports.CountAsync(item => item.ActorUserId == actor.Id && item.CreatedAt > hourAgo, token) >= MaximumPerHour)
                     throw ProblemReportException.TooMany();
+                if (await db.ProblemReports.CountAsync(item => item.ActorUserId == actor.Id && item.Status != "fixed", token) >= MaximumUnfixed)
+                    throw ProblemReportException.TooManyOpen();
                 var context = captured ?? await CaptureAsync(db, actor, normalized.Selector, token, execution);
                 var contextJson = JsonSerializer.Serialize(context, JsonOptions);
                 if (Encoding.UTF8.GetByteCount(contextJson) > 32768) throw ProblemReportException.Invalid();
