@@ -6,9 +6,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Xml;
-using System.Xml.Linq;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Settings;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Providers.Lyrics;
 
@@ -405,10 +405,7 @@ public sealed class CloudflareChallengeSolver(HttpClient http,
     {
         try
         {
-            using var reader = XmlReader.Create(new StringReader(body), new XmlReaderSettings
-            { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaximumBytes });
-            var document = XDocument.Load(reader);
-            return document.Root is { } root && !root.Name.LocalName.Equals("html", StringComparison.OrdinalIgnoreCase) &&
+            return BoundedXml.Parse(body, MaximumBytes).Root is { } root && !root.Name.LocalName.Equals("html", StringComparison.OrdinalIgnoreCase) &&
                 (!ttml || root.Name.LocalName == "tt");
         }
         catch (XmlException) { return false; }

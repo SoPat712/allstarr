@@ -55,14 +55,15 @@ internal static class LyricsTimingAgreement
     private static Dictionary<(string Text, int Time), long> Starts(LyricsInfo lyrics) => KnownStarts.GetValue(lyrics, static lyrics =>
     {
         var starts = new Dictionary<(string, int), long>();
+        var times = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var line in RichLyricsMapper.Map(lyrics)?.Lines ?? [])
         {
             if (line.StartMs is not { } start) continue;
             var text = string.Concat(line.Text.Where(char.IsLetterOrDigit)).ToLowerInvariant();
             if (text.Length < 6) continue;
             // A chorus comes back, so its second time is compared with the other version's second time.
-            var time = 1;
-            while (!starts.TryAdd((text, time), start)) time++;
+            var time = times[text] = times.GetValueOrDefault(text) + 1;
+            starts[(text, time)] = start;
         }
         return starts;
     });

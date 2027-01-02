@@ -45,6 +45,16 @@ public sealed class MusicLyricsIdentityTests
     }
 
     [Fact]
+    public void ALineWithFarTooManyTimesAndWordsGivesNoLyrics()
+    {
+        var times = string.Concat(Enumerable.Repeat("[00:01.00]", 2_000));
+        var words = string.Concat(Enumerable.Repeat("<00:01.00>a", 2_000));
+
+        Assert.Empty(MusicLyrics.ParseSyncedLines(times + words));
+        Assert.Equal(100, MusicLyrics.ParseSyncedLines(string.Concat(Enumerable.Repeat("[00:01.00]", 100)) + "<00:01.00>a <00:02.00>b").Count);
+    }
+
+    [Fact]
     public void LookupRetainsActualRecordingAndSourceIdentityWhileRemovingPresentation()
     {
         var recording = Guid.CreateVersion7();

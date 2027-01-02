@@ -1,8 +1,7 @@
 using allstarr.Core.Caching;
 using System.Text.Json;
-using System.Xml;
-using System.Xml.Linq;
 using allstarr.Providers.Contracts;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Providers.Lyrics;
 
@@ -97,9 +96,7 @@ public sealed class AmllLyricsCapabilityAdapter(HttpClient http, IApplicationCac
 
     private static double? DocumentDuration(string xml)
     {
-        using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
-        { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 2_000_000 });
-        var body = XDocument.Load(reader).Descendants().FirstOrDefault(element => element.Name.LocalName == "body");
+        var body = BoundedXml.Parse(xml, 2_000_000).Descendants().FirstOrDefault(element => element.Name.LocalName == "body");
         return body == null ? null : TtmlLyricsParser.ReadTime(body, "dur")?.TotalSeconds;
     }
 }

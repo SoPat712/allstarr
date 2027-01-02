@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using allstarr.Providers.Contracts;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Providers.Lyrics;
 
@@ -12,17 +13,9 @@ internal static partial class TtmlLyricsParser
 {
     public static ProviderOutcome<ProviderLyricsResult> Parse(string xml, string source)
     {
-        using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
-        {
-            DtdProcessing = DtdProcessing.Prohibit,
-            XmlResolver = null,
-            MaxCharactersInDocument = 2_000_000
-        });
-        var document = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+        var document = BoundedXml.Parse(xml, 2_000_000, LoadOptions.PreserveWhitespace);
         if (document.Root?.Name.LocalName != "tt") throw new XmlException("Expected timed text.");
-        var elements = document.Descendants().Take(LyricsTimingLimits.MaximumElements + 1).ToArray();
-        if (elements.Length > LyricsTimingLimits.MaximumElements || elements.Any(element => element.Ancestors().Take(65).Count() > 64))
-            throw new XmlException("Timed text exceeds supported bounds.");
+        var elements = document.Descendants().ToArray();
         var performers = new Dictionary<string, (string? Voice, string? Singer)>(StringComparer.Ordinal);
         // Some files name the part of the song as the one who sings it, which would turn every chorus into a duet.
         var songParts = new List<string>();

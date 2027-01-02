@@ -39,6 +39,7 @@ public static partial class MusicLyrics
     }
 
     private const int LongestSongSeconds = 24 * 60 * 60;
+    private const int MaximumTimes = 50_000;
 
     // Provider labels are presentation-only and degrade lyric matching.
     public static Song ForLookup(Song song)
@@ -84,6 +85,7 @@ public static partial class MusicLyrics
     /// </summary>
     public static IReadOnlyList<TimedLyricLine> ParseSyncedLines(string? value)
     {
+        long times = 0;
         var lines = new List<TimedLyricLine>();
         var rawLines = (value ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         long offset = 0;
@@ -100,6 +102,9 @@ public static partial class MusicLyrics
             if (matches.Count == 0) continue;
             var text = TimestampRegex().Replace(rawLine, string.Empty).Trim();
             var wordTags = WordTimestampRegex().Matches(text);
+            // A line's words are written out for each of its times, so one crafted line could ask for billions of them.
+            times += matches.Count * (wordTags.Count + 1L);
+            if (times > MaximumTimes) return [];
             var plainText = WordTimestampRegex().Replace(text, string.Empty).Replace('\u2800', ' ');
             var leading = plainText.Length - plainText.TrimStart().Length;
             plainText = plainText.Trim();
@@ -122,7 +127,7 @@ public static partial class MusicLyrics
                         var length = end - tag.Index - tag.Length;
                         var startPosition = Math.Max(0, position - leading);
                         var endPosition = Math.Min(position + length - leading, plainText.Length);
-                        if (endPosition > startPosition && !string.IsNullOrWhiteSpace(plainText[startPosition..endPosition]))
+                        if (endPosition > startPosition && !plainText.AsSpan(startPosition, endPosition - startPosition).IsWhiteSpace())
                             cues.Add(new(startPosition, endPosition, Math.Max(0, ReadTimestamp(tag) + shift),
                                 index + 1 < wordTags.Count ? Math.Max(0, ReadTimestamp(wordTags[index + 1]) + shift) : null));
                         position += length;
