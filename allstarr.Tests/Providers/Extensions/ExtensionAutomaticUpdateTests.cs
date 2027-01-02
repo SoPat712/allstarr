@@ -177,14 +177,14 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
         // A name like "password" makes a setting a secret whatever its type says; this one doesn't.
         static string WithArl(string version) => Manifest(version, "credential setting").Replace("servicePassword", "arl", StringComparison.Ordinal);
         var running = WithArl("1.0.0");
-        IReadOnlyList<string> Asks(string update) => ExtensionControlPlaneService.NewRequests(ExtensionSdkV1.ParseManifest(running),
+        IReadOnlyList<string> Asks(string update, string? before = null) => ExtensionControlPlaneService.NewRequests(ExtensionSdkV1.ParseManifest(running),
             ExtensionSdkV1.ParseManifest(update), [new() { PermissionKind = "network", PermissionValue = "https://api.example.test/", Decision = ExtensionPermissionDecision.Approved },
-                new() { PermissionKind = "secret", PermissionValue = "arl", Decision = ExtensionPermissionDecision.Approved }]);
+                new() { PermissionKind = "secret", PermissionValue = "arl", Decision = ExtensionPermissionDecision.Approved }], before == null ? [] : [before]);
 
         Assert.Empty(Asks(WithArl("2.0.0")));
         Assert.Equal(["a different way to run its script"],
             Asks(WithArl("2.0.0").Replace("{\"id\"", "{\"compatibility\":\"another\",\"id\"", StringComparison.Ordinal)));
-        Assert.Equal(["the “Service password” setting in plain text"], Asks(JsonSerializer.Serialize(new
+        var plain = JsonSerializer.Serialize(new
         {
             id = Id,
             displayName = "Fixture source",
@@ -194,7 +194,12 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
             capabilities = new[] { new { kind = "metadata", hooks = new[] { "searchTracks", "getTrack" }, accountScopes = Array.Empty<string>(), accountRequired = false } },
             permissions = new[] { new { kind = "network", value = "https://api.example.test/", required = true } },
             settings = new[] { new { key = "arl", label = "Service password", type = "text", secret = false } }
-        })));
+        });
+        Assert.Equal(["the “Service password” setting in plain text"], Asks(plain));
+        // Left out by one version and back with the next, it still holds what was saved as a secret.
+        running = Manifest("1.5.0", null);
+        Assert.Empty(Asks(plain));
+        Assert.Equal(["the “Service password” setting in plain text"], Asks(plain, WithArl("1.0.0")));
     }
 
     [Fact]

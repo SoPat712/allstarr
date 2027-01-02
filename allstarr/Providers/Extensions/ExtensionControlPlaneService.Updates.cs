@@ -111,7 +111,9 @@ public sealed partial class ExtensionControlPlaneService
 
         var approvals = await db.ExtensionPermissionReviews.AsNoTracking()
             .Where(item => item.ExtensionPackageId == running.Id).ToListAsync(cancellationToken);
-        var asks = NewRequests(ExtensionSdkV1.ParseManifest(running.ManifestJson), ExtensionSdkV1.ParseManifest(update.ManifestJson), approvals);
+        var earlier = await db.ExtensionPackages.AsNoTracking().Where(item => item.ExtensionId == update.ExtensionId && item.Id != update.Id)
+            .Select(item => item.ManifestJson).ToListAsync(cancellationToken);
+        var asks = NewRequests(ExtensionSdkV1.ParseManifest(running.ManifestJson), ExtensionSdkV1.ParseManifest(update.ManifestJson), approvals, earlier);
         if (asks.Count > 0)
             AddUpdateActivity(db, operationId, update, UpdateNeedsReview, $"{update.DisplayName} {update.Version} needs your review before it can replace version {running.Version}. It asks for {Joined(asks)}.", now);
         else
@@ -237,6 +239,9 @@ public sealed partial class ExtensionControlPlaneService
         var replaced = waiting.Select(item => item.PreviousPackageId!.Value).Distinct().ToArray();
         var manifests = await db.ExtensionPackages.AsNoTracking().Where(item => replaced.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.ManifestJson, cancellationToken);
+        var extensions = waiting.Select(item => item.ExtensionId).Distinct().ToArray();
+        var versions = (await db.ExtensionPackages.AsNoTracking().Where(item => extensions.Contains(item.ExtensionId))
+            .Select(item => new { item.Id, item.ExtensionId, item.ManifestJson }).ToListAsync(cancellationToken)).ToLookup(item => item.ExtensionId);
         var approvals = (await db.ExtensionPermissionReviews.AsNoTracking()
             .Where(item => replaced.Contains(item.ExtensionPackageId)).ToListAsync(cancellationToken))
             .ToLookup(item => item.ExtensionPackageId);
@@ -247,7 +252,8 @@ public sealed partial class ExtensionControlPlaneService
             try
             {
                 if (NewRequests(ExtensionSdkV1.ParseManifest(before), ExtensionSdkV1.ParseManifest(item.ManifestJson),
-                        approvals[item.PreviousPackageId.Value]).Count == 0)
+                        approvals[item.PreviousPackageId.Value],
+                        versions[item.ExtensionId].Where(version => version.Id != item.Id).Select(version => version.ManifestJson)).Count == 0)
                     nothingNew.Add(item.Id);
             }
             catch (ExtensionSdkValidationException) { }
@@ -257,10 +263,11 @@ public sealed partial class ExtensionControlPlaneService
 
     /// <summary>
     /// What a version asks for that the running one isn't approved for, as an administrator would read it. An address has
-    /// to be the very same one: a wildcard that happens to cover it was approved for something else.
+    /// to be the very same one: a wildcard that happens to cover it was approved for something else. What an account saved
+    /// stays when a version stops asking for it, so a secret setting counts as one whichever version declared it.
     /// </summary>
     internal static IReadOnlyList<string> NewRequests(ExtensionSdkManifest running, ExtensionSdkManifest update,
-        IEnumerable<ExtensionPermissionReviewRecord> decisions)
+        IEnumerable<ExtensionPermissionReviewRecord> decisions, IEnumerable<string> earlierManifests)
     {
         var approved = decisions.Where(item => item.Decision == ExtensionPermissionDecision.Approved)
             .Select(item => (item.PermissionKind, item.PermissionValue)).ToHashSet();
@@ -278,8 +285,9 @@ public sealed partial class ExtensionControlPlaneService
         asks.AddRange((update.Settings ?? []).Where(item => item.Sensitive && !credentials.Contains(item.Key))
             .Select(item => $"the “{item.Label}” setting"));
         // Declared as ordinary text or with another way of running, a script could read the value it only had a stand-in for.
-        var plain = (update.Settings ?? []).Where(item => !item.Sensitive).Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
-        asks.AddRange((running.Settings ?? []).Where(item => item.Sensitive && plain.Contains(item.Key))
+        var secrets = earlierManifests.SelectMany(SecretSettings).Concat((running.Settings ?? []).Where(item => item.Sensitive).Select(item => item.Key))
+            .ToHashSet(StringComparer.Ordinal);
+        asks.AddRange((update.Settings ?? []).Where(item => !item.Sensitive && secrets.Contains(item.Key))
             .Select(item => $"the “{item.Label}” setting in plain text"));
         if (update.Compatibility != running.Compatibility) asks.Add("a different way to run its script");
         if (update.SignedSession is { } session &&
@@ -289,6 +297,13 @@ public sealed partial class ExtensionControlPlaneService
         asks.AddRange(update.Capabilities.Where(item => !uses.Contains(item.Kind))
             .Select(item => $"a new use ({item.Kind.ToString().ToLowerInvariant()})"));
         return asks;
+    }
+
+    private static IEnumerable<string> SecretSettings(string manifest)
+    {
+        try { return (ExtensionSdkV1.ParseManifest(manifest).Settings ?? []).Where(item => item.Sensitive).Select(item => item.Key).ToArray(); }
+        // A version this Allstarr can't read any more never ran on it either.
+        catch (ExtensionSdkValidationException) { return []; }
     }
 
     private async Task CopyDecisionsAsync(AllstarrDbContext db, ExtensionPackageRecord package,
