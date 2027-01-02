@@ -1,8 +1,13 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace allstarr.Core.Artwork;
 
 /// <summary>Decides whether fetched artwork bytes are an image before they are served or stored.</summary>
 public static class ImageContent
 {
+    /// <summary>Whether a declared type is that of a picture. Without one the answer is no.</summary>
+    public static bool IsPicture([NotNullWhen(true)] string? declared) => declared != null && ContentType(declared, default) != null;
+
     /// <summary>
     /// The content type to serve, or null for anything that is not an image. A declared type must be an image type;
     /// without one, the bytes must start like a PNG, JPEG, WebP or GIF file, so whatever else an address returned

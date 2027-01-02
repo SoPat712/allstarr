@@ -92,7 +92,7 @@ public sealed class V2ServiceLyricsArtwork(IHttpClientFactory clients, IMediaAss
                         .GetAsync(source, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
                     var contentType = response.Content.Headers.ContentType?.MediaType;
                     missing = response.StatusCode == System.Net.HttpStatusCode.NotFound;
-                    if (!response.IsSuccessStatusCode || contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
+                    if (!response.IsSuccessStatusCode || !ImageContent.IsPicture(contentType) ||
                         response.Content.Headers.ContentLength > MaximumBytes) return null;
                     await response.Content.LoadIntoBufferAsync(MaximumBytes, deadline.Token);
                     return new MediaAssetSource(await response.Content.ReadAsByteArrayAsync(deadline.Token), contentType);

@@ -215,7 +215,7 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
         if (!OutboundRequestGuard.TryCreateSafeHttpUri(url, out var uri, out _) || uri == null) return null;
         using var response = await clients.CreateClient(OutboundRequestGuard.MetadataHttpClientName).GetAsync(uri, token);
         var contentType = response.Content.Headers.ContentType?.MediaType;
-        if (!response.IsSuccessStatusCode || contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
+        if (!response.IsSuccessStatusCode || !ImageContent.IsPicture(contentType) ||
             response.Content.Headers.ContentLength > MaximumBytes) return null;
         await response.Content.LoadIntoBufferAsync(MaximumBytes, token);
         return new(await response.Content.ReadAsByteArrayAsync(token), contentType);

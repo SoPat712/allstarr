@@ -314,7 +314,7 @@ public sealed class AdminAuthController : ControllerBase
                 using var response = await _httpClient.SendAsync(request, token);
                 var contentType = response.Content.Headers.ContentType?.MediaType;
                 if (!response.IsSuccessStatusCode ||
-                    contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+                    !ImageContent.IsPicture(contentType))
                     return null;
                 var bytes = await response.Content.ReadAsByteArrayAsync(token);
                 return new MediaAssetSource(

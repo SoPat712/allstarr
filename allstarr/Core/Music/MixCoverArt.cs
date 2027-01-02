@@ -124,7 +124,7 @@ public sealed class MixCoverArtLoader(JellyfinProxyService jellyfin, IHttpClient
             using var response = await clients.CreateClient(OutboundRequestGuard.MetadataHttpClientName).GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token).WaitAsync(timeout.Token);
             var contentType = response.Content.Headers.ContentType?.MediaType;
             if (!response.IsSuccessStatusCode) return Missing($"artwork HTTP status {(int)response.StatusCode}");
-            if (contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true) return Missing("artwork response is not an image");
+            if (!ImageContent.IsPicture(contentType)) return Missing("artwork response is not an image");
             if (response.Content.Headers.ContentLength > MaximumBytes) return Missing("artwork exceeds size limit");
             await response.Content.LoadIntoBufferAsync(MaximumBytes, timeout.Token);
             return await response.Content.ReadAsByteArrayAsync(timeout.Token);

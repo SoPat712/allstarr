@@ -127,6 +127,9 @@ public class OutboundRequestGuardTests
     [InlineData(null, new byte[] { 0x47, 0x49, 0x46, 0x38, 0x39, 0x61 }, "image/gif")]
     [InlineData(null, new byte[] { 0x7B, 0x22, 0x61, 0x22, 0x3A, 0x31, 0x7D }, null)]
     [InlineData(null, new byte[0], null)]
-    public void ArtworkWithoutAnImageTypeOrImageBytesIsRefused(string? declared, byte[] bytes, string? expected) =>
+    public void ArtworkWithoutAnImageTypeOrImageBytesIsRefused(string? declared, byte[] bytes, string? expected)
+    {
         Assert.Equal(expected, allstarr.Core.Artwork.ImageContent.ContentType(declared, bytes));
+        Assert.Equal(declared != null && expected != null, allstarr.Core.Artwork.ImageContent.IsPicture(declared));
+    }
 }

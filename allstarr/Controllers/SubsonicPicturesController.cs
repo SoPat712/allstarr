@@ -1,3 +1,4 @@
+using allstarr.Core.Artwork;
 using allstarr.Services.Subsonic;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,7 +21,7 @@ public sealed class SubsonicPicturesController(SubsonicProxyService subsonic) : 
         SubsonicProxyResponse picture;
         try { picture = await subsonic.RelayRawAsync($"share/img/{token}", new("GET", null, null, options), cancellationToken); }
         catch (HttpRequestException) { return StatusCode(StatusCodes.Status502BadGateway); }
-        if (!picture.IsSuccessStatusCode || picture.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true) return NotFound();
+        if (!picture.IsSuccessStatusCode || !ImageContent.IsPicture(picture.ContentType)) return NotFound();
         if (picture.Headers.TryGetValue("Cache-Control", out var caching)) Response.Headers.CacheControl = caching;
         return File(picture.Body, picture.ContentType);
     }

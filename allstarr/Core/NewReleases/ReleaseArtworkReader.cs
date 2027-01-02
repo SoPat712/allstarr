@@ -93,7 +93,7 @@ public sealed class ReleaseArtworkReader(IProtocolProviderGateway gateway, IMedi
     {
         using var response = await clients.CreateClient(OutboundRequestGuard.MetadataHttpClientName).GetAsync(uri, token);
         var contentType = response.Content.Headers.ContentType?.MediaType;
-        if (!response.IsSuccessStatusCode || contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
+        if (!response.IsSuccessStatusCode || !ImageContent.IsPicture(contentType) ||
             response.Content.Headers.ContentLength > MaximumBytes) return null;
         await response.Content.LoadIntoBufferAsync(MaximumBytes, token);
         return new(await response.Content.ReadAsByteArrayAsync(token), contentType);

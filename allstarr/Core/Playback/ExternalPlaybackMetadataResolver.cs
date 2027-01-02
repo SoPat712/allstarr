@@ -221,7 +221,7 @@ public sealed class ExternalPlaybackMetadataResolver(
             artworkUri, cancellationToken);
         var contentType = response.Content.Headers.ContentType?.MediaType;
         if (!response.IsSuccessStatusCode ||
-            contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
+            !ImageContent.IsPicture(contentType) ||
             response.Content.Headers.ContentLength > MaximumArtworkBytes)
             return null;
         await response.Content.LoadIntoBufferAsync(MaximumArtworkBytes, cancellationToken);

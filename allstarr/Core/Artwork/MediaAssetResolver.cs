@@ -172,7 +172,7 @@ public sealed class MediaAssetResolver(
             var source = await fetch(cancellationToken);
             if (source?.Bytes is not { Length: > 0 } bytes ||
                 bytes.Length > maximumBytes ||
-                !source.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                !ImageContent.IsPicture(source.ContentType))
                 return null;
             var policy = ApplicationCachePolicyRegistry.Resolve(ApplicationCacheCategory.Artwork);
             var freshFor = source.IsStandIn ? StandInFreshFor : policy.FreshFor;

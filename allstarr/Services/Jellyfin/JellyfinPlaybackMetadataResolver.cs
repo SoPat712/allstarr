@@ -1,3 +1,4 @@
+using allstarr.Core.Artwork;
 using allstarr.Core.Playback;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -61,7 +62,7 @@ public sealed class JellyfinPlaybackMetadataResolver : IPlaybackMetadataResolver
             using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             var contentType = response.Content.Headers.ContentType?.MediaType;
             if (!response.IsSuccessStatusCode ||
-                contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
+                !ImageContent.IsPicture(contentType) ||
                 response.Content.Headers.ContentLength > MaximumArtworkBytes)
                 return null;
             await response.Content.LoadIntoBufferAsync(MaximumArtworkBytes, cancellationToken);

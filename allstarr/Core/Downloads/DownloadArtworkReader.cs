@@ -25,8 +25,7 @@ public sealed class DownloadArtworkReader(IProtocolProviderGateway gateway, IMed
                 using var source = new ArtworkTagFile(path, token);
                 using var file = AudioTagReader.Create(source, TagLib.ReadStyle.None);
                 var picture = file.Tag.Pictures.OrderByDescending(item => item.Type == TagLib.PictureType.FrontCover)
-                    .FirstOrDefault(item => item.Data.Count is > 0 and <= MaximumBytes &&
-                        item.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true);
+                    .FirstOrDefault(item => item.Data.Count is > 0 and <= MaximumBytes && ImageContent.IsPicture(item.MimeType));
                 if (picture != null) return new(picture.Data.Data, picture.MimeType);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
@@ -83,7 +82,7 @@ public sealed class DownloadArtworkReader(IProtocolProviderGateway gateway, IMed
             {
                 using var response = await clients.CreateClient(OutboundRequestGuard.MetadataHttpClientName).GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
                 var contentType = response.Content.Headers.ContentType?.MediaType;
-                if (!response.IsSuccessStatusCode || contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
+                if (!response.IsSuccessStatusCode || !ImageContent.IsPicture(contentType) ||
                     response.Content.Headers.ContentLength > MaximumBytes) continue;
                 await response.Content.LoadIntoBufferAsync(MaximumBytes, token);
                 return new(await response.Content.ReadAsByteArrayAsync(token), contentType);
