@@ -28,6 +28,8 @@ public sealed partial class ProblemReportService(
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> Kinds = new(StringComparer.Ordinal)
     { "playback", "seek", "wrong-match", "wrong-lyrics", "metadata", "other" };
+    private const int MaximumPerHour = 20;
+    private const int MaximumUnfixed = 200;
     private static readonly HashSet<string> States = new(StringComparer.Ordinal) { "new", "seen", "fixed" };
 
     public async Task<ProblemReportContext> ContextAsync(AdminAuthSession session, ProblemReportSelector? selector, CancellationToken token)
@@ -85,6 +87,10 @@ public sealed partial class ProblemReportService(
                         throw new ProblemReportException(409, "report_request_conflict", "This request was already used for another problem report.");
                     return new(existing.Id, existing.Status, existing.CreatedAt, true);
                 }
+                var hourAgo = clock.UtcNow.AddHours(-1);
+                if (await db.ProblemReports.CountAsync(item => item.ActorUserId == actor.Id && item.CreatedAt > hourAgo, token) >= MaximumPerHour ||
+                    await db.ProblemReports.CountAsync(item => item.ActorUserId == actor.Id && item.Status != "fixed", token) >= MaximumUnfixed)
+                    throw ProblemReportException.TooMany();
                 var context = captured ?? await CaptureAsync(db, actor, normalized.Selector, token, execution);
                 var contextJson = JsonSerializer.Serialize(context, JsonOptions);
                 if (Encoding.UTF8.GetByteCount(contextJson) > 32768) throw ProblemReportException.Invalid();

@@ -53,5 +53,6 @@ public sealed class ProblemReportException(int statusCode, string code, string m
     internal static ProblemReportException Invalid() => new(400, "report_invalid", "The problem report is invalid.");
     internal static ProblemReportException Missing() => new(404, "report_context_unavailable", "This report context is unavailable. Refresh the page and try again.");
     internal static ProblemReportException Unauthorized() => new(401, "authentication_required", "Sign in again to continue.");
+    internal static ProblemReportException TooMany() => new(429, "too_many_reports", "You've sent a lot of reports. Try again later.");
     internal static ProblemReportException Changed() => new(409, "report_changed", "This report changed. Refresh it before saving.");
 }

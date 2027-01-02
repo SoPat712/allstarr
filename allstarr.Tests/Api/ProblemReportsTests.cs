@@ -61,6 +61,24 @@ public sealed class ProblemReportsTests
         Assert.NotEqual(results[0].Id, other.Id);
     }
 
+    [Fact]
+    public async Task OnePersonCannotFillTheReports()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        Task<ProblemReportReceipt> Send(AdminAuthSession person) =>
+            fixture.Service.CreateAsync(person, new(Guid.NewGuid(), "other", "The cover is wrong"), default);
+        for (var sent = 0; sent < 20; sent++) await Send(fixture.Listener);
+
+        Assert.Equal(429, (await Assert.ThrowsAsync<ProblemReportException>(() => Send(fixture.Listener))).StatusCode);
+        await Send(fixture.Admin);
+        await using (var db = fixture.Factory.CreateDbContext())
+        {
+            foreach (var report in await db.ProblemReports.ToArrayAsync()) report.CreatedAt = report.CreatedAt.AddHours(-2);
+            await db.SaveChangesAsync();
+        }
+        await Send(fixture.Listener);
+    }
+
     [Theory]
     [InlineData("kind")]
     [InlineData("note-empty")]
