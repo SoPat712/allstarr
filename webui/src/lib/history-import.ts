@@ -16,8 +16,8 @@ export function historyDateRange(first?: string | null, last?: string | null, ye
   const options: Intl.DateTimeFormatOptions = years
     ? { year: "numeric", timeZone: "UTC" }
     : { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" };
-  const start = new Date(first).toLocaleDateString("en-US", options),
-    end = new Date(last).toLocaleDateString("en-US", options);
+  const start = new Date(first).toLocaleDateString(undefined, options),
+    end = new Date(last).toLocaleDateString(undefined, options);
   return start === end ? start : `${start}${years ? "–" : " – "}${end}`;
 }
 

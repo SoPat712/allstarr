@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatCount } from "$lib/intelligence";
+  import { formatCount, formatDecimal } from "$lib/intelligence";
 
   type Point = { key: string; label: string; axis?: string; value: number };
   let {
@@ -17,7 +17,7 @@
     const step = 10 ** Math.floor(Math.log10(peak));
     return Math.ceil(peak / (step / 2)) * (step / 2);
   });
-  const scaleLabel = (value: number) => (value >= 1000 ? `${Number((value / 1000).toFixed(2))}K` : String(value));
+  const scaleLabel = (value: number) => (value >= 1000 ? `${formatDecimal(value / 1000, 2)}K` : formatDecimal(value));
   const sparse = $derived(points.length > 40);
   const shown = $derived(active === null ? null : points[active]);
   const tipOffset = $derived(active === null ? 50 : ((active + 0.5) / points.length) * 100);

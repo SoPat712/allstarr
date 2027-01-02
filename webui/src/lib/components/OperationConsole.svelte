@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { home, type JobResponse } from "$lib/api";
   import { clockTime, jobState, humanize } from "$lib/activity";
+  import { formatDecimal } from "$lib/intelligence";
   import { compactProgress, progressDetails } from "$lib/jobs";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
@@ -126,7 +127,7 @@
                 <small>Progress</small><strong>{latest.completed ?? 0}/{latest.total}</strong>
               </span>{/if}
             {#if latest.throughputPerSecond != null}<span>
-                <small>Throughput</small><strong>{latest.throughputPerSecond.toFixed(1)}/s</strong>
+                <small>Throughput</small><strong>{formatDecimal(latest.throughputPerSecond)}/s</strong>
               </span>{/if}
             {#if (job.attemptCount ?? 0) > 1}<span>
                 <small>Retries</small><strong>{(job.attemptCount ?? 1) - 1}</strong>

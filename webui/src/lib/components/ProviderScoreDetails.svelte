@@ -1,5 +1,6 @@
 <script lang="ts">
   import { countLabel } from "$lib/count-label";
+  import { formatDecimal } from "$lib/intelligence";
   import { cubicOut } from "svelte/easing";
   import { slide } from "svelte/transition";
 
@@ -21,7 +22,7 @@
   } = $props();
 
   const seconds = (value: number | null) =>
-    value == null ? "—" : value < 1000 ? `${value} ms` : `${(value / 1000).toFixed(1)} s`;
+    value == null ? "—" : value < 1000 ? `${value} ms` : `${formatDecimal(value / 1000)} s`;
   const days = $derived(score.days.slice(-14));
   const parts = $derived(ranked ? scoreParts(score, capability) : null);
   const feature = $derived(score.capabilities.find(item => item.capability === capability));

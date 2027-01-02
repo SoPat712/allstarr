@@ -1,5 +1,6 @@
 import { countLabel } from "./count-label";
 import { humanize } from "./activity";
+import { timeOfDay } from "./dates";
 import type { MixCard, PlaylistLink, PlaylistSourceAccount, PlaylistTrack } from "./api";
 
 export function syncsToJellyfin(link: Pick<PlaylistLink, "importMode" | "targetProtocol">) {
@@ -209,14 +210,6 @@ function cronWeekdays(value: string) {
     for (let day = start; day <= end; day++) days.add(day % 7);
   }
   return [...days].sort((left, right) => left - right);
-}
-
-function timeOfDay(hour: number, minute: number) {
-  return new Date(Date.UTC(2000, 0, 1, hour, minute)).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "UTC",
-  });
 }
 
 export function scheduleCadence(cronExpression: string) {

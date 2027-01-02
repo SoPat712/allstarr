@@ -1,5 +1,5 @@
 import { countLabel } from "./count-label";
-import { formatLocalDateTime } from "./dates";
+import { formatLocalDateTime, timeOfDay } from "./dates";
 import type { ActivityItem, Job, JobAttempt, PlayTrace } from "./api";
 
 export type ActivityFilters = {
@@ -725,10 +725,7 @@ export function clockRange(start?: string | null, end?: string | null) {
 export function taskCadence(cadence: string) {
   return cadence
     .split(" · ")[0]
-    .replace(
-      /\bat (\d{1,2}):(\d{2})\b/,
-      (_, hour: string, minute: string) => `${Number(hour) % 12 || 12}:${minute} ${Number(hour) < 12 ? "AM" : "PM"}`,
-    );
+    .replace(/\bat (\d{1,2}):(\d{2})\b/, (_, hour: string, minute: string) => timeOfDay(Number(hour), Number(minute)));
 }
 
 export function taskLastResult(state: string, lastRunAt?: string | null) {

@@ -46,3 +46,12 @@ export function formatLocalTime(
     ...(options.timeZone ? { timeZone: options.timeZone } : {}),
   }).format(date);
 }
+
+/** An hour and minute that belong to no particular day, such as a schedule's. */
+export function timeOfDay(hour: number, minute: number) {
+  return new Date(Date.UTC(2000, 0, 1, hour, minute)).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
+}

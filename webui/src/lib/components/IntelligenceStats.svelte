@@ -426,7 +426,7 @@
     <footer>
       <p>
         {(stats.firstPlayAt ?? stats.observedSince)
-          ? `Counting since ${new Date((stats.firstPlayAt ?? stats.observedSince)!).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}.`
+          ? `Counting since ${new Date((stats.firstPlayAt ?? stats.observedSince)!).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`
           : "Counting starts with your first listen."}
         {countLabel(stats.coverage.unknownSongIdentityCount, "play couldn't", "plays couldn't")} be identified.
       </p>

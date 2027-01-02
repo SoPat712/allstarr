@@ -1,5 +1,6 @@
 import type { ManagedDownload } from "./api";
 import { relativeTime } from "./activity";
+import { formatDecimal } from "./intelligence";
 
 const leavingSoon = "Leaving soon",
   noExpiry = "No expiry set";
@@ -110,8 +111,7 @@ export function lowerDownloadQuality(file: ManagedDownload) {
 }
 
 export function formatSampleRate(value: number) {
-  const kilohertz = value / 1_000;
-  return kilohertz.toFixed(value % 1_000 ? 1 : 0);
+  return formatDecimal(value / 1_000);
 }
 
 export function groupDownloadSongs(files: ManagedDownload[]) {

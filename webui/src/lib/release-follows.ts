@@ -91,8 +91,8 @@ export function upcomingWhen(release: Pick<UpcomingRelease, "releaseDate" | "dat
   const date = plainDate(release.releaseDate);
   if (!date) return "Date to be announced";
   if (release.datePrecision === "month" || release.releaseDate.length === 7)
-    return `${date.toLocaleDateString("en-US", { month: "long", year: "numeric" })}, day to be announced`;
-  return date.toLocaleDateString("en-US", {
+    return `${date.toLocaleDateString(undefined, { month: "long", year: "numeric" })}, day to be announced`;
+  return date.toLocaleDateString(undefined, {
     weekday: "short",
     month: "short",
     day: "numeric",

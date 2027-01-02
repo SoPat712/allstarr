@@ -3,6 +3,7 @@
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import { formatLocalDateTime } from "$lib/dates";
   import { countLabel } from "$lib/count-label";
+  import { formatDecimal } from "$lib/intelligence";
   import { onMount } from "svelte";
   import { toast } from "$lib/toasts";
   import { Activity } from "@lucide/svelte";
@@ -180,7 +181,7 @@
       ? ""
       : value < 1000
         ? `${value}\u00a0ms`
-        : `${Number((value / 1000).toFixed(1))}\u00a0s`;
+        : `${formatDecimal(value / 1000)}\u00a0s`;
   }
 
   function stepLabel(step: HealthStep) {

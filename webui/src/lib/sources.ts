@@ -11,6 +11,7 @@ import type {
 
 import { humanize } from "./activity";
 import { scopeLabel } from "./components/patterns/helpers";
+import { formatDecimal } from "./intelligence";
 import type { UpdateEvent } from "./live-updates.svelte";
 export { humanize };
 
@@ -635,8 +636,8 @@ export function sourceMetrics(provider: ProviderDefinition, health: ProviderHeal
 // Times past a second read better in seconds.
 const durationLabel = (milliseconds: number) =>
   milliseconds < 1000
-    ? `${Number(milliseconds.toFixed(1))} ms`
-    : `${(milliseconds / 1000).toFixed(milliseconds < 10_000 ? 1 : 0)} s`;
+    ? `${formatDecimal(milliseconds)} ms`
+    : `${formatDecimal(milliseconds / 1000, milliseconds < 10_000 ? 1 : 0)} s`;
 
 // Some extensions describe themselves in terms of the app they were written for.
 export const sourceDescription = (text: string) =>

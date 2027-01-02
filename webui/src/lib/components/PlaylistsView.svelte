@@ -2,6 +2,7 @@
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import { countLabel, countNoun } from "$lib/count-label";
+  import { formatDecimal } from "$lib/intelligence";
   import { toast } from "$lib/toasts";
   import { formatLocalTime } from "$lib/dates";
   import { onMount } from "svelte";
@@ -603,7 +604,7 @@
       await playlistLinks.refresh(id);
     });
     const failed = results.filter(result => result.status === "rejected").length;
-    const elapsed = ((performance.now() - started) / 1_000).toFixed(1);
+    const elapsed = formatDecimal((performance.now() - started) / 1_000);
     toast.show(
       failed
         ? `${countLabel(ids.length - failed, "playlist")} refreshed; ${failed} failed in ${elapsed}s.`

@@ -65,6 +65,18 @@ for (const width of [390, 1280])
     });
   }
 
+test.describe("in a German browser", () => {
+  test.use({ locale: "de-DE", timezoneId: "UTC" });
+
+  test("Recap writes numbers and dates the German way", async ({ page }) => {
+    await appearance(page, 1280, "light");
+    await mockStats(page);
+    await page.goto("/#/for-you?section=recap");
+    await expect(page.getByText("1.234", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Counting since 1\. Feb\.? 2023/)).toBeVisible();
+  });
+});
+
 test("Recap periods and past years send separate exact selections", async ({ page }) => {
   const calls = await mockStats(page);
   await page.goto("/#/for-you?section=recap");

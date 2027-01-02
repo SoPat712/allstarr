@@ -8,6 +8,7 @@ import type {
 import type { ProviderDefinition } from "./api";
 import { providerDisplayName } from "./sources";
 import { humanize } from "./activity";
+import { formatDecimal } from "./intelligence";
 
 type Tone = "ok" | "info" | "warn" | "neutral" | "stop";
 const sourceNames: Record<string, string> = {
@@ -21,7 +22,7 @@ const sourceNames: Record<string, string> = {
 };
 export const sourceName = (id: string, providers: ProviderDefinition[] = []) =>
   providerDisplayName(providers, id, sourceNames[id.toLowerCase()] ?? humanize(id));
-export const frequency = (hz: number) => Number((hz / 1000).toFixed(1)).toString();
+export const frequency = (hz: number) => formatDecimal(hz / 1000);
 export function sourceQuality(source: { codec?: string | null; bitDepth?: number | null; sampleRate?: number | null }) {
   return [
     source.codec?.toUpperCase(),

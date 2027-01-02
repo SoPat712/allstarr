@@ -8,8 +8,13 @@ export const lastFmPeriods = [
   { value: "overall", label: "All time" },
 ];
 
+// Numbers and dates are written the way the browser writes them, so neither names a locale.
 export function formatCount(value: number) {
-  return new Intl.NumberFormat("en-US").format(value);
+  return new Intl.NumberFormat().format(value);
+}
+
+export function formatDecimal(value: number, digits = 1) {
+  return value.toLocaleString(undefined, { maximumFractionDigits: digits });
 }
 
 export function listeningTime(milliseconds: number) {
@@ -26,21 +31,21 @@ export function recapTimeline(points: { key: string; plays: number }[], unit: st
     const date = new Date(year, (month || 1) - 1, day);
     const label =
       unit === "day"
-        ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-        : date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+        ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+        : date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
     const axis =
       unit === "day"
         ? months <= 7
-          ? date.toLocaleDateString("en-US", { weekday: "short" })
+          ? date.toLocaleDateString(undefined, { weekday: "short" })
           : index % 5 === 0
-            ? date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+            ? date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
             : ""
         : months > 24
           ? month === 1 && (months <= 84 || year % 2 === 0)
             ? String(year)
             : ""
           : index % (months > 12 ? 3 : 1) === 0
-            ? date.toLocaleDateString("en-US", { month: "short" })
+            ? date.toLocaleDateString(undefined, { month: "short" })
             : "";
     return { key: point.key, label, axis, value: point.plays };
   });
@@ -69,10 +74,10 @@ export function releaseDate(value?: string | null) {
   if (!value) return "Date unavailable";
   if (/^\d{4}$/.test(value)) return value;
   if (/^\d{4}-\d{2}$/.test(value) && Number(value.slice(5)) >= 1 && Number(value.slice(5)) <= 12)
-    return new Date(`${value}-01T12:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    return new Date(`${value}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const date = exactDate(value);
   return date
-    ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
     : "Date unavailable";
 }
 
@@ -97,7 +102,7 @@ export function yearStory(stats: Pick<ListeningStats, "firstSong" | "topMonth" |
   const month =
     /^\d{4}-(0[1-9]|1[0-2])$/.test(key) && stats.topMonth!.plays > 0
       ? {
-          label: new Date(Number(key.slice(0, 4)), Number(key.slice(5)) - 1, 1).toLocaleDateString("en-US", {
+          label: new Date(Number(key.slice(0, 4)), Number(key.slice(5)) - 1, 1).toLocaleDateString(undefined, {
             month: "long",
             year: "numeric",
           }),

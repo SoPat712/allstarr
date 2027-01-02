@@ -3,6 +3,7 @@
   import Fact from "$lib/components/patterns/Fact.svelte";
   import Facts from "$lib/components/patterns/Facts.svelte";
   import { countLabel } from "$lib/count-label";
+  import { formatDecimal } from "$lib/intelligence";
   import { formatSize } from "$lib/format-size";
   import { formatDuration } from "$lib/playlists";
   import { tick, untrack } from "svelte";
@@ -386,7 +387,7 @@
   }
 
   function elapsed(ms: number) {
-    return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+    return ms >= 1000 ? `${formatDecimal(ms / 1000)} s` : `${Math.round(ms)} ms`;
   }
 
   function audioFacts(media: NonNullable<ProviderTryResult["media"]>) {
@@ -407,7 +408,7 @@
     const format = [
       media.codec?.toUpperCase(),
       media.bitDepth && media.sampleRateHz
-        ? `${media.bitDepth}-bit / ${(media.sampleRateHz / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kHz`
+        ? `${media.bitDepth}-bit / ${formatDecimal(media.sampleRateHz / 1000)} kHz`
         : null,
       !media.bitDepth && media.bitrateKbps ? `${media.bitrateKbps} kbps` : null,
     ]
