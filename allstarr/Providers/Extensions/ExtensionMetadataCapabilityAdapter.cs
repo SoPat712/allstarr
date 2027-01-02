@@ -163,7 +163,7 @@ public sealed class ExtensionMetadataCapabilityAdapter : ExtensionCapabilityAdap
         Text(value, "title"), Artists(value), Positive(value, "trackCount"), Artwork(value), OptionalText(value, "snapshotVersion"),
         year: Positive(value, "year"), genre: OptionalText(value, "genre"), releaseDate: OptionalText(value, "releaseDate"),
         label: OptionalText(value, "label"), notes: OptionalText(value, "notes"), providerIds: ProviderIds(value),
-        lastFmUrl: OptionalText(value, "lastFmUrl"), tracks: value.TryGetProperty("tracks", out var tracks) && tracks.ValueKind == JsonValueKind.Array
+        lastFmUrl: WebAddress(value, "lastFmUrl"), tracks: value.TryGetProperty("tracks", out var tracks) && tracks.ValueKind == JsonValueKind.Array
             ? tracks.EnumerateArray().Select(MapTrack) : [],
         isExplicit: value.TryGetProperty("isExplicit", out var explicitValue) &&
                     explicitValue.ValueKind is JsonValueKind.True or JsonValueKind.False ? explicitValue.GetBoolean() : null,
@@ -172,8 +172,12 @@ public sealed class ExtensionMetadataCapabilityAdapter : ExtensionCapabilityAdap
 
     private ProviderArtistMetadata MapArtist(JsonElement value) => new(Id(ProviderResourceKind.Artist, Text(value, "id")),
         Text(value, "name"), Artwork(value), OptionalText(value, "snapshotVersion"),
-        biography: OptionalText(value, "biography"), providerIds: ProviderIds(value), lastFmUrl: OptionalText(value, "lastFmUrl"),
+        biography: OptionalText(value, "biography"), providerIds: ProviderIds(value), lastFmUrl: WebAddress(value, "lastFmUrl"),
         genres: Strings(value, "genres"));
+
+    // Apps show it as a link.
+    private static string? WebAddress(JsonElement value, string name) =>
+        Uri.TryCreate(OptionalText(value, name), UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps ? address.AbsoluteUri : null;
 
     private IReadOnlyList<ProviderArtistCredit> Artists(JsonElement value, string name = "artists") =>
         value.TryGetProperty(name, out var artists) && artists.ValueKind == JsonValueKind.Array

@@ -57,10 +57,11 @@ public static class OutboundRequestGuard
         proxy.IdnHost.Equals(endPoint.Host, StringComparison.OrdinalIgnoreCase);
 
     private static ValueTask<Stream> ConnectToPublicAddressAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken) =>
-        ConnectAsync(context.DnsEndPoint, address => IsPublicRoutableIp(address) || IsRouterPlaceholder(address), cancellationToken);
+        ConnectAsync(context.DnsEndPoint, address => IsPublicRoutableIp(address) ||
+            IsRouterPlaceholder(address) && !IPAddress.TryParse(context.DnsEndPoint.Host, out _), cancellationToken);
 
     // Some routers with a built-in proxy answer every name with an address from 198.18.0.0/15 and pass the connection on
-    // to the real one. No device has such an address.
+    // to the real one. Only a looked-up name may have one: written out, it can be the router itself.
     internal static bool IsRouterPlaceholder(IPAddress address) =>
         address.AddressFamily == AddressFamily.InterNetwork && address.GetAddressBytes() is [198, 18 or 19, _, _];
 

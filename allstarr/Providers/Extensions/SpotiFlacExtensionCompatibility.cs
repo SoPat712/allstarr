@@ -671,6 +671,8 @@ public static class SpotiFlacExtensionCompatibility
           var context = JSON.stringify([accountContext, settings]);
           if (context !== _sfTrackContext) {
             _sfKnownTracks = Object.create(null); _sfKnownTrackOrder = [];
+            _sfPrepared = Object.create(null); _sfPreparedOrder = [];
+            _sfArtistAnswers = {}; _sfArtistAnswerOrder = [];
             if (_sfTrackContext !== null || accountContext != null) _allstarrInitializedSettings = null;
             _sfTrackContext = context;
           }
