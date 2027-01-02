@@ -1048,6 +1048,7 @@ internal class BackendControllerFeatureProvider : Microsoft.AspNetCore.Mvc.Contr
         // The client API signs listeners in with their Jellyfin token, so it exists only on a Jellyfin backend.
         if (typeof(ClientApiV2ControllerBase).IsAssignableFrom(typeInfo))
             return _backendType == BackendType.Jellyfin;
+        if (typeInfo == typeof(SubsonicPicturesController)) return _backendType == BackendType.Subsonic;
 
         // Only protocol catch-alls are conditional; an allowlist would send
         // future controllers into the selected catch-all.

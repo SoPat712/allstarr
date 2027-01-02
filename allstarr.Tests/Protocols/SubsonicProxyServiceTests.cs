@@ -14,6 +14,7 @@ public class SubsonicProxyServiceTests
     private readonly SubsonicProxyService _service;
     private readonly Mock<HttpMessageHandler> _mockHttpMessageHandler;
     private readonly Mock<IHttpClientFactory> _mockHttpClientFactory;
+    private readonly DefaultHttpContext _httpContext = new();
 
     public SubsonicProxyServiceTests()
     {
@@ -28,10 +29,9 @@ public class SubsonicProxyServiceTests
             Url = "http://localhost:4533"
         });
 
-        var httpContext = new DefaultHttpContext();
         var httpContextAccessor = new HttpContextAccessor
         {
-            HttpContext = httpContext
+            HttpContext = _httpContext
         };
 
         _service = new SubsonicProxyService(_mockHttpClientFactory.Object, settings, httpContextAccessor);
@@ -64,6 +64,23 @@ public class SubsonicProxyServiceTests
 
         Assert.Equal(responseContent, body);
         Assert.Equal("application/json", contentType);
+    }
+
+    [Fact]
+    public async Task RelayAsync_TellsTheMediaServerTheAddressTheAppUsed()
+    {
+        _httpContext.Request.Scheme = "https";
+        _httpContext.Request.Host = new("music.example.com");
+        HttpRequestMessage? sent = null;
+        _mockHttpMessageHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Callback<HttpRequestMessage, CancellationToken>((request, _) => sent = request)
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) });
+
+        await _service.RelayAsync("rest/getArtists", new Dictionary<string, string> { ["u"] = "fixture" });
+
+        Assert.Equal("music.example.com", Assert.Single(sent!.Headers.GetValues("X-Forwarded-Host")));
+        Assert.Equal("https", Assert.Single(sent.Headers.GetValues("X-Forwarded-Proto")));
     }
 
     [Theory]

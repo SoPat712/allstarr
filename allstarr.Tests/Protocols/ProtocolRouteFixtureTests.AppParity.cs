@@ -41,6 +41,25 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("/web/", opened.AbsolutePath);
     }
 
+    [Theory]
+    [InlineData("Subsonic", "image/jpeg", HttpStatusCode.OK)]
+    [InlineData("Subsonic", "text/html", HttpStatusCode.NotFound)]
+    [InlineData("Jellyfin", "image/jpeg", HttpStatusCode.Forbidden)]
+    public async Task ArtistPictureLinks_OpenWithoutASignInAndOnlyPassAPictureOn(string backend, string type, HttpStatusCode expected)
+    {
+        using var factory = new ProtocolFactory(backend, request =>
+        {
+            Assert.Equal("/share/img/head.body-1.sign_2?size=600", request.RequestUri!.PathAndQuery);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new(type) } } };
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/share/img/head.body-1.sign_2?size=600&u=somebody");
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.OK) Assert.Equal([1, 2, 3], await response.Content.ReadAsByteArrayAsync());
+    }
+
     // A listing with playlists is read by Allstarr instead of relayed. A refusal without a body is passed on as it is:
     // apps ask for a new sign-in after a 401 and show a 403 or 404 for what it is.
     [Theory]

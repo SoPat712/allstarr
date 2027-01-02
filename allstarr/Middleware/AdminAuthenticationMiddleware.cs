@@ -122,7 +122,8 @@ public class AdminAuthenticationMiddleware
     private static bool IsMusicAppEndpoint(Endpoint? endpoint)
     {
         var controller = endpoint?.Metadata.GetMetadata<ControllerActionDescriptor>()?.ControllerTypeInfo.AsType();
-        return controller == typeof(JellyfinController) || controller == typeof(SubsonicController);
+        return controller == typeof(JellyfinController) || controller == typeof(SubsonicController) ||
+            controller == typeof(SubsonicPicturesController);
     }
 
     private static bool IsAdminEndpoint(RouteEndpoint endpoint) =>

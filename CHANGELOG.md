@@ -34,6 +34,7 @@
 - Jellyfin apps can rate songs, albums and artists from a service. The rating was refused before.
 - Albums from a service have an added date in Subsonic apps, the day they came out.
 - The dashboard comes back by itself after a restart, or when your media server was away. It waited for you to press **Try again**, and a page that was open could stay on "Reconnecting".
+- Subsonic apps get artist pictures through Allstarr. Navidrome links to them at its own address, so an app that only reaches Allstarr, from outside your home for example, showed none.
 - A song you played and then downloaded is kept in the cache once. It was fetched again and took up the space twice, except when Apple Music has a better file for the download.
 - A song from a service you removed says it's not found. Jellyfin apps were told the server had a problem, so some kept trying.
 - The setup guide asks whether apps built for Allstarr may connect, and shows you Songbird, the one I'm making. The switch was only in **Settings → Apps**, so such an app just failed to connect until you found it. Now Home also tells an administrator when one couldn't connect, with a button that turns it on.
