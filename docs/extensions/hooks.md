@@ -238,4 +238,4 @@ There's no `require`, `import`, `setTimeout` or DOM, and no access to the host.
 
 After a `429`, Allstarr answers further requests to that host with `429` itself until the service's `Retry-After` has passed, and a route that keeps failing gets `503` for a while. Check `response.ok` and let the hook fail; retrying in a loop only uses up its time.
 
-One gap to know about: a native package can read its secret settings through `secrets.get`, but there's no call yet for the value of an ordinary, non-secret setting. Converted SpotiFLAC packages get all of theirs in `initialize`.
+One gap to know about: a native package can read its secret settings through `secrets.get`, but there's no call yet for the value of an ordinary, non-secret setting. Converted SpotiFLAC packages get theirs in `initialize`, the secret ones only while their `secret` permission is approved.

@@ -447,7 +447,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             cacheKeys, secretKeys, ExtensionInvocationSecretScope.Resolve,
             (level, message) => _controlPlane.WriteLogAsync(package.Id, level, "runtime.log", message,
                 "extension-runtime", CancellationToken.None).GetAwaiter().GetResult(),
-            (manifest.Settings ?? []).Select(setting => setting.Key).ToHashSet(StringComparer.Ordinal),
+            ReadableSettings(manifest, SpotiFlacExtensionCompatibility.IsNormalizedManifest(manifestJson), secretKeys),
             (level, code, message) => _controlPlane.WriteLogAsync(package.Id, level, code, message,
                 "extension-session", CancellationToken.None).GetAwaiter().GetResult());
         var runtimeState = Path.Combine(_runtimeRoot, manifest.Id);
@@ -493,6 +493,13 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             new ProviderRegistration(Describe(manifest, approved, origins, cacheKeys, secretKeys), implementations),
             sandbox);
     }
+
+    // A converted SpotiFLAC package is handed its settings, approved secrets included. Any other script only gets the
+    // placeholder that secrets.get returns.
+    internal static HashSet<string> ReadableSettings(ExtensionSdkManifest manifest, bool converted, IReadOnlySet<string> approvedSecrets) =>
+        (manifest.Settings ?? []).Where(setting => !setting.Sensitive || converted && !manifest.Permissions.Any(permission =>
+                permission.Kind == ExtensionPermissionKind.Secret && permission.Value == setting.Key && !approvedSecrets.Contains(setting.Key)))
+            .Select(setting => setting.Key).ToHashSet(StringComparer.Ordinal);
 
     private async Task<ExtensionPermissionReviewRecord[]> ApprovedPermissionsAsync(Guid packageId, CancellationToken cancellationToken)
     {

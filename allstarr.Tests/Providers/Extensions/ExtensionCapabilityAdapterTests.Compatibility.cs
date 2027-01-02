@@ -454,6 +454,24 @@ public sealed partial class ExtensionCapabilityAdapterTests
     }
 
     [Theory]
+    [InlineData(true, true, new[] { "apiToken", "region" })]
+    [InlineData(true, false, new[] { "region" })]
+    [InlineData(false, true, new[] { "region" })]
+    public void AScriptReadsASecretSettingOnlyWhenItIsConvertedAndTheSecretIsApproved(bool converted, bool approved, string[] expected)
+    {
+        const string source = """
+            {"name":"fixture","version":"1.0.0","type":["metadata_provider"],
+             "settings":[{"key":"region","type":"string"},{"key":"apiToken","type":"string"}]}
+            """;
+        var manifest = ExtensionSdkV1.ParseManifest(SpotiFlacExtensionCompatibility.NormalizeManifest(source,
+            "registerExtension({searchTracks:function(){return {tracks:[]};}});"));
+
+        var readable = ExtensionRuntimeCoordinator.ReadableSettings(manifest, converted, new HashSet<string>(approved ? ["apiToken"] : []));
+
+        Assert.Equal(expected, readable.Order());
+    }
+
+    [Theory]
     [InlineData("throw new Error('unavailable');")]
     [InlineData("return null;")]
     [InlineData("return {id:'other-track',name:'Wrong',artists:'Other'};")]
