@@ -409,9 +409,12 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
             observedRequests.Add(request.RequestUri!.PathAndQuery);
-            return request.RequestUri.AbsolutePath == "/Users/Me"
-                ? Json(StatusCodes.Status200OK, """{"Id":"user-1"}""")
-                : Json(StatusCodes.Status200OK, artist);
+            return request.RequestUri.AbsolutePath switch
+            {
+                "/Users/Me" => Json(StatusCodes.Status200OK, """{"Id":"user-1"}"""),
+                "/Items" => Json(StatusCodes.Status200OK, $$"""{"Items":[{{artist}}],"TotalRecordCount":1}"""),
+                _ => Json(StatusCodes.Status200OK, artist)
+            };
         });
         using var client = factory.CreateClient();
 
@@ -420,9 +423,8 @@ public sealed partial class ProtocolRouteFixtureTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(artist), JsonNode.Parse(body)));
-        Assert.Equal(2, observedRequests.Count);
-        Assert.Equal("/Users/Me?ApiKey=fixture-key", observedRequests[0]);
-        Assert.Equal($"/Items/{artistId}", observedRequests[1]);
+        // The kind of item is looked up first: this address would also open a film.
+        Assert.Equal([$"/Items?ids={artistId}&limit=1", "/Users/Me?ApiKey=fixture-key", $"/Items/{artistId}"], observedRequests);
     }
 
     [Fact]
@@ -3020,6 +3022,9 @@ public sealed partial class ProtocolRouteFixtureTests
                     $"/Items/{nativeId}" => Json(
                         StatusCodes.Status200OK,
                         $$"""{"Id":"{{nativeId}}","Name":"Top 50 - USA","Type":"Playlist","ChildCount":5}"""),
+                    "/Items" when request.RequestUri.Query.Contains($"ids={nativeId}", StringComparison.Ordinal) => Json(
+                        StatusCodes.Status200OK,
+                        $$"""{"Items":[{"Id":"{{nativeId}}","Name":"Top 50 - USA","Type":"Playlist"}],"TotalRecordCount":1}"""),
                     "/Items" => Json(
                         StatusCodes.Status200OK,
                         """
@@ -3437,6 +3442,7 @@ public sealed partial class ProtocolRouteFixtureTests
         HttpStatusCode expectedStatus,
         int expectedRequestCount)
     {
+        var itemId = $"{itemType.ToLowerInvariant()}-item";
         var observed = new List<ObservedRequest>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
@@ -3445,11 +3451,10 @@ public sealed partial class ProtocolRouteFixtureTests
                 return Json(StatusCodes.Status200OK, """{"Id":"user-1","Name":"Fixture User"}""");
             if (request.Method == HttpMethod.Get)
                 return Json(StatusCodes.Status200OK,
-                    $$"""{"Items":[{"Id":"item-1","Type":"{{itemType}}"}],"TotalRecordCount":1,"StartIndex":0}""");
+                    $$"""{"Items":[{"Id":"{{itemId}}","Type":"{{itemType}}"}],"TotalRecordCount":1,"StartIndex":0}""");
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
         using var client = factory.CreateClient();
-        var itemId = $"{itemType.ToLowerInvariant()}-item";
         using var request = new HttpRequestMessage(
             new HttpMethod(method),
             $"/Items/{itemId}?api_key=fixture-key")

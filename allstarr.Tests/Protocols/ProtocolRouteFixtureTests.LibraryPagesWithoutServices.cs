@@ -177,12 +177,14 @@ public sealed partial class ProtocolRouteFixtureTests
             return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"library-album","name":"Visions","artist":"Grimes","songCount":1,"song":[{"id":"library-song","title":"Oblivion","artist":"Grimes","album":"Visions","track":1}]}}}""");
         if (path.Contains("getArtist", StringComparison.Ordinal))
             return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1","artist":{"id":"library-artist","name":"Grimes","albumCount":1,"album":[{"id":"library-album","name":"Visions","artist":"Grimes"}]}}}""");
+        const string album = """{"Id":"library-album","Type":"MusicAlbum","Name":"Visions","AlbumArtist":"Grimes"}""";
+        if (request.RequestUri!.Query.Contains("ids=library-album", StringComparison.Ordinal))
+            return Json(200, $$"""{"Items":[{{album}}],"TotalRecordCount":1}""");
         return path switch
         {
-            "/Users/user-1/Items/library-album" =>
-                Json(200, """{"Id":"library-album","Type":"MusicAlbum","Name":"Visions","AlbumArtist":"Grimes"}"""),
+            "/Users/user-1/Items/library-album" => Json(200, album),
             "/Users/user-1/Items/library-artist" => Json(200, """{"Id":"library-artist","Type":"MusicArtist","Name":"Grimes"}"""),
-            "/Items" or "/Users/user-1/Items" => Json(200, QueryHelpers.ParseQuery(request.RequestUri!.Query).ContainsKey("ArtistIds")
+            "/Items" or "/Users/user-1/Items" => Json(200, QueryHelpers.ParseQuery(request.RequestUri.Query).ContainsKey("ArtistIds")
                 ? """{"Items":[{"Id":"library-album","Name":"Visions","Type":"MusicAlbum","AlbumArtist":"Grimes"}],"TotalRecordCount":1,"StartIndex":0}"""
                 : """{"Items":[{"Id":"library-song","Name":"Oblivion","Type":"Audio","AlbumId":"library-album"}],"TotalRecordCount":1,"StartIndex":0}"""),
             _ => throw new InvalidOperationException($"Unexpected library request: {path}")

@@ -136,10 +136,12 @@ public sealed partial class ProtocolRouteFixtureTests
             {
                 if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
                 observed.Add(Observe(request));
-                if (BackendRoute(request) == "/Items") return Json(200, native);
-                return Json(200, kind == "artist"
+                var parent = kind == "artist"
                     ? """{"Id":"native-parent","Type":"MusicArtist","Name":"Grimes"}"""
-                    : """{"Id":"native-parent","Type":"MusicAlbum","Name":"Visions","AlbumArtist":"Grimes"}""");
+                    : """{"Id":"native-parent","Type":"MusicAlbum","Name":"Visions","AlbumArtist":"Grimes"}""";
+                if (BackendRoute(request) != "/Items") return Json(200, parent);
+                return Json(200, request.RequestUri!.Query.Contains("ids=native-parent", StringComparison.Ordinal)
+                    ? $$"""{"Items":[{{parent}}],"TotalRecordCount":1}""" : native);
             }, services =>
             {
                 services.RemoveAll<IProtocolProviderGateway>();

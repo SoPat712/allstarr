@@ -86,7 +86,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(await Read(5, filter, 4, 1));
         var repeated = Assert.Single(await Read(5, filter, 3, 1));
         Assert.Equal(ids[2], repeated["PlaylistItemId"]!.GetValue<string>());
-        var snapshots = await MembershipSnapshotCountAsync(factory);
+        var snapshots = await SnapshotsWrittenAsync(factory);
         using var moved = await client.PostAsync($"/Playlists/{playlistId}/Items/{secondEntry}/Move/0?api_key=fixture-key", null);
         Assert.Equal(HttpStatusCode.NoContent, moved.StatusCode);
         Assert.Equal([ids[2], ids[0], ids[1], ids[3], ids[4]], (await Read(5)).Select(row => row["PlaylistItemId"]!.GetValue<string>()));
@@ -94,7 +94,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         Assert.Equal([ids[2], ids[0], ids[3], ids[4]], (await Read(4)).Select(row => row["PlaylistItemId"]!.GetValue<string>()));
         Assert.Equal([ids[0], ids[3], ids[2]], (await Read(4, filter)).Select(row => row["PlaylistItemId"]!.GetValue<string>()));
-        Assert.Equal(snapshots + 2, await MembershipSnapshotCountAsync(factory));
+        Assert.Equal(snapshots + 2, await SnapshotsWrittenAsync(factory));
         gateway.Verify(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>()), Times.Exactly(3));
         gateway.VerifyNoOtherCalls();
     }

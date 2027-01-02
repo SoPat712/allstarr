@@ -44,7 +44,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 "/Users/Me" => Json(200, """{"Id":"user-1","Name":"Owner"}"""),
                 // The app's /Users/user-1/Items playlist browse reaches Jellyfin as Items?userId=user-1.
                 "/Items" when BackendRoute(request) == "/Users/user-1/Items" &&
-                    request.RequestUri.Query.Contains("IncludeItemTypes=Playlist", StringComparison.OrdinalIgnoreCase) => Json(200,
+                    request.RequestUri.Query.Contains("IncludeItemTypes=Playlist", StringComparison.OrdinalIgnoreCase) ||
+                    request.RequestUri.Query.Contains($"ids={nativeId}", StringComparison.Ordinal) => Json(200,
                     $$"""{"Items":[{"Id":"{{nativeId}}","Name":"Weekly","Type":"Playlist","ChildCount":1}],"TotalRecordCount":1}"""),
                 "/Items" => Json(200, """{"Items":[{"Id":"local-song","Name":"Local","Type":"Audio","MediaSources":[{"Id":"local-song"}]}],"TotalRecordCount":1}"""),
                 "/Users/user-1/Items" => Json(200, $$"""{"Items":[{"Id":"{{nativeId}}","Name":"Weekly","Type":"Playlist","ChildCount":1}],"TotalRecordCount":1}"""),

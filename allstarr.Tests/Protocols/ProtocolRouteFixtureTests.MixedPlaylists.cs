@@ -117,10 +117,10 @@ public sealed partial class ProtocolRouteFixtureTests
         await Send("updatePlaylist", "playlistId=native-playlist&songIndexToRemove=4");
         Assert.Equal(["native-song"], backend);
         var callsBeforeRead = gateway.Invocations.Count;
-        var snapshotsBeforeRead = await MembershipSnapshotCountAsync(factory);
+        var snapshotsBeforeRead = await SnapshotsWrittenAsync(factory);
         var visible = await Send("getPlaylist", "id=native-playlist");
         Assert.Equal(callsBeforeRead, gateway.Invocations.Count);
-        Assert.Equal(snapshotsBeforeRead, await MembershipSnapshotCountAsync(factory));
+        Assert.Equal(snapshotsBeforeRead, await SnapshotsWrittenAsync(factory));
         owner = "other";
         using (var denied = await client.GetAsync($"/rest/updatePlaylist.view?{authentication}&playlistId=native-playlist&songIdToAdd=ext-deezer-song-B"))
         {
@@ -129,7 +129,7 @@ public sealed partial class ProtocolRouteFixtureTests
             else Assert.Equal("50", XDocument.Parse(text).Descendants().Single(item => item.Name.LocalName == "error").Attribute("code")!.Value);
         }
         Assert.Equal(callsBeforeRead, gateway.Invocations.Count);
-        Assert.Equal(snapshotsBeforeRead, await MembershipSnapshotCountAsync(factory));
+        Assert.Equal(snapshotsBeforeRead, await SnapshotsWrittenAsync(factory));
         owner = "fixture";
         await Send("deletePlaylist", $"id={virtualId}");
         backend.Add("native-new");
@@ -262,20 +262,20 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(5, dto["ItemIds"]!.AsArray().Count);
         }
         var callsBeforeRead = gateway.Invocations.Count;
-        var snapshotsBeforeRead = await MembershipSnapshotCountAsync(factory);
+        var snapshotsBeforeRead = await SnapshotsWrittenAsync(factory);
         await Read();
         Assert.Equal(callsBeforeRead, gateway.Invocations.Count);
-        Assert.Equal(snapshotsBeforeRead, await MembershipSnapshotCountAsync(factory));
+        Assert.Equal(snapshotsBeforeRead, await SnapshotsWrittenAsync(factory));
         using (var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head,
                    "/Playlists/4383a46d8bcac3be2ef9385053ea18df/Items?api_key=fixture-key&UserId=user-1")))
             Assert.Equal(HttpStatusCode.OK, head.StatusCode);
         Assert.Equal(callsBeforeRead, gateway.Invocations.Count);
-        Assert.Equal(snapshotsBeforeRead, await MembershipSnapshotCountAsync(factory));
+        Assert.Equal(snapshotsBeforeRead, await SnapshotsWrittenAsync(factory));
         writable = false;
         using var denied = await client.PostAsync("/Playlists/4383a46d8bcac3be2ef9385053ea18df/Items?api_key=fixture-key&Ids=ext-deezer-song-B&UserId=user-1", null);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         Assert.Equal(callsBeforeRead, gateway.Invocations.Count);
-        Assert.Equal(snapshotsBeforeRead, await MembershipSnapshotCountAsync(factory));
+        Assert.Equal(snapshotsBeforeRead, await SnapshotsWrittenAsync(factory));
         gateway.Verify(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>()), Times.AtLeastOnce);
         gateway.VerifyNoOtherCalls();
         Assert.False(string.IsNullOrWhiteSpace(clientName));
@@ -366,10 +366,12 @@ public sealed partial class ProtocolRouteFixtureTests
         services.AddSingleton(policies.Object);
     }
 
-    private static async Task<int> MembershipSnapshotCountAsync(ProtocolFactory factory)
+    // Old versions are deleted, so the rows alone don't say how many were written.
+    private static async Task<int> SnapshotsWrittenAsync(ProtocolFactory factory)
     {
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
-        return await db.ExternalMetadataSnapshots.CountAsync();
+        return await db.ExternalMetadataSnapshots.GroupBy(item => new { item.ProviderId, item.ResourceKind, item.ExternalIdHash })
+            .Select(versions => versions.Max(item => item.SnapshotVersion)).SumAsync();
     }
 
     private static async Task SeedMixedPlaylistUserAsync(ProtocolFactory factory, string protocol, string principal)
