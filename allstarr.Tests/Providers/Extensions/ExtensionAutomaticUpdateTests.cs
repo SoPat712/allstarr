@@ -172,6 +172,32 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
     }
 
     [Fact]
+    public void AVersionThatWouldReadASecretInPlainTextWaitsForItsReview()
+    {
+        // A name like "password" makes a setting a secret whatever its type says; this one doesn't.
+        static string WithArl(string version) => Manifest(version, "credential setting").Replace("servicePassword", "arl", StringComparison.Ordinal);
+        var running = WithArl("1.0.0");
+        IReadOnlyList<string> Asks(string update) => ExtensionControlPlaneService.NewRequests(ExtensionSdkV1.ParseManifest(running),
+            ExtensionSdkV1.ParseManifest(update), [new() { PermissionKind = "network", PermissionValue = "https://api.example.test/", Decision = ExtensionPermissionDecision.Approved },
+                new() { PermissionKind = "secret", PermissionValue = "arl", Decision = ExtensionPermissionDecision.Approved }]);
+
+        Assert.Empty(Asks(WithArl("2.0.0")));
+        Assert.Equal(["a different way to run its script"],
+            Asks(WithArl("2.0.0").Replace("{\"id\"", "{\"compatibility\":\"another\",\"id\"", StringComparison.Ordinal)));
+        Assert.Equal(["the “Service password” setting in plain text"], Asks(JsonSerializer.Serialize(new
+        {
+            id = Id,
+            displayName = "Fixture source",
+            version = "2.0.0",
+            sdkVersion = "1",
+            entryPoint = "index.js",
+            capabilities = new[] { new { kind = "metadata", hooks = new[] { "searchTracks", "getTrack" }, accountScopes = Array.Empty<string>(), accountRequired = false } },
+            permissions = new[] { new { kind = "network", value = "https://api.example.test/", required = true } },
+            settings = new[] { new { key = "arl", label = "Service password", type = "text", secret = false } }
+        })));
+    }
+
+    [Fact]
     public async Task APermissionThatWasDeniedIsNotTakenAsApproved()
     {
         var first = await InstallAsync("1.0.0", "optional address", deny: "https://second.example.test/");

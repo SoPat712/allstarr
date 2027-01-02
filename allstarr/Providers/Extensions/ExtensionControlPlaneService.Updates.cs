@@ -277,6 +277,11 @@ public sealed partial class ExtensionControlPlaneService
             .Concat(update.Permissions.Where(item => item.Kind == ExtensionPermissionKind.Secret).Select(item => item.Value)).ToHashSet(StringComparer.Ordinal);
         asks.AddRange((update.Settings ?? []).Where(item => item.Sensitive && !credentials.Contains(item.Key))
             .Select(item => $"the “{item.Label}” setting"));
+        // Declared as ordinary text or with another way of running, a script could read the value it only had a stand-in for.
+        var plain = (update.Settings ?? []).Where(item => !item.Sensitive).Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+        asks.AddRange((running.Settings ?? []).Where(item => item.Sensitive && plain.Contains(item.Key))
+            .Select(item => $"the “{item.Label}” setting in plain text"));
+        if (update.Compatibility != running.Compatibility) asks.Add("a different way to run its script");
         if (update.SignedSession is { } session &&
             (running.SignedSession is not { } current || !session.IsSameSignIn(current)))
             asks.Add($"a sign-in at {session.BaseUrl.Host}");
