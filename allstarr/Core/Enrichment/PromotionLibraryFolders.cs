@@ -16,21 +16,14 @@ public sealed class PromotionLibraryFolders(JellyfinProxyService jellyfin, Promo
 {
     public async Task<PromotionLibraryFolderDiscovery> DiscoverAsync(AdminAuthSession session, CancellationToken token = default)
     {
-        RequireAdministrator(session);
-        return await DiscoverCoreAsync(session, token);
-    }
-
-    private async Task<PromotionLibraryFolderDiscovery> DiscoverCoreAsync(AdminAuthSession session, CancellationToken token)
-    {
+        if (!session.IsAdministrator) throw new UnauthorizedAccessException("Administrator permissions required.");
         if (!session.BackendType.Equals("jellyfin", StringComparison.OrdinalIgnoreCase))
             return new(false, "backend-not-supported", []);
         if (string.IsNullOrWhiteSpace(session.JellyfinAccessToken)) return new(false, "backend-unavailable", []);
         try
         {
             var headers = new HeaderDictionary { ["Authorization"] = AuthHeaderHelper.CreateAuthHeader(session.JellyfinAccessToken) };
-            var (body, status) = session.IsAdministrator
-                ? await jellyfin.GetJsonAsync("Library/VirtualFolders", clientHeaders: headers, cancellationToken: token)
-                : await jellyfin.GetJsonAsyncInternal("Library/VirtualFolders");
+            var (body, status) = await jellyfin.GetJsonAsync("Library/VirtualFolders", clientHeaders: headers, cancellationToken: token);
             using (body)
             {
                 if (status is < 200 or >= 300 || body?.RootElement.ValueKind != JsonValueKind.Array)
@@ -71,15 +64,7 @@ public sealed class PromotionLibraryFolders(JellyfinProxyService jellyfin, Promo
 
     public async Task<PromotionLibraryFolderList> ReadAsync(AdminAuthSession session, CancellationToken token = default)
     {
-        RequireAdministrator(session);
-        return await ReadCoreAsync(session, token);
-    }
-
-    internal async Task EnsureLinkedAsync(AdminAuthSession session, CancellationToken token) => await ReadCoreAsync(session, token);
-
-    private async Task<PromotionLibraryFolderList> ReadCoreAsync(AdminAuthSession session, CancellationToken token)
-    {
-        var discovery = await DiscoverCoreAsync(session, token);
+        var discovery = await DiscoverAsync(session, token);
         var approved = await roots.ReadAsync(token);
         var folders = discovery.Folders.Select(source =>
         {
@@ -135,10 +120,5 @@ public sealed class PromotionLibraryFolders(JellyfinProxyService jellyfin, Promo
     {
         var trimmed = path.TrimEnd('/', '\\');
         return trimmed.Length == 0 ? path[..1] : trimmed;
-    }
-
-    private static void RequireAdministrator(AdminAuthSession session)
-    {
-        if (!session.IsAdministrator) throw new UnauthorizedAccessException("Administrator permissions required.");
     }
 }

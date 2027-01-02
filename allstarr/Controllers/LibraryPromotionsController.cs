@@ -33,7 +33,8 @@ public sealed class LibraryPromotionsController(LibraryPromotionService promotio
     [HttpGet("setup")]
     public Task<IActionResult> Setup(CancellationToken token) => ExecuteAsync(token, async (session, context) =>
     {
-        if (libraryFolders != null) await libraryFolders.EnsureLinkedAsync(session, token);
+        // Reading the folders also links new ones, so a listener only sees what an administrator's visit has linked.
+        if (libraryFolders != null && session.IsAdministrator) await libraryFolders.ReadAsync(session, token);
         return profiles == null ? await roots.SetupAsync(token: token) : await profiles.SetupAsync(context, token);
     });
 

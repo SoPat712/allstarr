@@ -218,7 +218,10 @@ public sealed partial class LibraryPromotionTests
         Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Folders(default)).StatusCode);
         Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.SaveRoots([root], default)).StatusCode);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => discovery.ReadAsync(FolderSession(false)));
+        // Opening the page as a listener neither looks for folders nor links any.
+        Assert.IsType<OkObjectResult>(await controller.Setup(default));
         Assert.Equal(0, handler.Calls);
+        Assert.Equal(root, Assert.Single(await configured.ReadAsync()));
         var listenerRoots = JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await controller.Roots(default)).Value);
         Assert.DoesNotContain(root.Path, listenerRoots);
 
@@ -329,6 +332,7 @@ public sealed partial class LibraryPromotionTests
             new { ItemId = "private", Name = "Private", CollectionType = "music", Locations = new[] { second } }
         })));
         var discovery = FolderDiscovery(configured, client);
+        await discovery.ReadAsync(FolderSession(true));
         var access = new TestBackendLibraryAccess(factory, libraries.Split(','));
         var profiles = new PromotionProfiles(factory, configured, access);
         var http = new DefaultHttpContext();
