@@ -157,14 +157,11 @@
     ]
   },
   "synthesizedDeniedOperations": [
-    "DeleteUserItemRating",
     "GetItemImageInfos",
-    "GetItemUserData",
     "GetRemoteImageProviders",
     "GetRemoteImages",
     "SearchRemoteLyrics",
-    "UpdateItemUserData",
-    "UpdateUserItemRating"
+    "UpdateItemUserData"
   ],
   "synthesizedEmptyOperations": [
     "GetAncestors",

@@ -128,12 +128,13 @@ denied. In total 145 operations are allowed and 243 are denied.
 
 The same contract separately classifies synthesized IDs. Core detail, artwork,
 playback-info, download/file, audio stream, lyrics read, similar/instant-mix,
-and favorite routes are handled by Allstarr. What Jellyfin lists beside an item
+favorite, rating and played routes, and reading an item's user data, are handled
+by Allstarr. What Jellyfin lists beside an item
 (ancestors, collections, theme media, theme songs and videos, intros, local
 trailers, special features and external ID types) is answered as an empty list in
-Jellyfin's shape, after the sign-in check. Unimplemented editing, remote-image,
-rating, played, and generic user-data routes are denied for synthesized IDs
-rather than forwarding an Allstarr-only identifier to Jellyfin.
+Jellyfin's shape, after the sign-in check. Editing, remote-image and writing
+generic user data are denied for synthesized IDs rather than forwarding an
+Allstarr-only identifier to Jellyfin.
 
 External and virtual playlist IDs are separately checked. Pure virtual reads
 are projected by Allstarr. Writable hybrid aliases use the same injected
