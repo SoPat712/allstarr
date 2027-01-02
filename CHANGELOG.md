@@ -162,6 +162,7 @@
 - Only an administrator's visit to **Where added songs go** links a new music folder from Jellyfin now. Before, a listener who opened the page linked it for the whole household.
 - An Apple Music export is read piece by piece. Allstarr used to hold all of its files in memory at once, and a zip made for it could fill the server's memory.
 - Films and series stay out of Jellyfin music apps, even when an app asks for one by its id or searches without saying what for.
+- Songs and albums can't be deleted through Allstarr any more by using Jellyfin's old address for it. It only worked for people Jellyfin lets delete files; your own playlists can still be deleted in an app.
 - With debug logging on, a search address is written to the log without the app's sign-in. Support bundles hide a few more spellings of tokens and passwords, too.
 - The pictures extensions bring can't run scripts in your browser, and a website you allowed for a music app no longer gets answers from the dashboard.
 - **Clean only, locked** holds for every way an app can ask for a song. Two unusual kinds of request could still play an explicit one from your library.
@@ -171,6 +172,11 @@
 - Only an administrator can set a playlist to update more than once an hour. A schedule you already have stays as it is.
 - Sign-ins from one IPv6 connection count as one address, and it takes a lot more of them (300 a minute instead of 60) before everybody else has to wait.
 - A playlist you import from a file can only be read by you, and the support file hides more kinds of tokens and passwords.
+- A service that takes long to answer doesn't hold up everybody else's playlist changes any more.
+- Old versions of playlists you changed in an app and of saved sign-ins are deleted. Allstarr kept every one of them, so they added up over the years.
+- Covers are fetched once, whatever address an app asks with, and converting a lot of them at once leaves half of the processor for your music.
+- After a listener refreshes a playlist, it takes two minutes until they can do it again. Administrators don't have to wait.
+- A song from a service is marked as private, so a proxy in front of Allstarr doesn't keep it for somebody else. And an odd character in a lyrics line doesn't leave Subsonic apps without lyrics.
 - Monochrome moved its API to a new address and now asks for a check in a web browser before it plays songs. Allstarr uses the new address, and the session helper passes Monochrome's check the same way it signs Mornye extensions in: it keeps one encrypted playback session for the whole server and renews it before it ends. Without the helper, Monochrome's source check says **Needs a browser check** instead of reporting a passing service failure. If a source's API moves again, its check says **Source changed its API**.
 - Lyrics sources that listeners often pick when the shown lyrics are wrong rank a little higher for every song. The lift is small on purpose: it settles close calls and never beats better timing.
 - Lyrics search covers every song Allstarr knows and stops keeping a processor core busy. It used to read each song again for every place it had been seen and started over at every restart, so on a large library it never got to the end. Now it reads each song once, new songs first, and picks up where it left off.
