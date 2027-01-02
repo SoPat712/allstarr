@@ -949,6 +949,9 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                     item.Song.ExternalProvider, item.Song.ExternalId)
                 { PlaybackExplicitContentLyrics = item.Song.ExplicitContentLyrics, Reason = item.Reason }).ToArray())
             {
+                // A mix is made anew each time it's filled.
+                CreatedAt = mix.UpdatedAt ?? DateTimeOffset.UnixEpoch,
+                UpdatedAt = mix.UpdatedAt,
                 BackendPublic = false,
                 MixCover = MixCoverInput.From(mix),
                 PlaylistKind = VirtualPlaylistReadModel.MixKind,

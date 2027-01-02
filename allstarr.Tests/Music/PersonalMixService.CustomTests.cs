@@ -85,6 +85,7 @@ public sealed partial class PersonalMixServiceTests
         Assert.Empty(await service.PublishedAsync(Context(owner), default));
         publish = true;
         var projected = Assert.Single(await service.PublishedAsync(Context(owner), default), item => item.LinkId == saved.Id);
+        Assert.Equal((saved.UpdatedAt, saved.UpdatedAt), (projected.CreatedAt, projected.UpdatedAt));
         Assert.Equal(preview.SeedName, projected.MixCover!.Seed);
         Assert.False(string.IsNullOrWhiteSpace(projected.MixCover.Seed));
         Assert.NotEqual("Saved", projected.MixCover.Seed);

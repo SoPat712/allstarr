@@ -591,6 +591,20 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     }
 
     [Fact]
+    public async Task SubsonicPlaylistSaysWhenItWasMadeAndLastChanged()
+    {
+        var model = Model() with { CreatedAt = DateTimeOffset.Parse("2026-11-08T12:00:00Z"), UpdatedAt = DateTimeOffset.Parse("2026-12-24T08:30:00Z") };
+        var adapter = new SubsonicVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model), new StubMutationResolver(null));
+        var json = JsonSerializer.SerializeToElement(Assert.IsType<JsonResult>(
+            await adapter.ReadAsync(Context(ProtocolKind.Subsonic), ProtocolId, "json", default)).Value).GetProperty("subsonic-response").GetProperty("playlist");
+        var xml = XDocument.Parse(Assert.IsType<ContentResult>(
+            await adapter.ReadAsync(Context(ProtocolKind.Subsonic), ProtocolId, "xml", default)).Content!).Root!.Elements().Single();
+
+        foreach (var read in new Func<string, string?>[] { name => json.GetProperty(name).GetString(), name => (string?)xml.Attribute(name) })
+            Assert.Equal(("2026-11-08T12:00:00.000Z", "2026-12-24T08:30:00.000Z"), (read("created"), read("changed")));
+    }
+
+    [Fact]
     public async Task SubsonicRead_OmitsUnknownDurationAndArtworkFacts()
     {
         var model = Model() with

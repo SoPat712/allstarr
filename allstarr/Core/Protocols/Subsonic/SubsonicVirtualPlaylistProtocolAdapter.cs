@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -93,19 +94,8 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
         var tracks = playlist.Tracks.ToArray();
         if (format.Equals("json", StringComparison.OrdinalIgnoreCase))
         {
-            var result = new Dictionary<string, object?>
-            {
-                ["id"] = playlist.ProtocolId,
-                ["name"] = playlist.Name,
-                ["owner"] = playlist.BackendOwner ?? "allstarr",
-                ["public"] = playlist.BackendPublic ?? false,
-                ["songCount"] = tracks.Length,
-                ["entry"] = tracks.Select(track => ToJsonEntry(track, context.Policy?.Preferences)).ToList()
-            };
-            if (TryGetDurationSeconds(playlist, out var duration)) result["duration"] = duration;
-            if (playlist.Description != null) result["comment"] = playlist.Description;
-            if (CoverReference(playlist) is { } cover) result["coverArt"] = cover;
-            if (playlist.IsAllstarrReadOnly()) result["readonly"] = true;
+            var result = Fields(playlist).ToDictionary(field => field.Name, field => (object?)field.Value);
+            result["entry"] = tracks.Select(track => ToJsonEntry(track, context.Policy?.Preferences)).ToList();
             return new JsonResult(new Dictionary<string, object?>
             {
                 ["subsonic-response"] = new Dictionary<string, object?>
@@ -118,15 +108,7 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
         }
 
         var ns = XNamespace.Get(Namespace);
-        var element = new XElement(ns + "playlist",
-            new XAttribute("id", playlist.ProtocolId), new XAttribute("name", playlist.Name),
-            new XAttribute("owner", playlist.BackendOwner ?? "allstarr"), new XAttribute("public", playlist.BackendPublic ?? false),
-            new XAttribute("songCount", tracks.Length));
-        if (TryGetDurationSeconds(playlist, out var xmlDuration))
-            element.Add(new XAttribute("duration", xmlDuration));
-        if (playlist.Description != null) element.Add(new XAttribute("comment", playlist.Description));
-        if (CoverReference(playlist) is { } xmlCover) element.Add(new XAttribute("coverArt", xmlCover));
-        if (playlist.IsAllstarrReadOnly()) element.Add(new XAttribute("readonly", true));
+        var element = ToXmlPlaylist(playlist, ns);
         foreach (var track in tracks)
             element.Add(new XElement(ns + "entry", ToXmlAttributes(track, context.Policy?.Preferences)));
         var document = new XDocument(new XElement(ns + "subsonic-response",
@@ -362,48 +344,30 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
         }
     }
 
-    private static JsonObject ToJsonPlaylist(VirtualPlaylistReadModel playlist)
+    private static JsonObject ToJsonPlaylist(VirtualPlaylistReadModel playlist) =>
+        new(Fields(playlist).Select(field => KeyValuePair.Create(field.Name, JsonSerializer.SerializeToNode(field.Value))));
+
+    private static XElement ToXmlPlaylist(VirtualPlaylistReadModel playlist, XNamespace ns) =>
+        new(ns + "playlist", Fields(playlist).Select(field => new XAttribute(field.Name, field.Value)));
+
+    private static IEnumerable<(string Name, object Value)> Fields(VirtualPlaylistReadModel playlist)
     {
-        var result = new JsonObject
+        static string Date(DateTimeOffset value) => value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        yield return ("id", playlist.ProtocolId);
+        yield return ("name", playlist.Name);
+        yield return ("owner", playlist.BackendOwner ?? "allstarr");
+        yield return ("public", playlist.BackendPublic ?? false);
+        yield return ("songCount", playlist.Tracks.Count);
+        if (playlist.CreatedAt > DateTimeOffset.UnixEpoch)
         {
-            ["id"] = playlist.ProtocolId,
-            ["name"] = playlist.Name,
-            ["owner"] = playlist.BackendOwner ?? "allstarr",
-            ["public"] = playlist.BackendPublic ?? false,
-            ["songCount"] = playlist.Tracks.Count
-        };
-        AddOptionalPlaylistFields(result, playlist);
-        return result;
-    }
-
-    private static XElement ToXmlPlaylist(VirtualPlaylistReadModel playlist, XNamespace ns)
-    {
-        var result = new XElement(ns + "playlist",
-            new XAttribute("id", playlist.ProtocolId),
-            new XAttribute("name", playlist.Name),
-            new XAttribute("owner", playlist.BackendOwner ?? "allstarr"),
-            new XAttribute("public", playlist.BackendPublic ?? false),
-            new XAttribute("songCount", playlist.Tracks.Count));
-        if (playlist.Description != null)
-            result.Add(new XAttribute("comment", playlist.Description));
-        if (TryGetDurationSeconds(playlist, out var duration))
-            result.Add(new XAttribute("duration", duration));
-        if (CoverReference(playlist) is { } cover)
-            result.Add(new XAttribute("coverArt", cover));
-        if (playlist.IsAllstarrReadOnly())
-            result.Add(new XAttribute("readonly", true));
-        return result;
-    }
-
-    private static void AddOptionalPlaylistFields(
-        JsonObject result,
-        VirtualPlaylistReadModel playlist)
-    {
-        if (playlist.Description != null) result["comment"] = playlist.Description;
-        if (TryGetDurationSeconds(playlist, out var duration)) result["duration"] = duration;
-        if (CoverReference(playlist) is { } cover) result["coverArt"] = cover;
+            yield return ("created", Date(playlist.CreatedAt));
+            yield return ("changed", Date(playlist.UpdatedAt ?? playlist.CreatedAt));
+        }
+        if (playlist.Description != null) yield return ("comment", playlist.Description);
+        if (TryGetDurationSeconds(playlist, out var duration)) yield return ("duration", duration);
+        if (CoverReference(playlist) is { } cover) yield return ("coverArt", cover);
         // OpenSubsonic's playlist field: apps hide their edit actions for Allstarr's own mixes and smart playlists.
-        if (playlist.IsAllstarrReadOnly()) result["readonly"] = true;
+        if (playlist.IsAllstarrReadOnly()) yield return ("readonly", true);
     }
 
     private static bool TryGetDurationSeconds(
