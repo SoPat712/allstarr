@@ -314,6 +314,10 @@ public partial class ExtensionHostBridge
             _ => "Request preparation or response processing failed."
         };
         var normalizedMethod = method.Trim().ToUpperInvariant();
+        if (normalizedMethod.Length > 16 || !normalizedMethod.All(char.IsAsciiLetter)) normalizedMethod = "unknown";
+        var now = DateTimeOffset.UtcNow;
+        if (now - _failuresSince >= TimeSpan.FromMinutes(1)) (_failuresSince, _failuresLogged) = (now, 0);
+        if (++_failuresLogged > MaximumFailuresPerMinute) return;
         if (ExtensionInvocationBudget.Current?.IsHealthProbe != true)
             _logger.LogWarning(
                 "Extension fetch failed for {ExtensionId}: {Method} {Host}: {Reason}",

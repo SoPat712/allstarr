@@ -18,6 +18,9 @@ public partial class ExtensionHostBridge
     private const int MaximumCacheBytes = 4 * 1024 * 1024;
     private const int MaximumCacheKeys = 256;
     private const int MaximumLogEvents = 1_000;
+    private const int MaximumFailuresPerMinute = 20;
+    // With its base64 text a larger file is over what one call may take in memory anyway.
+    private const long MaximumFileReadBytes = 128 * 1024 * 1024;
     private const int MaximumRuntimeLogFingerprints = 4_096;
     private static readonly TimeSpan RuntimeLogDeduplicationWindow = TimeSpan.FromMinutes(5);
     private static readonly Dictionary<string, ExtensionRuntimeLogState> RuntimeLogStates =
@@ -42,6 +45,8 @@ public partial class ExtensionHostBridge
     private DateTimeOffset _lastSyntheticCooldownResponseAt;
     private DateTimeOffset _lastSyntheticRateLimitResponseAt;
     private int _logEvents;
+    private DateTimeOffset _failuresSince;
+    private int _failuresLogged;
     private readonly MediaConversionGate _conversions;
 
     public ExtensionHostBridge(
@@ -419,6 +424,7 @@ public partial class ExtensionHostBridge
                 written += read;
                 if (written > scope.MaximumBytes)
                     throw new InvalidDataException("Extension download exceeds the managed artifact size limit.");
+                scope.CountWritten(read);
                 destination.Write(buffer, 0, read);
                 destination.Flush();
                 if (decrypted != null) decrypted.Append(buffer.AsSpan(0, read));
@@ -483,9 +489,9 @@ public partial class ExtensionHostBridge
         var scope = RequireFileScope();
         var resolved = scope.ResolveTemporaryPath(path);
         if (!File.Exists(resolved)) return new { success = false, data = "", size = 0L, error = "not_found" };
-        var bytes = File.ReadAllBytes(resolved);
-        if (bytes.LongLength > scope.MaximumBytes)
+        if (new FileInfo(resolved).Length > Math.Min(scope.MaximumBytes, MaximumFileReadBytes))
             throw new InvalidDataException("Extension file exceeds the managed artifact size limit.");
+        var bytes = File.ReadAllBytes(resolved);
         return new { success = true, data = Convert.ToBase64String(bytes), size = bytes.LongLength };
     }
 
@@ -496,6 +502,7 @@ public partial class ExtensionHostBridge
         var bytes = Convert.FromBase64String(base64Data ?? string.Empty);
         if (bytes.LongLength > scope.MaximumBytes)
             throw new InvalidDataException("Extension file exceeds the managed artifact size limit.");
+        scope.CountWritten(bytes.LongLength);
         Directory.CreateDirectory(Path.GetDirectoryName(resolved)!);
         File.WriteAllBytes(resolved, bytes);
         return new { success = true, path, size = bytes.LongLength };

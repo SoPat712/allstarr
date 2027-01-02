@@ -15,6 +15,7 @@ public sealed class ExtensionArtifactInvocationScope : IDisposable
     private readonly long maximumBytes;
     private readonly CancellationToken cancellationToken;
     private readonly string temporaryRoot;
+    private long written;
     private bool disposed;
 
     private ExtensionArtifactInvocationScope(
@@ -51,6 +52,16 @@ public sealed class ExtensionArtifactInvocationScope : IDisposable
     public ProviderDownloadArtifactWriteResult? Result { get; private set; }
     public CancellationToken CancellationToken => ExtensionInvocationBudget.Current?.Token ?? cancellationToken;
     public long MaximumBytes => maximumBytes;
+
+    /// <summary>
+    /// Counts what a script writes to disk. A download keeps an encrypted, a decrypted and a converted copy at most, so
+    /// one that writes four times the largest song is filling the disk.
+    /// </summary>
+    internal void CountWritten(long bytes)
+    {
+        if (Interlocked.Add(ref written, bytes) > Math.Max(4 * maximumBytes, 64L * 1024 * 1024))
+            throw new InvalidDataException("The extension wrote too much during one download.");
+    }
 
     public string ResolveTemporaryPath(string relativePath)
     {

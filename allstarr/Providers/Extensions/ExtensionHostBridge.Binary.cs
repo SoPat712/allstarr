@@ -106,6 +106,7 @@ public partial class ExtensionHostBridge
             if (bytes.LongLength > scope.MaximumBytes || position > scope.MaximumBytes - bytes.LongLength || existing > scope.MaximumBytes)
                 throw new InvalidDataException("File exceeds the managed artifact size limit.");
             scope.CancellationToken.ThrowIfCancellationRequested();
+            scope.CountWritten(bytes.LongLength);
             using var output = new FileStream(resolved, truncate ? FileMode.Create : FileMode.OpenOrCreate, FileAccess.Write);
             output.Position = position;
             output.Write(bytes);

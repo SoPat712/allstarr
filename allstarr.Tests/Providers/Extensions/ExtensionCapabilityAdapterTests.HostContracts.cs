@@ -276,6 +276,33 @@ public sealed partial class ExtensionCapabilityAdapterTests
     }
 
     [Fact]
+    public async Task Files_CannotFillTheDiskOrTheMemory()
+    {
+        var root = Directory.CreateTempSubdirectory("allstarr-file-limits-").FullName;
+        try
+        {
+            const long maximum = 1L << 30;
+            var resolver = new ProviderDownloadArtifactResolver(new MemoryArtifactStore(),
+                new ProviderDownloadWorkspaceOptions { RootPath = root, MaximumArtifactBytes = maximum }, audioVerifier: FixtureAudioVerifier.Instance);
+            var job = Guid.CreateVersion7();
+            var workspace = await resolver.CreateWorkspaceAsync(new(Guid.CreateVersion7(), job, "fixture-extension", null, "download"));
+            using (var scope = ExtensionArtifactInvocationScope.Open(resolver, workspace.Reference, job, "fixture-extension", maximum, default))
+            {
+                // One byte far into a file makes it large without taking any space.
+                using (var large = new FileStream(scope.ResolveTemporaryPath("large"), FileMode.CreateNew)) large.SetLength(200L * 1024 * 1024);
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                Assert.ThrowsAny<Exception>(() => ProbeHost("return host.FileReadBytes('large', {});").Dispose());
+                Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 100L * 1024 * 1024);
+            }
+
+            using var small = ExtensionArtifactInvocationScope.Open(resolver, workspace.Reference, job, "fixture-extension", 16 * 1024 * 1024, default);
+            small.CountWritten(64L * 1024 * 1024);
+            Assert.Throws<InvalidDataException>(() => small.CountWritten(1));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task FileBytes_RespectRangesEncodingsAppendAndWorkspaceLimits()
     {
         var root = Path.Combine(Path.GetTempPath(), "allstarr-file-contract", Guid.NewGuid().ToString("N"));

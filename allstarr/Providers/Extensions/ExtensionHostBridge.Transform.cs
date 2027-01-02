@@ -109,6 +109,7 @@ public partial class ExtensionHostBridge
                         }
                         transformed++;
                     }
+                    scope.CountWritten(count);
                     destination.Write(buffer, 0, count);
                     processed += count;
                     onProgress?.Invoke(processed, total);

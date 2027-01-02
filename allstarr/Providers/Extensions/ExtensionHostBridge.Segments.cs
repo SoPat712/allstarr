@@ -74,6 +74,7 @@ public partial class ExtensionHostBridge
                             while ((count = source.Read(buffer, 0, buffer.Length)) > 0)
                             {
                                 cancellation.Token.ThrowIfCancellationRequested();
+                                scope.CountWritten(count);
                                 destination.Write(buffer, 0, count);
                                 destination.Flush();
                                 scope.Progressive?.Append(buffer.AsSpan(0, count));

@@ -129,6 +129,7 @@ public partial class ExtensionHostBridge
             }
             if (process.ExitCode != 0 || !File.Exists(staged) || new FileInfo(staged).Length > scope.MaximumBytes)
                 return new { success = false, error = "Media conversion failed." };
+            scope.CountWritten(new FileInfo(staged).Length);
             File.Move(staged, target, overwrite: true);
             return new { success = true, output_path = output };
         }
