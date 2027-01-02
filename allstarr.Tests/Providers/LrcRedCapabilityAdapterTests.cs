@@ -66,6 +66,24 @@ public sealed class LrcRedCapabilityAdapterTests
         Assert.Null(unnamed.TimedLines![0].VocalParts![0].Singer);
     }
 
+    [Theory]
+    [InlineData("Chorus", false)]
+    [InlineData("Pre-Chorus 2", false)]
+    [InlineData("Verse Simmonds", true)]
+    public async Task APartOfTheSongIsNotASinger(string name, bool singer)
+    {
+        var xml = $"""
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+            <head><metadata><ttm:agent xml:id="part"><ttm:name>{name}</ttm:name></ttm:agent>
+            <ttm:agent xml:id="voice"><ttm:name>First singer</ttm:name></ttm:agent></metadata></head>
+            <body><div><p begin="1s" end="3s" ttm:agent="voice">One</p><p begin="4s" end="5s" ttm:agent="part">Two</p></div></body></tt>
+            """;
+        var value = (await Adapter(new Handler((_, _) => Response(xml))).FetchLyricsAsync(Context(), Request("USABC1234567"))).RequireValue();
+        var lines = value.TimedLines!.Select(line => Assert.Single(line.VocalParts!)).ToArray();
+        Assert.Equal(["First singer", singer ? name : "First singer"], lines.Select(line => line.Singer));
+        Assert.Equal(singer, lines[0].Voice != lines[1].Voice);
+    }
+
     [Fact]
     public async Task IsrcSuccessPreservesWordsSpacesBackgroundAndRevision()
     {

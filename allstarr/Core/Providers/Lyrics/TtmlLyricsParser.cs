@@ -23,15 +23,24 @@ internal static partial class TtmlLyricsParser
         var elements = document.Descendants().Take(LyricsTimingLimits.MaximumElements + 1).ToArray();
         if (elements.Length > LyricsTimingLimits.MaximumElements || elements.Any(element => element.Ancestors().Take(65).Count() > 64))
             throw new XmlException("Timed text exceeds supported bounds.");
-        var performers = new Dictionary<string, (string Voice, string? Singer)>(StringComparer.Ordinal);
+        var performers = new Dictionary<string, (string? Voice, string? Singer)>(StringComparer.Ordinal);
+        // Some files name the part of the song as the one who sings it, which would turn every chorus into a duet.
+        var songParts = new List<string>();
         foreach (var person in elements.Where(element => element.Name == Metadata + "agent"))
         {
             var id = (string?)person.Attribute(XNamespace.Xml + "id");
             if (string.IsNullOrWhiteSpace(id) || performers.ContainsKey(id)) continue;
             var name = person.Elements(Metadata + "name").FirstOrDefault()?.Value.Trim();
+            if (name != null && SongPart().IsMatch(name))
+            {
+                songParts.Add(id);
+                continue;
+            }
             performers[id] = ("v" + (performers.Count + 1).ToString(CultureInfo.InvariantCulture),
                 string.IsNullOrWhiteSpace(name) ? null : name);
         }
+        var onlySinger = performers.Count == 1 ? performers.Values.Single() : default;
+        foreach (var id in songParts) performers.TryAdd(id, onlySinger);
         var lines = new List<ProviderLyricsTimedLine>();
         var plain = new List<string>();
         foreach (var paragraph in elements.Where(element => element.Name.LocalName == "p" &&
@@ -72,7 +81,7 @@ internal static partial class TtmlLyricsParser
     private static readonly XNamespace Metadata = "http://www.w3.org/ns/ttml#metadata";
 
     private static void ReadVocalParts(XElement element, bool background, string? inheritedPerformer,
-        TimeSpan fallbackStart, TimeSpan? fallbackEnd, Dictionary<string, (string Voice, string? Singer)> performers,
+        TimeSpan fallbackStart, TimeSpan? fallbackEnd, Dictionary<string, (string? Voice, string? Singer)> performers,
         List<ProviderLyricsTimedLine> parts)
     {
         var reference = (string?)element.Attribute(Metadata + "agent") ?? inheritedPerformer;
@@ -169,4 +178,7 @@ internal static partial class TtmlLyricsParser
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
+
+    [GeneratedRegex(@"^((pre|post)[\s-]?)?(chorus|verse|bridge|refrain|hook|intro|outro|interlude)(\s*\d+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SongPart();
 }
