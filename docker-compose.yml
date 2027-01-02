@@ -52,7 +52,7 @@ services:
     # downloaded, Compose builds it from the repository instead, so Allstarr itself still starts.
     image: "${SESSION_VERIFIER_IMAGE:-ghcr.io/sopat712/allstarr-session-verifier:3.0.0}"
     build:
-      context: "https://github.com/SoPat712/allstarr.git#main:sidecars/session-verifier"
+      context: "https://github.com/SoPat712/allstarr.git#v3.0.0:sidecars/session-verifier"
     restart: unless-stopped
     deploy:
       replicas: ${SESSION_VERIFIER_INSTANCES:-1}

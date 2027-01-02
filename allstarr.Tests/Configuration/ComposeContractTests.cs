@@ -215,7 +215,7 @@ public sealed class ComposeContractTests
                 Assert.Equal($"ghcr.io/sopat712/allstarr:{AppVersion.Version}", core.GetProperty("image").GetString());
                 Assert.Equal($"ghcr.io/sopat712/allstarr-session-verifier:{AppVersion.Version}", helper.GetProperty("image").GetString());
                 // One downloaded file has no folders beside it, so the fallback can't be a local path.
-                Assert.Equal("https://github.com/SoPat712/allstarr.git#main:sidecars/session-verifier", helperSource);
+                Assert.Equal($"https://github.com/SoPat712/allstarr.git#v{AppVersion.Version}:sidecars/session-verifier", helperSource);
             }
             Assert.False(core.TryGetProperty("depends_on", out _));
             Assert.False(core.TryGetProperty("profiles", out _));
