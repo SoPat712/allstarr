@@ -258,7 +258,7 @@ public sealed class ExtensionStreamingDeadlineTests : IAsyncLifetime
         var account = new ProviderAccountContext(Guid.CreateVersion7(), manifest.Id, ProviderAccountScope.Shared, 1);
         signedIn = account;
         sandbox.BindSignedSessionAccounts(account.AccountId, (_, _) => Task.FromResult(true));
-        using (sandbox.OpenSignedSessionAccount(account.AccountId))
+        using (sandbox.OpenAccount(account.AccountId))
             Assert.Equal(ExtensionSessionStates.SignedIn, (await sandbox.CompleteSignedSessionGrantAsync("fixture-grant")).State);
         var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(root, "workspaces"), MaximumArtifactBytes = 1024 };
         var artifacts = new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance);

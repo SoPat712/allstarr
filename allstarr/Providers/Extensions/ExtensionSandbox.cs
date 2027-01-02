@@ -43,6 +43,7 @@ public class ExtensionSandbox
 
     // Each engine holds its own copy of the script's globals; host state (storage, cookies, sessions, cool-downs)
     // lives in the one shared bridge. The first engine takes every call it can, so a quiet extension behaves as one.
+    // An engine that has worked for one provider account is never given to another, since the script may remember a token.
     private EngineSlot[] _slots;
     private readonly int _maximumEngines;
     private readonly object _slotsLock = new();
@@ -168,11 +169,19 @@ public class ExtensionSandbox
     private sealed class EngineSlot(Engine engine, JsValue extension)
     {
         public readonly object Gate = new();
-        public Engine Engine { get; } = engine;
-        public JsValue Extension { get; } = extension;
+        public Engine Engine { get; private set; } = engine;
+        public JsValue Extension { get; private set; } = extension;
+        /// <summary>The provider account whose calls it runs; null until one has used it.</summary>
+        public Guid? Account;
         public CancellationTokenSource? HistoryInvocation;
         public DateTimeOffset LastUsed;
         public int Calls;
+
+        public bool IsFreeFor(Guid? account) => Account == null || Account == account;
+
+        /// <summary>Takes over a fresh engine, so nothing its script remembered is left. The caller holds the gate.</summary>
+        public void StartOver(EngineSlot fresh) =>
+            (Engine, Extension, Account, LastUsed, Calls) = (fresh.Engine, fresh.Extension, fresh.Account, fresh.LastUsed, 0);
     }
 
     // What every extension's engine runs before its own script.
@@ -296,7 +305,7 @@ public class ExtensionSandbox
             var configObj = engine.Invoke(engine.GetValue("JSON").AsObject().Get("parse"), _settingsJson);
             engine.Invoke(initFn, configObj);
         }
-        return new EngineSlot(engine, extension) { LastUsed = _timeProvider.GetUtcNow() };
+        return new EngineSlot(engine, extension) { Account = _hostBridge.Account, LastUsed = _timeProvider.GetUtcNow() };
     }
 
     /// <summary>Invokes an SDK v1 hook through a JSON-only boundary.</summary>
@@ -306,7 +315,7 @@ public class ExtensionSandbox
         if (string.IsNullOrWhiteSpace(hook)) throw new ArgumentException("A hook name is required.", nameof(hook));
         if (requestJson.Length > 1024 * 1024) throw new InvalidOperationException("Extension request is too large.");
         using var use = BeginUse();
-        using var lease = EnterEngine(ExtensionArtifactInvocationScope.Current?.CancellationToken ?? cancellationToken, mayAddEngine: true);
+        using var lease = EnterEngine(ExtensionArtifactInvocationScope.Current?.CancellationToken ?? cancellationToken, runsHook: true);
         return InvokeJsonOn(lease.Slot, hook, requestJson, cancellationToken, cacheContext, resolutionDeadline, requireSuccessfulFetch);
     }
 
@@ -394,7 +403,7 @@ public class ExtensionSandbox
         }
     }
 
-    private EngineLease EnterEngine(CancellationToken cancellationToken = default, bool mayAddEngine = false)
+    private EngineLease EnterEngine(CancellationToken cancellationToken = default, bool runsHook = false)
     {
         // A thread already inside an engine keeps using it, so a nested call never waits on itself.
         var slots = Volatile.Read(ref _slots);
@@ -409,12 +418,16 @@ public class ExtensionSandbox
         {
             // The first engine is tried first, so a quiet extension keeps all its script state in one place.
             slots = Volatile.Read(ref _slots);
-            foreach (var slot in slots)
-                if (Monitor.TryEnter(slot.Gate)) return new(slot);
+            foreach (var slot in runsHook ? [.. slots.OrderBy(slot => slot.Account != _hostBridge.Account)] : slots)
+            {
+                if (!Monitor.TryEnter(slot.Gate)) continue;
+                if (!runsHook || slot.IsFreeFor(_hostBridge.Account)) return Lease(slot, runsHook);
+                Monitor.Exit(slot.Gate);
+            }
             // Background history work never starts another engine; it only takes one that is already free.
-            if (mayAddEngine && history == null && TryAddEngine() is { } added) return new(added);
+            if (runsHook && history == null && TryAddEngine() is { } added) return new(added);
             var waited = slots[attempt % slots.Length];
-            if (Monitor.TryEnter(waited.Gate, 10)) return new(waited);
+            if (Monitor.TryEnter(waited.Gate, 10)) return Lease(waited, runsHook);
             // A caller that gave up stops queueing, so a long download can't pile abandoned searches up behind it.
             cancellationToken.ThrowIfCancellationRequested();
             if (history != null)
@@ -423,6 +436,23 @@ public class ExtensionSandbox
                 continue;
             }
             foreach (var slot in slots) CancelHistory(slot);
+        }
+    }
+
+    // Hands out an engine whose gate is held. One that worked for another account starts over first.
+    private EngineLease Lease(EngineSlot slot, bool runsHook)
+    {
+        if (!runsHook) return new(slot);
+        try
+        {
+            if (!slot.IsFreeFor(_hostBridge.Account)) slot.StartOver(CreateEngine());
+            slot.Account = _hostBridge.Account;
+            return new(slot);
+        }
+        catch
+        {
+            Monitor.Exit(slot.Gate);
+            throw;
         }
     }
 
@@ -601,6 +631,8 @@ public class ExtensionSandbox
                 // Every engine signed in or opened resources on its own, so each one is told to let go.
                 foreach (var slot in slots)
                 {
+                    // A script that saves its session on the way out saves it for the account it worked for.
+                    using var scope = slot.Account is { } account ? OpenAccount(account) : null;
                     try { InvokeJsonOn(slot, "cleanup", "{}", default); }
                     catch (Exception)
                     {
@@ -608,7 +640,7 @@ public class ExtensionSandbox
                     }
                 }
             }
-            finally { _hostBridge.ClearCookies(); }
+            finally { _hostBridge.ClearEveryCookie(); }
         }
         finally
         {
@@ -659,9 +691,10 @@ public class ExtensionSandbox
         SharedSignIn = shared == null ? null : (defaultAccountId, shared.SignIn);
     }
 
-    public IDisposable OpenSignedSessionAccount(Guid accountId) => _hostBridge.OpenSessionAccount(accountId);
-    internal IDisposable OpenSignedSessionAccount(ProviderAccountContext account) =>
-        _hostBridge.OpenSessionAccount(account.AccountId, account);
+    /// <summary>Until it is disposed, calls use this provider account's session, cookies and stored values.</summary>
+    public IDisposable OpenAccount(Guid accountId) => _hostBridge.OpenAccount(accountId);
+    internal IDisposable OpenAccount(ProviderAccountContext account) =>
+        _hostBridge.OpenAccount(account.AccountId, account);
 
     internal async Task<bool> ValidateSignedSessionAccountAsync(ProviderAccountContext? account, CancellationToken token) =>
         !HasSignedSession || account != null && account.Enabled && account.ProviderId == Id &&

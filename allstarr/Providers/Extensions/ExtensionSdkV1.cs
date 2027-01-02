@@ -493,7 +493,8 @@ public static partial class ExtensionSdkV1
     private static partial Regex SemanticVersionPattern();
     [GeneratedRegex("^[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant)]
     private static partial Regex Sha256Pattern();
-    [GeneratedRegex("^https://\\*\\.[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?/$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    // A whole ending such as *.com would be every site there is.
+    [GeneratedRegex("^https://\\*\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+/$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex WildcardOriginPattern();
     [GeneratedRegex("^[a-z][A-Za-z0-9]*$", RegexOptions.CultureInvariant)]
     private static partial Regex SettingKeyPattern();

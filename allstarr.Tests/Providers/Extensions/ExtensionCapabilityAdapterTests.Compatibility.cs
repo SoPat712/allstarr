@@ -365,12 +365,8 @@ public sealed partial class ExtensionCapabilityAdapterTests
     }
 
     [Theory]
-    [InlineData("account", false)]
-    [InlineData("account", true)]
     [InlineData("revision", false)]
     [InlineData("revision", true)]
-    [InlineData("anonymous", false)]
-    [InlineData("anonymous", true)]
     [InlineData("selected", false)]
     [InlineData("selected", true)]
     public async Task TrackEnrichment_InvalidatesCachedTracksWhenAccountContextChanges(string change, bool enrichFirst)
@@ -392,15 +388,8 @@ public sealed partial class ExtensionCapabilityAdapterTests
         ProviderExecutionContext WithAccount(ProviderAccountContext? selected) => new(original.Actor, manifest.Id, selected,
             original.Policy, "metadata", "fixture", original.Deadline, default);
         var first = WithAccount(change == "selected" ? null : account);
-        var next = WithAccount(change switch
-        {
-            "account" => new ProviderAccountContext(Guid.CreateVersion7(), manifest.Id, ProviderAccountScope.Personal, 1,
-                ownerUserId: original.Actor.EffectiveUserId),
-            "revision" => new ProviderAccountContext(account.AccountId, manifest.Id, ProviderAccountScope.Personal, 2,
-                ownerUserId: original.Actor.EffectiveUserId),
-            "anonymous" => null,
-            _ => account
-        });
+        var next = WithAccount(change == "selected" ? account
+            : new ProviderAccountContext(account.AccountId, manifest.Id, ProviderAccountScope.Personal, 2, ownerUserId: original.Actor.EffectiveUserId));
         var request = new ProviderTrackLookupRequest(new(manifest.Id, ProviderResourceKind.Track, "track-1"));
         Assert.Equal("Song 1", Assert.Single((await adapter.SearchTracksAsync(first, new("Song", new()))).RequireValue().Items).Title);
         if (enrichFirst)

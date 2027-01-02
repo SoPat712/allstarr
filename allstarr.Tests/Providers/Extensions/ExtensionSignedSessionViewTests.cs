@@ -212,11 +212,11 @@ public sealed class ExtensionSignedSessionViewTests : IDisposable
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         sandbox.BindSignedSessionAccounts(first, (_, _) => Task.FromResult(true));
-        using (sandbox.OpenSignedSessionAccount(first))
+        using (sandbox.OpenAccount(first))
             Assert.Equal(ExtensionSessionStates.SignedIn, (await sandbox.CompleteSignedSessionGrantAsync("grant-1")).State);
-        using (sandbox.OpenSignedSessionAccount(second))
+        using (sandbox.OpenAccount(second))
             Assert.Equal(ExtensionSessionStates.SignedOut, (await sandbox.SignedSessionStatusAsync()).State);
-        using (sandbox.OpenSignedSessionAccount(first))
+        using (sandbox.OpenAccount(first))
         {
             Assert.Equal(ExtensionSessionStates.SignedIn, (await sandbox.SignedSessionStatusAsync()).State);
             Assert.Equal(first, (await sandbox.SignedSessionStatusAsync()).AccountId);
@@ -233,7 +233,7 @@ public sealed class ExtensionSignedSessionViewTests : IDisposable
         var id = Guid.NewGuid();
         var accountCurrent = true;
         sandbox.BindSignedSessionAccounts(id, (_, _) => Task.FromResult(accountCurrent));
-        using (sandbox.OpenSignedSessionAccount(id))
+        using (sandbox.OpenAccount(id))
             await sandbox.CompleteSignedSessionGrantAsync("grant-1");
         var adapter = new ExtensionMetadataCapabilityAdapter(sandbox, ExtensionSdkV1.ParseManifest(Manifest));
         var first = Guid.NewGuid();
@@ -275,10 +275,10 @@ public sealed class ExtensionSignedSessionViewTests : IDisposable
         var first = Guid.NewGuid();
         var current = Sandbox(handler, runtime: runtime, sessionState: sessions);
         current.BindSignedSessionAccounts(first, (_, _) => Task.FromResult(true));
-        using (current.OpenSignedSessionAccount(first))
+        using (current.OpenAccount(first))
             Assert.Equal(ExtensionSessionStates.SignedIn, (await current.SignedSessionStatusAsync()).State);
         Assert.Empty(Directory.GetFiles(sessions, "signed-session-*.protected"));
-        using (current.OpenSignedSessionAccount(Guid.NewGuid()))
+        using (current.OpenAccount(Guid.NewGuid()))
             Assert.Equal(ExtensionSessionStates.SignedOut, (await current.SignedSessionStatusAsync()).State);
         Assert.Equal(2, Directory.GetFiles(sessions, "signed-session-*.protected", SearchOption.AllDirectories).Length);
     }

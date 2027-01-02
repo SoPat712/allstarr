@@ -232,7 +232,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         var leftovers = await ExtensionAccountLeftovers.FindAsync(db, accounts, cancellationToken);
         foreach (var account in accounts.Where(item => !ProviderAccountSettings.IsRemoved(item) && !leftovers.ContainsKey(item.Id)))
         {
-            using var scope = sandbox.OpenSignedSessionAccount(account.Id);
+            using var scope = sandbox.OpenAccount(account.Id);
             var client = sandbox.SignedSessionClient;
             var view = previousVersions == null ? null : await client.AdoptPreviousVersionAsync(previousVersions, cancellationToken);
             view ??= await sandbox.RefreshSignedSessionIfDueAsync(cancellationToken);
@@ -353,6 +353,20 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             return uninstalled;
         }, cancellationToken);
 
+    // What a script stored for a provider account goes once the account is removed.
+    private async Task ForgetRemovedAccountsAsync(string runtimeState, CancellationToken cancellationToken)
+    {
+        var folder = new DirectoryInfo(Path.Combine(runtimeState, "accounts"));
+        if (!folder.Exists) return;
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+        var accounts = (await db.ProviderAccounts.AsNoTracking().ToListAsync(cancellationToken))
+            .Where(item => !ProviderAccountSettings.IsRemoved(item)).Select(item => item.Id).ToHashSet();
+        foreach (var stored in folder.EnumerateDirectories())
+            if (Guid.TryParseExact(stored.Name, "N", out var account) && !accounts.Contains(account))
+                try { stored.Delete(recursive: true); }
+                catch (IOException exception) { _logger.LogWarning(exception, "Stored values of a removed account could not be deleted"); }
+    }
+
     private async Task<string?> RetiredRuntimeStateAsync(ExtensionPackageRecord package, CancellationToken cancellationToken)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
@@ -436,9 +450,11 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             (manifest.Settings ?? []).Select(setting => setting.Key).ToHashSet(StringComparer.Ordinal),
             (level, code, message) => _controlPlane.WriteLogAsync(package.Id, level, code, message,
                 "extension-session", CancellationToken.None).GetAwaiter().GetResult());
+        var runtimeState = Path.Combine(_runtimeRoot, manifest.Id);
+        await ForgetRemovedAccountsAsync(runtimeState, cancellationToken);
         var sandbox = new ExtensionSandbox(package.PackagePath, manifestJson,
             script,
-            _clients, _logger, permissions, Path.Combine(_runtimeRoot, manifest.Id),
+            _clients, _logger, permissions, runtimeState,
             _sessionProtector, SessionStateDirectory(manifest.Id, package.RegistryId),
             timeProvider: _timeProvider, executionOptions: _executionOptions, conversions: _conversions,
             engines: _executionOptions.GetEnginesPerExtension());
@@ -567,7 +583,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
     {
         var sandbox = RequireSandbox(packageId);
         var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
-        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        using var scope = sandbox.OpenAccount(sessionAccountId);
         return await WithHelperAsync(packageId, sessionAccountId, sandbox, await sandbox.SignedSessionStatusAsync(cancellationToken), cancellationToken);
     }
 
@@ -582,7 +598,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
     {
         var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
         var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
-        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        using var scope = sandbox.OpenAccount(sessionAccountId);
         if (supporter)
         {
             var page = await sandbox.StartSupporterVerificationAsync(sessionAccountId, cancellationToken);
@@ -616,7 +632,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
     {
         var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
         var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
-        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        using var scope = sandbox.OpenAccount(sessionAccountId);
         var view = await sandbox.CompleteSignedSessionGrantAsync(grant, cancellationToken);
         await RequestChecksIfSignedInAsync(packageId, sessionAccountId, view, cancellationToken);
         await LogSessionAsync(packageId, view, "Sign-in completed.", "session.granted");
@@ -638,7 +654,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
     {
         var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
         var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
-        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        using var scope = sandbox.OpenAccount(sessionAccountId);
         var view = await sandbox.ClearSignedSessionAsync(cancellationToken);
         await LogSessionAsync(packageId, view, "Sign-in cleared.", "session.cleared");
         return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);

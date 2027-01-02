@@ -56,7 +56,7 @@ public sealed partial class ExtensionRuntimeCoordinator
     {
         var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
         var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
-        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        using var scope = sandbox.OpenAccount(sessionAccountId);
         var view = await sandbox.SupporterStepAsync(sessionAccountId, step);
         if (completes && view.State == ExtensionSessionStates.SignedIn && view.ReasonCode == null)
         {
@@ -101,7 +101,7 @@ public sealed partial class ExtensionRuntimeCoordinator
                     var account = await db.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == otherAccountId, cancellationToken);
                     if (account is not { Enabled: true } || ProviderAccountSettings.IsRemoved(account)) return;
                 }
-                using var scope = other.OpenSignedSessionAccount(otherAccountId);
+                using var scope = other.OpenAccount(otherAccountId);
                 if (!await other.SignedSessionClient.UseSharedSignInAsync(cancellationToken)) return;
                 await RequestChecksIfSignedInAsync(otherId, otherAccountId, await other.SignedSessionStatusAsync(cancellationToken), cancellationToken);
                 await _controlPlane.WriteLogAsync(otherId, "information", "session.shared-used",
@@ -168,7 +168,7 @@ public sealed partial class ExtensionRuntimeCoordinator
             if (account == null || ProviderAccountSettings.IsRemoved(account) ||
                 (await ExtensionAccountLeftovers.FindAsync(db, [account], cancellationToken)).ContainsKey(account.Id)) return false;
         }
-        using var scope = sandbox.OpenSignedSessionAccount(accountId);
+        using var scope = sandbox.OpenAccount(accountId);
         await EnqueueSessionVerificationAsync(package, account, sandbox.SignedSessionClient, cancellationToken);
         return true;
     }
@@ -293,7 +293,7 @@ public sealed partial class ExtensionRuntimeCoordinator
             if (!await CurrentAsync(cancellationToken)) return (Client: (ExtensionSignedSessionClient?)null, Challenge: (ExtensionSessionChallenge?)null);
             var sandbox = RequireSandbox(request.PackageId);
             expectedSandbox = sandbox;
-            using var scope = sandbox.OpenSignedSessionAccount(claim.ProviderAccountId!.Value);
+            using var scope = sandbox.OpenAccount(claim.ProviderAccountId!.Value);
             var client = sandbox.SignedSessionClient;
             return (Client: client, Challenge: await client.PrepareAutomaticVerificationAsync(request.ExpiresAt, cancellationToken, CurrentAsync));
         }, cancellationToken);

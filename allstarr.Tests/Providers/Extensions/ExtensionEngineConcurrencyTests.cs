@@ -99,6 +99,33 @@ public sealed class ExtensionEngineConcurrencyTests : IDisposable
         Assert.Equal(2, handler.CleanupRequests);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void OneAccountsSessionNeverReachesAnother(int engines)
+    {
+        handler.Release.SetResult();
+        var (signedIn, other) = (Guid.NewGuid(), Guid.NewGuid());
+        var sandbox = Create(engines);
+        Call(sandbox, signedIn, "hold");
+
+        Assert.Contains("\"token\":null,\"remembered\":null", Call(sandbox, other, "check"));
+        Assert.Contains("\"token\":null,\"remembered\":null", Call(sandbox, null, "check"));
+        Assert.Contains("\"token\":\"shared-token\"", Call(sandbox, signedIn, "check"));
+        Assert.Equal(["", "", "sid=one"], handler.CheckCookies);
+
+        // What was stored comes back after a restart, for the same account only.
+        sandbox = Create(engines);
+        Assert.Contains("\"token\":\"shared-token\"", Call(sandbox, signedIn, "check"));
+        Assert.Contains("\"token\":null", Call(sandbox, other, "check"));
+    }
+
+    private static string? Call(ExtensionSandbox sandbox, Guid? account, string mode)
+    {
+        using var scope = account is { } id ? sandbox.OpenAccount(id) : null;
+        return sandbox.InvokeJson("searchTracks", $$"""{"mode":"{{mode}}"}""");
+    }
+
     [Fact]
     public async Task EnginesNobodyUsesStartAfreshAndKeepWhatTheyStored()
     {

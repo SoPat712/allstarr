@@ -19,7 +19,6 @@ public partial class ExtensionHostBridge
     private readonly Dictionary<string, ExtensionHttpFailureState> _httpFailureStates =
         new(StringComparer.Ordinal);
     private readonly object _httpFailureLock = new();
-    private CookieContainer _cookies = new(300, 50, 4096);
 
     public object HttpGet(string url, object? headers) => HttpCall("GET", url, null, headers);
 
@@ -36,22 +35,29 @@ public partial class ExtensionHostBridge
 
     public bool ClearCookies()
     {
-        _cookies = new CookieContainer(300, 50, 4096);
+        State.ClearCookies();
         return true;
+    }
+
+    internal void ClearEveryCookie()
+    {
+        lock (_accountStates)
+            foreach (var state in _accountStates.Values.Append(_packageState)) state.ClearCookies();
     }
 
     private void AddCookies(HttpRequestMessage request)
     {
-        var cookies = _cookies.GetCookieHeader(request.RequestUri!);
+        var cookies = State.Cookies.GetCookieHeader(request.RequestUri!);
         if (cookies.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", cookies);
     }
 
     private void StoreCookies(Uri uri, HttpResponseMessage response)
     {
         if (!response.Headers.TryGetValues("Set-Cookie", out var cookies)) return;
+        var kept = State.Cookies;
         foreach (var cookie in cookies.Take(300))
         {
-            try { _cookies.SetCookies(uri, cookie); }
+            try { kept.SetCookies(uri, cookie); }
             catch (CookieException) { }
         }
     }

@@ -66,8 +66,8 @@ A permission is `{kind,value,required?}`:
 
 | Kind | Value | Grants |
 | --- | --- | --- |
-| `network` | An HTTPS origin without path or credentials, such as `https://api.example.com/`, or a subdomain wildcard such as `https://*.example.com/`. At most 32. | HTTPS requests to that origin. Requests anywhere else are refused. |
-| `cache` | A lower camel case key, or `*` for any key. At most 64. | `storage.get`, `storage.set` and `storage.remove` for that key. Values are at most 256 KiB, with at most 256 keys and 4 MiB per package, kept between runs. |
+| `network` | An HTTPS origin without path or credentials, such as `https://api.example.com/`, or a subdomain wildcard such as `https://*.example.com/`, but not a whole ending such as `https://*.com/`. At most 32. | HTTPS requests to that origin. Requests anywhere else are refused. |
+| `cache` | A lower camel case key, or `*` for any key. At most 64. | `storage.get`, `storage.set` and `storage.remove` for that key. Values are at most 256 KiB, with at most 256 keys and 4 MiB, kept between runs. Each provider account has values of its own; calls without an account share one set. |
 | `secret` | A lower camel case key. At most 64. | An encrypted account field for the key (unless a setting already declares it). `secrets.get(key)` returns a placeholder that Allstarr replaces with the value in outgoing request headers and bodies; the script never sees the value. |
 
 A package cannot be enabled until the administrator approves every permission marked `required: true`. Denied optional permissions are simply not granted.
@@ -107,7 +107,7 @@ package, while waiting host calls allow other providers to make progress.
 return the same typed page shape as `searchAlbums` or `searchTracks`. This lets Jellyfin clients
 open an extension-backed artist and browse its complete virtual discography.
 
-Allstarr selects the initiating user, Personal or Shared provider account, capability, deadline, and effective policy before invocation. Credential access is bound to that account's current owner, revision, and purpose. Extension code cannot select a different account or impersonate another user. Backend library permissions are checked separately when resolving local items.
+Allstarr selects the initiating user, Personal or Shared provider account, capability, deadline, and effective policy before invocation. Credential access is bound to that account's current owner, revision, and purpose. Cookies, stored values and script engines aren't shared between accounts either, so a token your script got for one account never turns up in another one's call. Extension code cannot select a different account or impersonate another user. Backend library permissions are checked separately when resolving local items.
 
 ### Source use and matching
 

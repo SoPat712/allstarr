@@ -136,8 +136,7 @@ public abstract class ExtensionCapabilityAdapterBase : IProviderUrlCapability, I
                 return Failure<T>(ProviderErrorKind.Forbidden);
             ProviderOutcome<T> Run()
             {
-                using var sessionScope = _sandbox.HasSignedSession && context.Account != null
-                    ? _sandbox.OpenSignedSessionAccount(context.Account) : null;
+                using var accountScope = context.Account == null ? null : _sandbox.OpenAccount(context.Account);
                 using var invocationScope = openInvocationScope?.Invoke();
                 context.CancellationToken.ThrowIfCancellationRequested();
                 if (context.IsExpired(DateTimeOffset.UtcNow)) return Failure<T>(ProviderErrorKind.CapabilityUnavailable);

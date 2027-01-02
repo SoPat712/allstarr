@@ -49,4 +49,19 @@ public sealed partial class ExtensionControlPlaneServiceTests
             Assert.Equal(saved.RootElement.GetRawText(), repeated.RootElement.GetRawText());
         }
     }
+
+    [Fact]
+    public async Task Activation_ForgetsWhatRemovedAccountsStored()
+    {
+        var package = await ReviewedPackage("1.0.0", "accounts");
+        var runtime = Path.Combine(_root, "extensions", ".runtime", package.ExtensionId);
+        var kept = ExtensionHostBridge.AccountStateDirectory(runtime, (await AddAccountAsync(package.ExtensionId)).Id);
+        var removed = ExtensionHostBridge.AccountStateDirectory(runtime, Guid.CreateVersion7());
+        foreach (var folder in new[] { kept, removed }) Directory.CreateDirectory(folder);
+
+        await Coordinator(new SignedSessionHandler()).ActivateAsync(package.Id, package.Revision);
+
+        Assert.True(Directory.Exists(kept));
+        Assert.False(Directory.Exists(removed));
+    }
 }

@@ -28,8 +28,8 @@ public partial class ExtensionHostBridge
     private readonly TimeSpan? _networkRequestTimeout;
     private readonly TimeProvider _clock;
     private readonly ILogger _logger;
-    private readonly Dictionary<string, string> _storage = new();
-    private readonly string _storageFile;
+    private readonly ScriptState _packageState;
+    private readonly Dictionary<Guid, ScriptState> _accountStates = new();
     private readonly ExtensionRuntimePermissionSet _permissions;
     private readonly ExtensionSignedSessionClient? _signedSession;
     private readonly Func<Guid, bool, ExtensionSignedSessionClient>? _accountSessionFactory;
@@ -67,7 +67,6 @@ public partial class ExtensionHostBridge
         _logger = logger;
         _permissions = permissions;
         _extensionId = string.IsNullOrWhiteSpace(extensionId) ? "unknown" : extensionId;
-        _storageFile = Path.Combine(_folderPath, "storage.json");
         if (signedSession != null)
         {
             if (sessionProtector == null)
@@ -86,8 +85,11 @@ public partial class ExtensionHostBridge
                 VerificationNeeded = () => _verificationNeeded?.Invoke(accountId)
             };
         }
-        LoadStorage();
+        _packageState = LoadState(_folderPath);
     }
+
+    /// <summary>The provider account the running call belongs to.</summary>
+    internal Guid? Account => _sessionAccount.Value;
 
     public bool HasSignedSession => _signedSession != null;
     internal ExtensionSignedSessionClient SignedSessionClient => RequireSignedSession();
@@ -139,7 +141,7 @@ public partial class ExtensionHostBridge
         }
     }
 
-    internal IDisposable OpenSessionAccount(Guid accountId, ProviderAccountContext? context = null)
+    internal IDisposable OpenAccount(Guid accountId, ProviderAccountContext? context = null)
     {
         if (accountId == Guid.Empty) throw new ArgumentException("A provider account is required.", nameof(accountId));
         var previous = _sessionAccount.Value;
@@ -270,43 +272,52 @@ public partial class ExtensionHostBridge
     public string? StorageGet(string key)
     {
         EnsureCachePermission(key);
+        var storage = State.Storage;
         // Several engines of one extension share this store, so every read and write takes its lock.
-        lock (_storage) return _storage.TryGetValue(key, out var val) ? val : null;
+        lock (storage) return storage.TryGetValue(key, out var val) ? val : null;
     }
 
     public (int EntryCount, long PayloadBytes) StorageUsage()
     {
-        lock (_storage)
-            return (_storage.Count, _storage.Sum(item =>
-                (long)Encoding.UTF8.GetByteCount(item.Key) +
-                Encoding.UTF8.GetByteCount(item.Value)));
+        ScriptState[] states;
+        lock (_accountStates) states = [_packageState, .. _accountStates.Values];
+        var (entries, bytes) = (0, 0L);
+        foreach (var state in states)
+            lock (state.Storage)
+            {
+                entries += state.Storage.Count;
+                bytes += state.Storage.Sum(item => (long)Encoding.UTF8.GetByteCount(item.Key) + Encoding.UTF8.GetByteCount(item.Value));
+            }
+        return (entries, bytes);
     }
 
     public void StorageSet(string key, string value)
     {
         EnsureCachePermission(key);
         if (value.Length > 256 * 1024) throw new InvalidOperationException("Extension cache values are limited to 256 KiB.");
-        lock (_storage)
+        var state = State;
+        lock (state.Storage)
         {
-            if (!_storage.ContainsKey(key) && _storage.Count >= MaximumCacheKeys)
+            if (!state.Storage.ContainsKey(key) && state.Storage.Count >= MaximumCacheKeys)
                 throw new InvalidOperationException("Extension cache key limit reached.");
-            var projectedBytes = _storage.Where(item => item.Key != key)
+            var projectedBytes = state.Storage.Where(item => item.Key != key)
                 .Sum(item => Encoding.UTF8.GetByteCount(item.Key) + Encoding.UTF8.GetByteCount(item.Value)) +
                 Encoding.UTF8.GetByteCount(key) + Encoding.UTF8.GetByteCount(value);
             if (projectedBytes > MaximumCacheBytes)
                 throw new InvalidOperationException("Extension cache is limited to 4 MiB.");
-            _storage[key] = value;
-            SaveStorage();
+            state.Storage[key] = value;
+            state.Save();
         }
     }
 
     public bool StorageRemove(string key)
     {
         EnsureCachePermission(key);
-        lock (_storage)
+        var state = State;
+        lock (state.Storage)
         {
-            var removed = _storage.Remove(key);
-            if (removed) SaveStorage();
+            var removed = state.Storage.Remove(key);
+            if (removed) state.Save();
             return removed;
         }
     }
@@ -701,28 +712,55 @@ public partial class ExtensionHostBridge
             throw new UnauthorizedAccessException("Extension cache permission is not approved.");
     }
 
-    private void LoadStorage()
+    // What a script keeps between its calls. Each provider account has its own, so a service never sees one person's session in
+    // another person's request; calls without an account share the package's.
+    private sealed class ScriptState(string directory)
     {
-        if (File.Exists(_storageFile))
+        public Dictionary<string, string> Storage { get; } = new();
+        public CookieContainer Cookies { get; private set; } = NewCookies();
+        public string File { get; } = Path.Combine(directory, "storage.json");
+
+        public void ClearCookies() => Cookies = NewCookies();
+
+        public void Save()
         {
-            try
+            Directory.CreateDirectory(directory);
+            ExtensionStateFile.Write(File, JsonSerializer.Serialize(Storage));
+        }
+
+        private static CookieContainer NewCookies() => new(300, 50, 4096);
+    }
+
+    private ScriptState State
+    {
+        get
+        {
+            if (Account is not { } account) return _packageState;
+            lock (_accountStates)
             {
-                var txt = File.ReadAllText(_storageFile);
-                var data = JsonSerializer.Deserialize<Dictionary<string, string>>(txt);
-                if (data != null)
-                {
-                    var approved = data.Where(item => (_permissions.CacheKeys.Contains(item.Key) || _permissions.CacheKeys.Contains("*")) &&
-                                                       item.Value.Length <= 256 * 1024)
-                        .Take(MaximumCacheKeys).ToArray();
-                    var bytes = approved.Sum(item => Encoding.UTF8.GetByteCount(item.Key) +
-                                                     Encoding.UTF8.GetByteCount(item.Value));
-                    if (bytes <= MaximumCacheBytes)
-                        foreach (var item in approved) _storage[item.Key] = item.Value;
-                }
+                if (!_accountStates.TryGetValue(account, out var state))
+                    _accountStates.Add(account, state = LoadState(AccountStateDirectory(_folderPath, account)));
+                return state;
             }
-            catch { }
         }
     }
 
-    private void SaveStorage() => ExtensionStateFile.Write(_storageFile, JsonSerializer.Serialize(_storage));
+    internal static string AccountStateDirectory(string runtimeStateDirectory, Guid account) =>
+        Path.Combine(runtimeStateDirectory, "accounts", account.ToString("N"));
+
+    private ScriptState LoadState(string directory)
+    {
+        var state = new ScriptState(directory);
+        if (!File.Exists(state.File)) return state;
+        try
+        {
+            var saved = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(state.File)) ?? [];
+            var approved = saved.Where(item => (_permissions.CacheKeys.Contains(item.Key) || _permissions.CacheKeys.Contains("*")) &&
+                item.Value.Length <= 256 * 1024).Take(MaximumCacheKeys).ToArray();
+            if (approved.Sum(item => Encoding.UTF8.GetByteCount(item.Key) + Encoding.UTF8.GetByteCount(item.Value)) <= MaximumCacheBytes)
+                foreach (var item in approved) state.Storage[item.Key] = item.Value;
+        }
+        catch { }
+        return state;
+    }
 }

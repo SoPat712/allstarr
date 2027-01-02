@@ -91,7 +91,7 @@ To try it, zip the two files, put the ZIP at an HTTPS address, and choose **Sour
 - Throw an error when something went wrong. Allstarr treats it as a temporary failure, moves on to another source and tries yours again later. Returning nothing means the hook isn't supported.
 - A download has five minutes and every other hook twelve seconds; when the listener's request has less time left than that, so does the hook. `utils.getResolutionRemainingMs()` says how much is left.
 - A request is at most 1 MiB and an answer at most 4 MiB (4,194,304 characters).
-- `initialize(config)` and `cleanup()` are optional. `initialize` runs when a script engine starts and gets an empty object. Allstarr can start more than one engine for an extension, and it replaces an engine nobody has used for 20 minutes with a fresh one to free its memory, without calling `cleanup`. So keep nothing in a global variable that a new copy couldn't rebuild; `storage` keeps what has to last.
+- `initialize(config)` and `cleanup()` are optional. `initialize` runs when a script engine starts and gets an empty object. Allstarr can start more than one engine for an extension, and it replaces an engine nobody has used for 20 minutes with a fresh one to free its memory, without calling `cleanup`. An engine that has worked for one provider account is never used for another. So keep nothing in a global variable that a new copy couldn't rebuild; `storage` keeps what has to last.
 
 IDs are always strings in what you receive, and they're your own: whatever `searchTracks` returns as `id` comes back as `id` or `trackId` later. A field marked **required** below makes the item invalid when it's missing. Leave out optional facts you don't know; never guess an ISRC or a length, because matching trusts them.
 
@@ -224,7 +224,7 @@ An entry needs `position` (counting from 0 across every page) and `trackId`. Add
 | --- | --- |
 | `fetch(url, {method, headers, body})` | One HTTPS request to an approved origin. Returns `{ok, status, statusText, url, headers, body, error}` with `text()`, `json()` and `arrayBuffer()`. |
 | `http.get`, `post`, `put`, `patch`, `delete`, `request` | The same requests, returning the plain response object. |
-| `storage.get(key)`, `set(key, value)`, `remove(key)` | Small strings kept between runs. Needs a `cache` permission for the key. |
+| `storage.get(key)`, `set(key, value)`, `remove(key)` | Small strings kept between runs, separately for each provider account. Needs a `cache` permission for the key. |
 | `secrets.get(key)` | A placeholder for a saved secret, to put in a request header or body; Allstarr swaps in the value as it sends. Needs a `secret` permission for the key. |
 | `session.signedFetch(method, path, body, headers)`, `session.status()` | Requests signed with the package's [signed session](sdk-v1.md#signed-sessions). |
 | `artifacts.download(url, name, headers)` | Saves a file for a `download` answer. |

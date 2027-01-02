@@ -66,6 +66,17 @@ public sealed class ExtensionSdkV1Tests : IDisposable
         Assert.Equal(expected, Assert.Single(Assert.Single(manifest.Capabilities).AccountScopes));
     }
 
+    [Theory]
+    [InlineData("https://*.example.test/", true)]
+    [InlineData("https://*.com/", false)]
+    [InlineData("https://*./", false)]
+    public void Manifest_AWildcardNeedsASiteNotOnlyAnEnding(string origin, bool accepted)
+    {
+        var manifest = Manifest().Replace("https://api.example.test/", origin);
+        if (accepted) Assert.Contains(ExtensionSdkV1.ParseManifest(manifest).Permissions, permission => permission.Value == origin);
+        else Assert.Throws<ExtensionSdkValidationException>(() => ExtensionSdkV1.ParseManifest(manifest));
+    }
+
     [Fact]
     public void Manifest_RejectsLibraryAccountScope()
     {
