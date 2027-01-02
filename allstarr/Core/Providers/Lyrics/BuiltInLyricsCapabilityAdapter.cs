@@ -51,7 +51,7 @@ internal sealed class BuiltInLyricsCapabilityAdapter(
                 Versions = lyrics.Versions?.Select(version => MapLyrics(version, request)).ToArray()
             });
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
         {
             return Failure(ProviderErrorKind.Canceled);
         }

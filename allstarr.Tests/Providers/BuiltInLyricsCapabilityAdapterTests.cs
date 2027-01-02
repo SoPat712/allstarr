@@ -147,6 +147,17 @@ public sealed class BuiltInLyricsCapabilityAdapterTests
         Assert.Null(result.TimedLines);
     }
 
+    [Fact]
+    public async Task ASourceThatTakesTooLongCountsAsAFailure()
+    {
+        var adapter = new BuiltInLyricsCapabilityAdapter("lrclib", (_, _, _) => throw new TaskCanceledException());
+
+        var outcome = await adapter.FetchLyricsAsync(Context("lrclib"), new ProviderLyricsRequest(Guid.CreateVersion7(),
+            new("lrclib", ProviderResourceKind.Track, "lookup"), trackTitle: "Track", artistNames: ["Artist"]));
+
+        Assert.Equal(ProviderErrorKind.TransientFailure, outcome.Error?.Kind);
+    }
+
     private static ProviderExecutionContext Context(string providerId) => new(
         new ProviderActorContext(
             ProviderActorKind.User,

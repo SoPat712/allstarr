@@ -70,6 +70,14 @@ public class LrclibServiceTests
     }
 
     [Fact]
+    public async Task AnAnswerThatTakesTooLongIsNotASongWithoutLyrics()
+    {
+        _handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(),
+            ItExpr.IsAny<CancellationToken>()).ThrowsAsync(new TaskCanceledException());
+        await Assert.ThrowsAsync<TaskCanceledException>(() => ReadAsync(CreateService(), "Track", "Artist", "Album"));
+    }
+
+    [Fact]
     public async Task GetLyricsAsync_WithMissingTrack_DoesNotCallProvider()
     {
         var service = CreateService();

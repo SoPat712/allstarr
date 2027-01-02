@@ -70,7 +70,7 @@ public sealed class LyricsPlusCapabilityAdapter(
     public async Task<ProviderOutcome<ProviderLyricsResult>> FetchLyricsAsync(ProviderExecutionContext context, ProviderLyricsRequest request)
     {
         try { return await FetchCoreAsync(context, request, LyricsCompletionMode.RequestBound, await CaptureAsync(context.CancellationToken)); }
-        catch (OperationCanceledException) { return Failure(ProviderErrorKind.Canceled); }
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested) { return Failure(ProviderErrorKind.Canceled); }
         catch (ArgumentException) { return Failure(ProviderErrorKind.AccountNeedsConfiguration); }
         catch { return Failure(ProviderErrorKind.TransientFailure); }
     }
@@ -136,7 +136,7 @@ public sealed class LyricsPlusCapabilityAdapter(
             }
             return lastFailure ?? Unavailable();
         }
-        catch (OperationCanceledException) { return Failure(ProviderErrorKind.Canceled); }
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested) { return Failure(ProviderErrorKind.Canceled); }
         catch { return Failure(ProviderErrorKind.TransientFailure); }
     }
 

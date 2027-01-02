@@ -146,11 +146,11 @@ public sealed class AppleDownloadLyricsCapabilityAdapter : IProviderLyricsCapabi
             catch (Exception exception) when (exception is not OperationCanceledException) { }
             return ProviderOutcome<ProviderLyricsResult>.Success(result);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
         {
             return Failure(ProviderErrorKind.Canceled);
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException or System.Xml.XmlException or ArgumentException)
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException or JsonException or System.Xml.XmlException or ArgumentException)
         {
             return Failure(ProviderErrorKind.TransientFailure);
         }

@@ -70,10 +70,11 @@ public class LrclibService
             return exact;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
-            // The service is away or refuses; other lyrics sources answer meanwhile.
-            _logger.LogWarning("LRCLIB did not answer for {Artist} - {Track} ({Reason})", song.ArtistName, trackName, ex.HttpRequestError);
+            // The service is away, refuses or takes too long; other lyrics sources answer meanwhile.
+            _logger.LogWarning("LRCLIB did not answer for {Artist} - {Track} ({Reason})", song.ArtistName, trackName,
+                (ex as HttpRequestException)?.HttpRequestError.ToString() ?? "Timeout");
             throw;
         }
         catch (Exception ex)
