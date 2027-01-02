@@ -345,6 +345,9 @@ public static class JellyfinMusicEndpointPolicy
             segments[2].Equals("items", StringComparison.OrdinalIgnoreCase))
             return isRead;
 
+        if (isGet && segments[^1].Equals("userdata", StringComparison.OrdinalIgnoreCase))
+            return IsUserItemAction(segments);
+
         return itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase) &&
                (HttpMethods.IsPost(method) || HttpMethods.IsDelete(method)) &&
                ((segments.Length == 4 &&
@@ -354,11 +357,14 @@ public static class JellyfinMusicEndpointPolicy
                 (segments.Length == 2 &&
                  (segments[0].Equals("userfavoriteitems", StringComparison.OrdinalIgnoreCase) ||
                   segments[0].Equals("userplayeditems", StringComparison.OrdinalIgnoreCase))) ||
-                (segments[^1].Equals("rating", StringComparison.OrdinalIgnoreCase) &&
-                 (segments.Length == 3 && segments[0].Equals("useritems", StringComparison.OrdinalIgnoreCase) ||
-                  segments.Length == 5 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
-                  segments[2].Equals("items", StringComparison.OrdinalIgnoreCase))));
+                (segments[^1].Equals("rating", StringComparison.OrdinalIgnoreCase) && IsUserItemAction(segments)));
     }
+
+    // UserItems/{item}/{action}, and how it was written before Jellyfin 10.9: Users/{user}/Items/{item}/{action}.
+    private static bool IsUserItemAction(string[] segments) =>
+        segments.Length == 3 && segments[0].Equals("useritems", StringComparison.OrdinalIgnoreCase) ||
+        segments.Length == 5 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
+        segments[2].Equals("items", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSynthesizedSongId(string itemId)
     {

@@ -76,7 +76,8 @@ public sealed partial class ProtocolRouteFixtureTests
             using var answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             using var detail = await client.GetAsync($"/Users/user-1/Items/{HeartSong}?ApiKey=fixture");
             using var document = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
-            foreach (var data in new[] { answer.RootElement, document.RootElement.GetProperty("UserData") })
+            using var read = JsonDocument.Parse(await client.GetStringAsync($"{prefix}{HeartSong}/UserData?ApiKey=fixture"));
+            foreach (var data in new[] { answer.RootElement, document.RootElement.GetProperty("UserData"), read.RootElement })
             {
                 Assert.Equal(likes, data.TryGetProperty("Likes", out var thumb) ? thumb.GetBoolean() : null);
                 Assert.Equal(likes switch { true => 10, false => 2, null => 0 }, data.TryGetProperty("Rating", out var rating) ? rating.GetInt32() : 0);

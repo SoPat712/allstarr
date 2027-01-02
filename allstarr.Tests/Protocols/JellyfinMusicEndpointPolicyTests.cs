@@ -184,6 +184,8 @@ public sealed class JellyfinMusicEndpointPolicyTests
     [InlineData("POST", "/UserItems/ext-provider-song-1/Rating", true)]
     [InlineData("DELETE", "/Users/user-1/Items/ext-provider-album-1/Rating", true)]
     [InlineData("GET", "/UserItems/ext-provider-song-1/Rating", false)]
+    [InlineData("GET", "/UserItems/ext-provider-song-1/UserData", true)]
+    [InlineData("GET", "/Users/user-1/Items/ext-provider-song-1/UserData", true)]
     [InlineData("POST", "/Users/user-1/Items/ext-provider-song-1/UserData", false)]
     [InlineData("POST", "/PlayingItems/ext-provider-song-1", false)]
     [InlineData("GET", "/Audio/ext-provider-song-1/main.m3u8", true)]

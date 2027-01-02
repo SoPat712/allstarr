@@ -43,6 +43,13 @@ public partial class JellyfinController
             state.SetRatingAsync(context, itemId, rating, HttpContext.RequestAborted));
     }
 
+    [HttpGet("UserItems/{itemId}/UserData")]
+    [HttpGet("Users/{userId}/Items/{itemId}/UserData")]
+    public async Task<IActionResult> GetProviderUserData(string itemId, string? userId = null) =>
+        itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase)
+            ? await ChangeProviderUserDataAsync(itemId, userId, (_, _) => Task.FromResult(true))
+            : await ProxyRequest(Request.Path.Value!.TrimStart('/'));
+
     // Changes what the listener has on a service's item and answers with all of it, like Jellyfin does.
     private async Task<IActionResult> ChangeProviderUserDataAsync(string itemId, string? userId,
         Func<ProviderUserDataStore, ProtocolExecutionContext, Task<bool>> change)
