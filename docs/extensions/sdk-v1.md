@@ -66,7 +66,7 @@ A permission is `{kind,value,required?}`:
 
 | Kind | Value | Grants |
 | --- | --- | --- |
-| `network` | An HTTPS origin without path or credentials, such as `https://api.example.com/`, or a subdomain wildcard such as `https://*.example.com/`, but not a whole ending such as `https://*.com/`. At most 32. | HTTPS requests to that origin. Requests anywhere else are refused. |
+| `network` | An HTTPS origin without path or credentials, such as `https://api.example.com/`, or a subdomain wildcard such as `https://*.example.com/`, but not a whole ending such as `https://*.com/`. At most 32. | HTTPS requests to that origin. Requests anywhere else are refused, and so is a name that resolves to an address on a home network. |
 | `cache` | A lower camel case key, or `*` for any key. At most 64. | `storage.get`, `storage.set` and `storage.remove` for that key. Values are at most 256 KiB, with at most 256 keys and 4 MiB, kept between runs. Each provider account has values of its own; calls without an account share one set. |
 | `secret` | A lower camel case key. At most 64. | An encrypted account field for the key (unless a setting already declares it). `secrets.get(key)` returns a placeholder that Allstarr replaces with the value in outgoing request headers and bodies; the script never sees the value. |
 

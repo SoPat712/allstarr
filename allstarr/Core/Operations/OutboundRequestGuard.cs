@@ -37,24 +37,50 @@ public static class OutboundRequestGuard
         ConnectCallback = ConnectToPublicAddressAsync
     };
 
-    internal static async ValueTask<Stream> ConnectToPublicAddressAsync(SocketsHttpConnectionContext context,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// The client for extensions, whose approved names can resolve to the local network as well. It still goes through
+    /// the server's own outbound proxy if there is one, which looks the names up itself.
+    /// </summary>
+    public static SocketsHttpHandler CreateExtensionHandler() => new()
     {
-        var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellationToken);
-        if (addresses.Length == 0 || !addresses.All(IsPublicRoutableIp))
-            throw new HttpRequestException("A metadata address resolved to a local or private network.");
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        MaxConnectionsPerServer = 8,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        ConnectCallback = (context, token) => IsProxy(context.DnsEndPoint, HttpClient.DefaultProxy)
+            ? ConnectAsync(context.DnsEndPoint, _ => true, token)
+            : ConnectToPublicAddressAsync(context, token)
+    };
+
+    internal static bool IsProxy(DnsEndPoint endPoint, IWebProxy configured) =>
+        configured.GetProxy(new Uri("https://example.com/")) is { } proxy && proxy.Port == endPoint.Port &&
+        proxy.IdnHost.Equals(endPoint.Host, StringComparison.OrdinalIgnoreCase);
+
+    private static ValueTask<Stream> ConnectToPublicAddressAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken) =>
+        ConnectAsync(context.DnsEndPoint, address => IsPublicRoutableIp(address) || IsRouterPlaceholder(address), cancellationToken);
+
+    // Some routers with a built-in proxy answer every name with an address from 198.18.0.0/15 and pass the connection on
+    // to the real one. No device has such an address.
+    internal static bool IsRouterPlaceholder(IPAddress address) =>
+        address.AddressFamily == AddressFamily.InterNetwork && address.GetAddressBytes() is [198, 18 or 19, _, _];
+
+    private static async ValueTask<Stream> ConnectAsync(DnsEndPoint endPoint, Func<IPAddress, bool> allowed, CancellationToken cancellationToken)
+    {
+        var addresses = await Dns.GetHostAddressesAsync(endPoint.Host, cancellationToken);
+        if (addresses.Length == 0 || !addresses.All(allowed))
+            throw new HttpRequestException("The address resolved to a local or private network.");
         foreach (var address in addresses)
         {
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try
             {
-                await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), cancellationToken);
+                await socket.ConnectAsync(new IPEndPoint(address, endPoint.Port), cancellationToken);
                 return new NetworkStream(socket, ownsSocket: true);
             }
             catch (SocketException) when (!cancellationToken.IsCancellationRequested) { socket.Dispose(); }
             catch { socket.Dispose(); throw; }
         }
-        throw new HttpRequestException("The metadata address could not be reached.");
+        throw new HttpRequestException("The address could not be reached.");
     }
 
     public static bool TryCreateSafeHttpUri(string? rawUrl, out Uri? safeUri, out string reason)

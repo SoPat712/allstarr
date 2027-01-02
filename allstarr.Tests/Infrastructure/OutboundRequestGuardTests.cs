@@ -70,23 +70,43 @@ public class OutboundRequestGuardTests
         Assert.Contains("Userinfo", reason, StringComparison.OrdinalIgnoreCase);
     }
 
-    // A metadata address that names this machine (here "localhost") is refused at connect time, before any byte is
-    // sent, so neither a DNS name nor a redirect can point a cover fetch at local services.
-    [Fact]
-    public async Task MetadataClient_DoesNotConnectToALocalAddressBehindAName()
+    // An address that names this machine (here "localhost") is refused at connect time, before any byte is sent, so
+    // neither a DNS name nor a redirect can point a cover fetch or an extension at local services.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MetadataAndExtensionClients_DoNotConnectToALocalAddressBehindAName(bool extension)
     {
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start();
         try
         {
             var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-            using var client = new HttpClient(OutboundRequestGuard.CreateMetadataHandler());
+            using var client = new HttpClient(extension
+                ? OutboundRequestGuard.CreateExtensionHandler() : OutboundRequestGuard.CreateMetadataHandler());
             var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync($"http://localhost:{port}/cover.jpg"));
             Assert.Contains("local or private", error.Message + error.InnerException?.Message);
             Assert.False(listener.Pending());
         }
         finally { listener.Stop(); }
     }
+
+    [Fact]
+    public void ExtensionClient_MayUseTheServersOwnProxyAtHome()
+    {
+        var proxy = new System.Net.WebProxy("http://192.168.50.2:3128");
+
+        Assert.True(OutboundRequestGuard.IsProxy(new("192.168.50.2", 3128), proxy));
+        Assert.False(OutboundRequestGuard.IsProxy(new("192.168.50.2", 443), proxy));
+        Assert.False(OutboundRequestGuard.IsProxy(new("192.168.50.3", 3128), proxy));
+    }
+
+    [Theory]
+    [InlineData("198.18.0.7", true)]
+    [InlineData("198.20.0.7", false)]
+    [InlineData("192.168.50.2", false)]
+    public void RouterPlaceholder_IsOnlyTheRangeNoDeviceHas(string address, bool expected) =>
+        Assert.Equal(expected, OutboundRequestGuard.IsRouterPlaceholder(System.Net.IPAddress.Parse(address)));
 
     [Fact]
     public void MetadataClient_FollowsRedirectsOnlyThroughTheCheckedConnection()

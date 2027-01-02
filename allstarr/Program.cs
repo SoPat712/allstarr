@@ -351,14 +351,7 @@ builder.Services.AddHttpClient("Odesli", client => client.Timeout = TimeSpan.Fro
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false });
 builder.Services.AddHttpClient("Lrclib", client => client.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddHttpClient(LyricsTranslation.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(4)).RemoveAllLoggers();
-builder.Services.AddHttpClient("ExtensionSdkV1")
-    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        MaxConnectionsPerServer = 8,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-    });
+builder.Services.AddHttpClient("ExtensionSdkV1").ConfigurePrimaryHttpMessageHandler(OutboundRequestGuard.CreateExtensionHandler);
 builder.Services.AddHttpClient("AppleMusic")
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
     {
