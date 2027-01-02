@@ -271,6 +271,17 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task JellyfinMixedAlbumQuery_ListsSongsWithoutTrackNumbersByName()
+    {
+        using var factory = ProviderQueryFactory(ProviderQueryGateway().Object, _ =>
+            """{"Items":[{"Id":"native-1","Name":"Zulu","Type":"Audio"},{"Id":"native-2","Name":"alpha","Type":"Audio"}],"TotalRecordCount":2}""");
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/Items?AlbumIds=ext-deezer-album-one,native-album&IncludeItemTypes=Audio&SortBy=IndexNumber&SortOrder=Ascending&Limit=10&api_key=fixture-key");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        AssertQueryPage(body.RootElement, 0, 4, ["native-2", "native-1", "ext-deezer-song-b", "ext-deezer-song-a"]);
+    }
+
+    [Fact]
     public async Task JellyfinWebNativeCatalog_SortsProviderAdditionsBeforePaging()
     {
         var gateway = JellyfinCatalogGateway("album", false);

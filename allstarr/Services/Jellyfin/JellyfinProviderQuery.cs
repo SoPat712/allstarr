@@ -54,7 +54,9 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
                     var order = orders.Length == 0 ? "Ascending" : orders[index < orders.Length ? index : 0];
                     return order.Equals("Descending", StringComparison.OrdinalIgnoreCase) ? -comparison : comparison;
                 }
-                return JellyfinItemIdComparer.Instance.Compare(Text(left, "Id"), Text(right, "Id"));
+                // Songs without track numbers are all equal to an app that sorts by them. Jellyfin lists those by name.
+                var named = Compare(left, right, "SortName");
+                return named != 0 ? named : JellyfinItemIdComparer.Instance.Compare(Text(left, "Id"), Text(right, "Id"));
             })).ToList();
         }
         return result;
