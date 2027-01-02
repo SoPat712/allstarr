@@ -29,6 +29,10 @@ public partial class JellyfinController
     // How much longer than the answer's limit its radio may take.
     private TimeSpan _radioGrace = RadioGrace;
 
+    // The limit is for the services. The media server's own answer is waited for as long as the app waits, since a busy
+    // server's mix would otherwise come out empty.
+    private bool _waitsForMediaServer;
+
     // A radio that was cut short, whose service failed or that found nothing beside its seed is never kept here. The mix
     // service remembers the songs it found for a minute, which spares a service that is down.
     private async Task<List<Dictionary<string, object?>>> RadioSongsAsync(string provider, string resourceType, string externalId, string itemId, int limit)
@@ -57,6 +61,7 @@ public partial class JellyfinController
     // passed on as it is. An app's radio may ask for either: Feishin's asks for similar songs first.
     private async Task<IActionResult> WithNewSongsAsync(string endpoint, string itemId, int limit, bool keepEmpty = false)
     {
+        _waitsForMediaServer = true;
         var context = HttpContext.RequireProtocolExecutionContext();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
         var reading = _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
@@ -126,9 +131,10 @@ public partial class JellyfinController
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             IActionResult result;
             try { result = await pending.WaitAsync(linked.Token); }
-            catch (OperationCanceledException) when (_radioKeepable != null && !pending.IsCompleted && !aborted.IsCancellationRequested)
+            catch (OperationCanceledException) when ((_waitsForMediaServer || _radioKeepable != null) && !pending.IsCompleted &&
+                !aborted.IsCancellationRequested)
             {
-                using var grace = new CancellationTokenSource(_radioGrace, clock);
+                using var grace = new CancellationTokenSource(_waitsForMediaServer ? Timeout.InfiniteTimeSpan : _radioGrace, clock);
                 using var last = CancellationTokenSource.CreateLinkedTokenSource(aborted, grace.Token);
                 result = await pending.WaitAsync(last.Token);
             }

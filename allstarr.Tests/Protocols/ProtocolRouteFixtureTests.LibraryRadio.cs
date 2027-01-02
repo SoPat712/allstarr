@@ -75,6 +75,31 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task LibraryMix_WaitsForABusyJellyfinInsteadOfComingOutEmpty()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var asked = new ManualResetEventSlim();
+        using var answers = new ManualResetEventSlim();
+        using var factory = AutoplaySeedLibraryFactory(new() { ["seed"] = LibraryMix }, services =>
+        {
+            services.AddSingleton(LibraryRadioGateway().Object);
+            services.AddSingleton<TimeProvider>(new RecommendationClock(clock));
+        }, onMix: () =>
+        {
+            asked.Set();
+            answers.Wait(TimeSpan.FromSeconds(10));
+        });
+        using var client = await LibraryRadioClientAsync(factory);
+
+        var request = Task.Run(() => client.GetStringAsync("/Items/seed/InstantMix?limit=6"));
+        Assert.True(asked.Wait(TimeSpan.FromSeconds(10)));
+        clock.Advance(TimeSpan.FromSeconds(8));
+        answers.Set();
+
+        Assert.Equal(LibraryMix, ReadRadioIds(await request.WaitAsync(TimeSpan.FromSeconds(10)), "Jellyfin", "json", ""));
+    }
+
+    [Fact]
     public async Task LibrarySongRadio_WithoutAServiceIsJellyfinsOwnMix()
     {
         var gateway = LibraryRadioGateway(AutoplaySeedSong("fresh", "Fresh Song", "Fresh Artist", "USFRE1200001"));
