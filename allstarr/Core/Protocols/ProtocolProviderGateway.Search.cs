@@ -118,7 +118,7 @@ public sealed partial class ProtocolProviderGateway
     private async Task<SearchSnapshot?> SearchProviderWithinWindowAsync(
         ProviderRouteCandidate<IProviderMetadataCapability> candidate, string query, int limit,
         bool songs, bool albums, bool artists, CacheSettings settings, CancellationToken? streamCancellation = null,
-        bool backgroundWork = false, bool refresh = false, bool waitForTurn = false)
+        bool backgroundWork = false, bool refresh = false, bool waitForTurn = false, Action? serviceAsked = null)
     {
         var context = candidate.Context;
         var scope = JsonSerializer.Serialize(new { context.Actor, context.Policy });
@@ -132,17 +132,22 @@ public sealed partial class ProtocolProviderGateway
         // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.
         var workKey = history ? key + ":history" : search.Background ? key + ":background" : refresh ? key + ":refresh" : key;
         // Some sources do real work before their first await, so each starts on its own and can't hold up the others.
-        var serialized = await RunSharedSearchAsync(workKey, async token =>
+        var remembered = true;
+        var serialized = await RunSharedSearchAsync(workKey, async (token, asking) =>
         {
             try
             {
-                return await FetchSearchAsync(search, token);
+                return await FetchSearchAsync(search, asking, token);
             }
             catch (Exception)
             {
                 logger?.LogDebug("Provider search cache work failed for {ProviderId}", candidate.Provider.Id);
                 return null;
             }
+        }, () =>
+        {
+            remembered = false;
+            serviceAsked?.Invoke();
         }, streamCancellation ?? CancellationToken.None);
         if (serialized == null) return null;
         var snapshot = JsonSerializer.Deserialize<SearchSnapshot>(serialized)!;
@@ -150,14 +155,33 @@ public sealed partial class ProtocolProviderGateway
             snapshot.Result.Songs[index].PreciseDuration = snapshot.Durations[index];
         // Matching compares up to fifteen songs per source and keeps one. Storing them all pushed out what listeners had
         // searched for.
-        if (backgroundWork) return snapshot;
+        if (backgroundWork || remembered && await AreRowsStoredAsync(context, snapshot.Result)) return snapshot;
         await CacheSongsAsync(context, snapshot.Result.Songs);
         await CacheResourcesAsync(context, snapshot.Result.Albums, snapshot.Result.Artists);
         return snapshot;
     }
 
+    // Rows are kept far longer than the answer they came in, and stored in order: when the last one is there, all are.
+    private async Task<bool> AreRowsStoredAsync(ProviderExecutionContext context, SearchResult answer)
+    {
+        var (kind, id) = answer.Artists.LastOrDefault()?.ExternalId is { } artist ? (ProviderResourceKind.Artist, artist)
+            : answer.Albums.LastOrDefault()?.ExternalId is { } album ? (ProviderResourceKind.Album, album)
+            : (ProviderResourceKind.Track, answer.Songs.LastOrDefault()?.ExternalId);
+        if (id == null || applicationCache?.IsEnabled != true) return true;
+        try
+        {
+            return await applicationCache.GetStringAsync(MetadataCacheKey(context.Actor, context.ProviderId, kind, id, false, context.Account)) != null;
+        }
+        catch (Exception error)
+        {
+            logger?.LogDebug("Could not look up a stored search row ({ErrorType})", error.GetType().Name);
+            return false;
+        }
+    }
+
     /// <summary>The answer as it is cached: from the cache, or from the source when it isn't paused.</summary>
-    private async Task<string?> FetchSearchAsync(ProviderSearch search, CancellationToken cancellationToken)
+    /// <param name="asking">Called when the source is about to be asked.</param>
+    private async Task<string?> FetchSearchAsync(ProviderSearch search, Action asking, CancellationToken cancellationToken)
     {
         var settings = search.Settings;
         var deadline = clock.GetUtcNow() + settings.SearchBackgroundWindow;
@@ -193,6 +217,7 @@ public sealed partial class ProtocolProviderGateway
                 search.ProviderId);
             return null;
         }
+        asking();
         if (turn > TimeSpan.Zero) await Task.Delay(turn.Value, clock, timeout.Token);
 
         // Search may warm the cache after the listener response has finished.

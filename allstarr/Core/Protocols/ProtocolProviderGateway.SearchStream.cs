@@ -15,14 +15,21 @@ public sealed partial class ProtocolProviderGateway
     private sealed class SharedSearchWork
     {
         public CancellationTokenSource Stop { get; } = new();
+        private readonly TaskCompletionSource serviceAsked = new();
         public Lazy<Task<string?>> Work { get; }
-        public SharedSearchWork(Func<CancellationToken, Task<string?>> fetch) =>
-            Work = new(() => Task.Run(() => fetch(Stop.Token)));
+        /// <summary>Ends when the answer wasn't remembered and the service is asked for it.</summary>
+        public Task ServiceAsked => serviceAsked.Task;
+        public SharedSearchWork(Func<CancellationToken, Action, Task<string?>> fetch) =>
+            Work = new(() => Task.Run(() => fetch(Stop.Token, () => serviceAsked.TrySetResult())));
         public int Readers;
     }
 
-    private async Task<string?> RunSharedSearchAsync(string key, Func<CancellationToken, Task<string?>> fetch,
-        CancellationToken cancellationToken)
+    private Task<string?> RunSharedSearchAsync(string key, Func<CancellationToken, Task<string?>> fetch,
+        CancellationToken cancellationToken) => RunSharedSearchAsync(key, (token, _) => fetch(token), null, cancellationToken);
+
+    /// <param name="serviceAsked">Called before the answer arrives, and only when the service itself had to be asked.</param>
+    private async Task<string?> RunSharedSearchAsync(string key, Func<CancellationToken, Action, Task<string?>> fetch,
+        Action? serviceAsked, CancellationToken cancellationToken)
     {
         SharedSearchWork entry;
         lock (sharedSearchWork)
@@ -30,6 +37,9 @@ public sealed partial class ProtocolProviderGateway
             if (!sharedSearchWork.TryGetValue(key, out entry!)) sharedSearchWork[key] = entry = new(fetch);
             entry.Readers++;
         }
+        if (serviceAsked != null)
+            _ = entry.ServiceAsked.ContinueWith(_ => serviceAsked(), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         try { return await entry.Work.Value.WaitAsync(cancellationToken); }
         finally
         {

@@ -285,37 +285,43 @@ public sealed partial class ProtocolProviderGateway(
         var settings = SearchSettings;
         var searchStarted = clock.GetTimestamp();
         var searchBudget = settings.SearchBudget;
-        var searchTasks = plan.Candidates.Select(async candidate =>
+        var asked = plan.Candidates.Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var searchTasks = plan.Candidates.Select(async (candidate, index) =>
         {
-            var snapshot = await SearchProviderWithinWindowAsync(
-                candidate, query, fetchLimit, songLimit > 0, albumLimit > 0, artistLimit > 0, settings, refresh: protocol.RefreshSearch);
+            var snapshot = await SearchProviderWithinWindowAsync(candidate, query, fetchLimit, songLimit > 0, albumLimit > 0,
+                artistLimit > 0, settings, refresh: protocol.RefreshSearch, serviceAsked: () => asked[index].TrySetResult());
             return (Snapshot: snapshot, CompletedAfter: clock.GetElapsedTime(searchStarted));
         }).ToArray();
+        // Ends for each source once its remembered answer is in, or it has none and the service is being asked.
+        var looked = searchTasks.Select((task, index) => (Task)Task.WhenAny(task, asked[index].Task)).ToArray();
         // A manual-only source (ArtistGrid's trackers, say) joins when it has answered in time but is never waited for:
         // the search answers on the sources used automatically, unless there are none.
         var awaited = Enumerable.Range(0, searchTasks.Length)
             .Where(index => IsAutomaticProvider(NormalizeProvider(plan.Candidates[index].Provider.Id), effectivePolicy)).ToArray();
         if (awaited.Length == 0) awaited = Enumerable.Range(0, searchTasks.Length).ToArray();
-        // An app's search goes out early only with what was typed in it, not with whatever one service had instead.
+        SearchResult Found(int index) => searchTasks[index].Result.Snapshot!.Result;
+        bool Has(int index, string text) => Useful(index) && (Found(index).Songs.Any(song => SearchRelevanceRanker.Fits(text, song)) ||
+            Found(index).Albums.Any(album => SearchRelevanceRanker.Fits(text, album.Title, album.Artist)) ||
+            Found(index).Artists.Any(artist => SearchRelevanceRanker.Fits(text, artist.Name)));
+        // A search goes out early only with what was typed in it, not with whatever one service had instead. A typo is in no
+        // answer, so what the services agree was meant counts as well.
         var fitting = new bool?[searchTasks.Length];
-        bool Fits(int index)
-        {
-            if (!Useful(index)) return false;
-            var found = searchTasks[index].Result.Snapshot!.Result;
-            return fitting[index] ??= songLimit > 0 ? found.Songs.Any(song => SearchRelevanceRanker.Fits(query, song))
-                : found.Albums.Any(album => SearchRelevanceRanker.Fits(query, album.Title, album.Artist)) ||
-                    found.Artists.Any(artist => SearchRelevanceRanker.Fits(query, artist.Name));
-        }
+        bool Fits() => awaited.Any(index => Useful(index) && (fitting[index] ??= Has(index, query))) ||
+            SearchSpelling.Agreed(query, awaited.Where(Useful).Select(index => (ServiceCatalog.Of(plan.Candidates[index].Provider.Id),
+                SearchSpelling.TopNames(Found(index).Songs, Found(index).Albums, Found(index).Artists)))) is { } meant && awaited.Any(index => Has(index, meant));
         bool Useful(int index)
         {
             if (!searchTasks[index].IsCompletedSuccessfully || searchTasks[index].Result.Snapshot is not { } answer) return false;
             return answer.Result.Songs.Count > 0 && playableProviders.Contains(NormalizeProvider(plan.Candidates[index].Provider.Id)) ||
                 answer.Result.Albums.Count > 0 || answer.Result.Artists.Count > 0;
         }
-        // The preferred source and two others are plenty, so a search answered from cache doesn't sit out the window.
-        await WaitForFirstAnswersAsync(awaited.Select(index => (Task)searchTasks[index]).ToArray(), () => !protocol.SearchEveryService && awaited.Any(Useful), settings,
-            protocol.CancellationToken, () => !protocol.SearchEveryService && awaited.Length > 0 && searchTasks[awaited[0]].IsCompleted && awaited.Count(Useful) >= 3, answerBy,
-            app == null ? null : () => app.ServiceAnswered(awaited.Any(Fits)));
+        // The preferred source and two others are plenty once what was typed is among their rows. Remembered answers take no
+        // time to speak of and are all read first, so the same search again never knows less than it did before.
+        bool Enough() => !protocol.SearchEveryService && awaited.Length > 0 && searchTasks[awaited[0]].IsCompleted &&
+            awaited.Count(Useful) >= 3 && awaited.All(index => looked[index].IsCompleted) && Fits();
+        await WaitForFirstAnswersAsync(awaited.SelectMany(index => new[] { searchTasks[index], looked[index] }).ToArray(),
+            () => !protocol.SearchEveryService && awaited.Any(Useful), settings, protocol.CancellationToken, Enough, answerBy,
+            app == null ? null : () => app.ServiceAnswered(Fits()));
         if (awaited.All(index => searchTasks[index].IsCompleted))
             await GiveOthersAMomentAsync(searchTasks.Where((task, index) => !task.IsCompleted && !awaited.Contains(index)).ToArray(), answerBy,
                 protocol.CancellationToken);

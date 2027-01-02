@@ -221,6 +221,84 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     [Fact]
+    public async Task MetadataSearch_ThreeAnswersWithoutWhatWasTypedAreNotEnough()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var found = DelayedSearchProvider("spotiflac-tidal-web", clock, TimeSpan.FromMilliseconds(500));
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), DelayedSearchProvider("deezer", clock, TimeSpan.Zero, "Other").Object,
+            DelayedSearchProvider("qobuz", clock, TimeSpan.Zero, "Other").Object,
+            DelayedSearchProvider("monochrome", clock, TimeSpan.Zero, "Other").Object, found.Object,
+            DelayedSearchProvider("spotiflac-soundcloud", clock, TimeSpan.FromSeconds(8)).Object);
+
+        var search = gateway.SearchAsync(Context(), "Track", 10, 0, 0);
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(8), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(1200));
+        await Task.Delay(50, guard.Token);
+        Assert.False(search.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Contains("spotiflac-tidal-web", SearchProviders(await search.WaitAsync(guard.Token)));
+    }
+
+    [Fact]
+    public async Task MetadataSearch_ATypoTheServicesUnderstoodIsEnough()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), DelayedSearchProvider("deezer", clock, TimeSpan.Zero, "Fortnight").Object,
+            DelayedSearchProvider("qobuz", clock, TimeSpan.Zero, "Fortnight").Object,
+            DelayedSearchProvider("monochrome", clock, TimeSpan.Zero, "Fortnight").Object,
+            DelayedSearchProvider("spotiflac-soundcloud", clock, TimeSpan.FromSeconds(8)).Object);
+
+        var result = await gateway.SearchAsync(Context(), "fortnigt", 10, 0, 0).WaitAsync(guard.Token);
+        Assert.Equal(["deezer", "qobuz", "monochrome"], SearchProviders(result));
+    }
+
+    [Fact]
+    public async Task MetadataSearch_TheSameSearchAgainReadsEveryRememberedAnswer()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var kept = new TestMemoryApplicationCache();
+        var slowRead = new TaskCompletionSource();
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdReads = false;
+        var stored = 0;
+        var cache = new Mock<IApplicationCache>();
+        cache.SetupGet(item => item.IsEnabled).Returns(true);
+        cache.Setup(item => item.SetStringAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>()))
+            .Returns((string key, string value, TimeSpan? expiry) =>
+            {
+                Interlocked.Increment(ref stored);
+                return kept.SetStringAsync(key, value, expiry);
+            });
+        cache.Setup(item => item.GetStringAsync(It.IsAny<string>())).Returns(async (string key) =>
+        {
+            if (holdReads && key.StartsWith("search:v3:spotiflac-soundcloud:", StringComparison.Ordinal))
+            {
+                reading.TrySetResult();
+                await slowRead.Task;
+            }
+            return await kept.GetStringAsync(key);
+        });
+        var gateway = BudgetGateway(clock, cache.Object, new[] { "deezer", "qobuz", "monochrome", "spotiflac-soundcloud" }
+            .Select(id => DelayedSearchProvider(id, clock, TimeSpan.Zero).Object).ToArray());
+        var listener = Context();
+        var first = await gateway.SearchAsync(listener with { SearchEveryService = true }, "Track", 10, 0, 0).WaitAsync(guard.Token);
+        var storedFirst = stored;
+
+        holdReads = true;
+        var again = gateway.SearchAsync(listener, "Track", 10, 0, 0);
+        await reading.Task.WaitAsync(guard.Token);
+        await Task.Delay(50, guard.Token);
+        Assert.False(again.IsCompleted);
+        slowRead.SetResult();
+        var providers = SearchProviders(await again.WaitAsync(guard.Token));
+        Assert.Equal(SearchProviders(first), providers);
+        Assert.Contains("spotiflac-soundcloud", providers);
+        Assert.Equal(storedFirst, stored);
+    }
+
+    [Fact]
     public async Task MetadataSearch_DoesNotWaitOutTheWindowWhenEverySourceHasAnswered()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
