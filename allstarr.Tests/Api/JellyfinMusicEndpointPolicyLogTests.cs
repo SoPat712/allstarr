@@ -7,13 +7,13 @@ namespace allstarr.Tests;
 public sealed class JellyfinMusicEndpointPolicyLogTests
 {
     [Theory]
-    [InlineData("/main.jellyfin.bundle.js", LogLevel.Debug)]
-    [InlineData("/themes/dark/theme.css", LogLevel.Debug)]
-    [InlineData("/assets/fonts/inter.woff2", LogLevel.Debug)]
-    [InlineData("/favicon.ico", LogLevel.Debug)]
-    [InlineData("/Videos/fixture-video/stream", LogLevel.Warning)]
-    [InlineData("/LiveTv/Channels", LogLevel.Warning)]
-    public async Task RefusedWebAppFilesAreDebugAndRefusedApiRoutesStayWarnings(string path, LogLevel expected)
+    [InlineData("/main.jellyfin.bundle.js", LogLevel.Debug, 404)]
+    [InlineData("/themes/dark/theme.css", LogLevel.Debug, 404)]
+    [InlineData("/assets/fonts/inter.woff2", LogLevel.Debug, 404)]
+    [InlineData("/favicon.ico", LogLevel.Debug, 404)]
+    [InlineData("/Videos/fixture-video/stream", LogLevel.Warning, 403)]
+    [InlineData("/LiveTv/Channels", LogLevel.Warning, 403)]
+    public async Task RefusedWebAppFilesAreDebugAndRefusedApiRoutesStayWarnings(string path, LogLevel expected, int status)
     {
         var levels = new List<LogLevel>();
         var middleware = new JellyfinMusicEndpointPolicyMiddleware(_ => Task.CompletedTask, new LevelLogger(levels));
@@ -26,7 +26,7 @@ public sealed class JellyfinMusicEndpointPolicyLogTests
         // Neither the media server, the cache nor the client API is consulted for a route refused outright.
         await middleware.InvokeAsync(context, null!, null!, null!);
 
-        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+        Assert.Equal(status, context.Response.StatusCode);
         Assert.Equal([expected], levels);
     }
 

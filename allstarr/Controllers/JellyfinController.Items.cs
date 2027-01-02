@@ -12,14 +12,16 @@ public partial class JellyfinController
     private async Task<IActionResult> ReadItemsByIdsAsync(
         string ids, int startIndex, int limit, string? userId)
     {
-        var requested = ids.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        // Jellyfin lists an item once however often an app names it.
+        var requested = ids.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal).ToArray();
         if (requested.Length == 0) return CreateEmptyItemsResponse(startIndex);
 
         var execution = HttpContext.RequireProtocolExecutionContext();
         var items = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         var nativeIds = new List<string>();
         var synthesizedIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var itemId in requested.Distinct(StringComparer.Ordinal))
+        foreach (var itemId in requested)
         {
             var fork = await WritablePlaylists.ReadForkAsync(execution, itemId, HttpContext.RequestAborted);
             if (fork != null)

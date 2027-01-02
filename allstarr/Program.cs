@@ -966,6 +966,14 @@ app.UseMiddleware<AdminBasePathMiddleware>();
 // Recheck the namespace after the dashboard prefix has been normalized.
 app.UseMiddleware<ClientApiMiddleware>();
 app.UseMiddleware<V2RequestMiddleware>();
+if (backendType == BackendType.Jellyfin)
+{
+    app.Use((context, next) =>
+    {
+        if (JellyfinMusicEndpointPolicy.SongAddress(context.Request.Path.Value) is { } address) context.Request.Path = address;
+        return next(context);
+    });
+}
 // Select endpoints after stripping the admin prefix, before authentication.
 app.UseRouting();
 app.UseMiddleware<RequestBodyLimitMiddleware>();

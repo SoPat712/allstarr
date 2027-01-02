@@ -165,6 +165,41 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData("/PlayingItems/")]
+    [InlineData("/Users/fixture-user/PlayingItems/")]
+    public async Task JellyfinPlayback_OlderReportAddressesCountLikeTheCurrentOnes(string prefix)
+    {
+        const string deviceId = "fixture-device";
+        var forwarded = new List<(string Path, string Body)>();
+        var diagnostics = new List<string>();
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42"))
+            .ReturnsAsync(new Song { Id = "ext-deezer-song-42", ExternalProvider = "deezer", ExternalId = "42", Title = "Provider Title", Artist = "Lead Artist", Duration = 200 });
+        using var factory = PlaybackMetadataFactory(gateway, forwarded, "fixture-user", diagnostics);
+        await PreparePlaybackSessionAsync(factory, "fixture-user", deviceId);
+        using var client = factory.CreateClient();
+
+        foreach (var (method, path, query) in new[]
+        {
+            (HttpMethod.Post, "ext-deezer-song-42", "playSessionId=play-1&canSeek=true"),
+            (HttpMethod.Post, "ext-deezer-song-42/Progress", "positionTicks=25000000&playSessionId=play-1&isPaused=false"),
+            (HttpMethod.Delete, "ext-deezer-song-42", "positionTicks=37500000&playSessionId=play-1")
+        })
+        {
+            using var request = PlaybackRequest(prefix + path, "", deviceId);
+            request.Method = method;
+            request.RequestUri = new Uri($"{request.RequestUri}&{query}", UriKind.Relative);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
+        Assert.True(forwarded.Count > 0, string.Join(Environment.NewLine, diagnostics));
+        Assert.Equal("Provider Title", PlaybackBody(AssertForwarded(forwarded, "/Sessions/Playing")).GetProperty("Item").GetProperty("Name").GetString());
+        Assert.Equal(25000000, PlaybackBody(AssertForwarded(forwarded, "/Sessions/Playing/Progress")).GetProperty("PositionTicks").GetInt64());
+        Assert.Equal(37500000, PlaybackBody(AssertForwarded(forwarded, "/Sessions/Playing/Stopped")).GetProperty("PositionTicks").GetInt64());
+    }
+
     [Fact]
     public async Task JellyfinExternalPlayback_MetadataMissUsesSafeGenericItemInsteadOfClientMetadata()
     {

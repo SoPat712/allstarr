@@ -14,10 +14,12 @@ public partial class JellyfinController
     [HttpGet("Items/Filters2", Order = 1)]
     [HttpGet("Genres", Order = 1)]
     [HttpGet("Studios", Order = 1)]
+    [HttpGet("Years", Order = 1)]
     public Task<IActionResult> GetConstrainedMusicBrowse() =>
         ProxyConstrainedMusicQueryAsync("IncludeItemTypes", JellyfinMusicEndpointPolicy.DefaultMusicItemTypes);
 
     [HttpGet("Items/Suggestions", Order = 1)]
+    [HttpGet("Users/{userId}/Suggestions", Order = 1)]
     public Task<IActionResult> GetConstrainedMusicSuggestions() =>
         ProxyConstrainedMusicQueryAsync("Type", JellyfinMusicEndpointPolicy.DefaultMusicItemTypes);
 
@@ -41,7 +43,7 @@ public partial class JellyfinController
         var endpoint = BuildCurrentEndpoint();
         var (body, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
         if (statusCode == StatusCodes.Status403Forbidden &&
-            Request.Path.Value?.Equals("/Library/MediaFolders", StringComparison.OrdinalIgnoreCase) == true)
+            Request.Path.Value?.TrimEnd('/').Equals("/Library/MediaFolders", StringComparison.OrdinalIgnoreCase) == true)
         {
             body?.Dispose();
             (body, statusCode) = await _proxyService.GetJsonAsync(
@@ -95,6 +97,10 @@ public partial class JellyfinController
             ? JellyfinMusicEndpointPolicy.IsMusicLibraryFolder(type, collectionType)
             : string.Equals(collectionType, "music", StringComparison.OrdinalIgnoreCase);
     }
+
+    // The one part of the configuration a listener's app reads. The rest stays closed.
+    [HttpGet("System/Configuration/encoding")]
+    public Task<IActionResult> GetEncodingConfiguration() => RelayCurrentRequestAsync("System/Configuration/encoding");
 
     [HttpGet("Items/Root", Order = 1)]
     public async Task<IActionResult> GetMusicLibraryRoot()

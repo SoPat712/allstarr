@@ -1583,12 +1583,10 @@ if [[ -n "$album_id" ]]; then
 fi
 
 for denied_path in \
-    "/Videos/security-probe/stream" \
+    "/Videos/security-probe/AdditionalParts" \
     "/Movies/Recommendations" \
-    "/Shows/NextUp" \
     "/LiveTv/Channels" \
     "/Channels" \
-    "/SyncPlay/List" \
     "/Plugins" \
     "/ScheduledTasks" \
     "/System/Logs" \
@@ -1597,19 +1595,16 @@ for denied_path in \
     "/Users/New" \
     "/api/admin/providers/status" \
     "/Notifications" \
-    "/Branding/Configuration" \
-    "/Items/Latest?IncludeItemTypes=Movie,Audio" \
-    "/Items/Suggestions?Type=Audio,Movie" \
-    "/Genres?IncludeItemTypes=Audio,Series" \
-    "/Search/Hints?IncludeItemTypes=Movie&SearchTerm=test"; do
+    "/Items/Suggestions?Type=Audio,Movie"; do
     check_code "deny ${denied_path%%\?*}" "403" GET "$ALLSTARR_BASE$denied_path"
 done
-check_code "deny generic item deletion" "403" DELETE "$ALLSTARR_BASE/Items/allstarr-security-probe"
+check_code "unknown item deletion" "404" DELETE "$ALLSTARR_BASE/Items/allstarr-security-probe"
+check_code "plugin address is unknown" "404" GET "$ALLSTARR_BASE/Example.Plugin/Settings"
 check_code "deny lyric upload" "403" POST "$ALLSTARR_BASE/Audio/$media_id/Lyrics"
 check_code "deny lyric deletion" "403" DELETE "$ALLSTARR_BASE/Audio/$media_id/Lyrics"
-check_code "deny fake item ancestors" "403" GET \
+check_code "service item has no ancestors" "200" GET \
     "$ALLSTARR_BASE/Items/ext-security-song-never-resolve/Ancestors"
-check_code "deny fake item user-data" "403" POST \
+check_code "service item user-data needs a body" "400" POST \
     "$ALLSTARR_BASE/UserItems/ext-security-song-never-resolve/UserData"
 
 measure "direct public-info" "$DIRECT_BASE/System/Info/Public"
@@ -1824,7 +1819,7 @@ if [[ -n "$external_song_id" ]]; then
         '(.Metadata | type == "object") and
          (.Lyrics | type == "array") and
          all(.Lyrics[]; (.Text | type == "string"))'
-    check_code "deny external ancestors" "403" GET \
+    check_code "external item has no ancestors" "200" GET \
         "$ALLSTARR_BASE/Items/$external_song_id/Ancestors?UserId=$best_user_id"
     if curl -fsS --max-time "$TIMEOUT_SECONDS" "${auth[@]}" \
         "$DIRECT_BASE/Users/$best_user_id/Items/$media_id" |

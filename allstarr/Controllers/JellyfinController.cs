@@ -713,9 +713,7 @@ public partial class JellyfinController : ControllerBase
         [FromQuery] string? fields = null,
         [FromQuery] string? userId = null)
     {
-        var (isExternal, _, resourceType, _) = _localLibraryService.ParseExternalId(id);
-        return JellyfinMusicEndpointPolicy.IsSynthesizedPlaylistId(id) ||
-               isExternal && resourceType != "artist"
+        return JellyfinMusicEndpointPolicy.IsSynthesizedPlaylistId(id)
             ? Task.FromResult<IActionResult>(StatusCode(StatusCodes.Status403Forbidden))
             : GetInstantMix(id, limit, fields, userId);
     }

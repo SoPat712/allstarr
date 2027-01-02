@@ -181,6 +181,8 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("/Items/ext-deezer-artist-1/ThemeSongs?userId=user-1", """{"Items":[],"TotalRecordCount":0,"StartIndex":0,"OwnerId":"ext-deezer-artist-1"}""")]
     [InlineData("/Users/user-1/Items/ext-deezer-song-1/Intros?x=1", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
     [InlineData("/Users/user-1/Items/ext-deezer-song-1/SpecialFeatures?x=1", "[]")]
+    [InlineData("/MediaSegments/ext-deezer-song-1?includeSegmentTypes=Intro", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/Audio/ext-deezer-song-1/RemoteSearch/Lyrics?x=1", "[]")]
     public async Task ItemOutsideTheLibrary_HasNoExtrasRatherThanARefusal(string path, string expected)
     {
         var asked = new ConcurrentQueue<string>();
@@ -212,6 +214,23 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(0, part.Value.GetProperty("Items").GetArrayLength());
             Assert.Equal("ext-deezer-album-1", part.Value.GetProperty("OwnerId").GetString());
         });
+    }
+
+    [Fact]
+    public async Task LookingAtAServiceSong_IsNotSentToJellyfin()
+    {
+        var asked = new ConcurrentQueue<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            asked.Enqueue(request.RequestUri!.AbsolutePath);
+            return Json(200, AppUser);
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsync($"/Sessions/Viewing?itemId=ext-deezer-song-1&{AppKey}", null);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.DoesNotContain("/Sessions/Viewing", asked);
     }
 
     [Theory]
@@ -301,6 +320,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("/Branding/Configuration", HttpStatusCode.OK)]
     [InlineData("/Branding/Css", HttpStatusCode.OK)]
     [InlineData("/System/Configuration/Branding", HttpStatusCode.Forbidden)]
+    [InlineData("/System/Configuration", HttpStatusCode.Forbidden)]
     public async Task Branding_IsReadableBeforeSignIn(string path, HttpStatusCode expected)
     {
         using var factory = new ProtocolFactory("Jellyfin", request =>
@@ -311,6 +331,61 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync(path);
 
         Assert.Equal(expected, response.StatusCode);
+    }
+
+    // Kodi and Jellify look for a server plugin this way and read only a 404 as "not installed".
+    [Theory]
+    [InlineData("/Jellyfin.Plugin.KodiSyncQueue/GetPluginSettings")]
+    [InlineData("/BetterJellify/Info")]
+    public async Task AnAddressAllstarrDoesNotHave_IsNotFound(string path)
+    {
+        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath == "/Users/Me"
+            ? Json(200, AppUser) : throw new InvalidOperationException($"Unexpected upstream request: {request.RequestUri}"));
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"{path}?{AppKey}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    // mpv-shim and JellyCon play everything from Videos. Jellyfin sends a song's file from both addresses.
+    [Theory]
+    [InlineData("Audio", "stream?static=true", "/Audio/native-item/stream")]
+    [InlineData("Audio", "stream.mp3?static=true", "/Audio/native-item/stream.mp3")]
+    [InlineData("Audio", "master.m3u8?audioCodec=aac", "/Audio/native-item/master.m3u8")]
+    [InlineData("Movie", "stream?static=true", null)]
+    public async Task ASongAskedForAsAVideo_PlaysAndAFilmDoesNot(string itemType, string address, string? expected)
+    {
+        var played = new ConcurrentQueue<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/Users/Me") return Json(200, AppUser);
+            if (path == "/Items") return Json(200, $$"""{"Items":[{"Id":"native-item","Type":"{{itemType}}"}],"TotalRecordCount":1,"StartIndex":0}""");
+            played.Enqueue(path);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"/Videos/native-item/{address}&{AppKey}");
+
+        Assert.Equal(expected == null ? HttpStatusCode.Forbidden : HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected == null ? [] : [expected], played);
+    }
+
+    // Kodi reads this one before it starts a song and doesn't play it when that is refused.
+    [Fact]
+    public async Task EncodingSettings_AreReadableLikeAtJellyfin()
+    {
+        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath switch
+        {
+            "/Users/Me" => Json(200, AppUser),
+            "/System/Configuration/encoding" => Json(200, """{"EnableSubtitleExtraction":true}"""),
+            _ => throw new InvalidOperationException($"Unexpected upstream request: {request.RequestUri}")
+        });
+        using var client = factory.CreateClient();
+
+        Assert.Contains("EnableSubtitleExtraction", await client.GetStringAsync($"/System/Configuration/encoding?{AppKey}"));
     }
 
     [Theory]

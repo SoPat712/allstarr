@@ -268,6 +268,24 @@ public sealed class ProtocolSupportMatrixTests
         }
     }
 
+    // An app takes a 404 to mean that the server doesn't have such an address at all.
+    [Theory]
+    [InlineData("10.11.11")]
+    [InlineData("12.0.0")]
+    public void JellyfinOpenApi_ClosedOperationsAreRefusedNotReportedMissing(string version)
+    {
+        using var openApi = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            RepositoryFiles.Root, "apis", "specifications", "jellyfin", $"openapi-{version}.json")));
+        foreach (var operation in ReadOperations(openApi.RootElement))
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Method = operation.Method;
+            context.Request.Path = Regex.Replace(operation.Path, "\\{[^}]+\\}", "fixture-id");
+            Assert.True(JellyfinMusicEndpointPolicy.Evaluate(context.Request).RefusalStatus == StatusCodes.Status403Forbidden,
+                $"{operation.Method} {operation.Path}");
+        }
+    }
+
     [Fact]
     public void JellyfinOpenApi_10_11EveryOperationMatchesReviewedMusicOnlyPolicy()
     {

@@ -16,6 +16,9 @@ public sealed record JellyfinEndpointDecision(
     string Reason)
 {
     public bool Allowed => Access != JellyfinEndpointAccess.Denied;
+
+    /// <summary>What a refusal answers: 403 for what Allstarr keeps closed, 404 for an address it doesn't have.</summary>
+    public int RefusalStatus { get; init; } = StatusCodes.Status403Forbidden;
 }
 
 // The public proxy is music-only and denies every route not explicitly classified.
@@ -31,6 +34,8 @@ public static class JellyfinMusicEndpointPolicy
         "Playlist",
         "MusicGenre"
     };
+
+    private static readonly HashSet<string> MixRoutes = new(StringComparer.OrdinalIgnoreCase) { "Items", "Albums", "Songs", "Artists" };
 
     private static readonly string[] AlwaysDeniedPrefixes =
     {
@@ -60,6 +65,16 @@ public static class JellyfinMusicEndpointPolicy
         "users/new"
     };
 
+    // Where the addresses of Jellyfin's own API start, apart from the closed areas above.
+    private static readonly HashSet<string> JellyfinAreas = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "albums", "artists", "audio", "auth", "backup", "clientlog", "devices", "displaypreferences", "environment",
+        "fallbackfont", "genres", "getutctime", "items", "libraries", "library", "livestreams", "localization",
+        "mediasegments", "musicgenres", "packages", "playback", "playingitems", "playlists", "providers", "quickconnect",
+        "repositories", "search", "sessions", "songs", "studios", "system", "tmdb", "userfavoriteitems", "userimage",
+        "useritems", "userplayeditems", "users", "userviews", "years"
+    };
+
     public static JellyfinEndpointDecision Evaluate(HttpRequest request)
     {
         var path = Normalize(request.Path.Value);
@@ -82,6 +97,12 @@ public static class JellyfinMusicEndpointPolicy
 
         if ((HttpMethods.IsGet(method) || HttpMethods.IsHead(method)) && IsPublicBranding(path))
             return Control("The web app reads the sign-in page's note and styles before anyone signs in.");
+
+        if (HttpMethods.IsDelete(method) && path.Equals("videos/activeencodings", StringComparison.OrdinalIgnoreCase))
+            return Control("An app tells Jellyfin that it is done with a transcode.");
+
+        if (HttpMethods.IsGet(method) && path.Equals("system/configuration/encoding", StringComparison.OrdinalIgnoreCase))
+            return Control("Kodi reads it before it starts a song, and Jellyfin shows it to every listener.");
 
         if (AlwaysDeniedPrefixes.Any(prefix => MatchesPrefix(path, prefix)))
         {
@@ -121,7 +142,7 @@ public static class JellyfinMusicEndpointPolicy
 
         if (IsPlaylistItemRoute(method, path))
         {
-            return RequiresPlaylist("Updating or deleting a library item is permitted only when it is a playlist.");
+            return RequiresPlaylist("A library item and its picture can only be changed or deleted when it is a playlist.");
         }
 
         if (IsMusicItemRoute(method, path))
@@ -134,7 +155,23 @@ public static class JellyfinMusicEndpointPolicy
             return Music("The generic route is explicitly constrained to music item types.");
         }
 
-        return Deny("The route is not part of the supported music-only Jellyfin surface.");
+        // Apps look for a server plugin by asking for its address and take a 404 to mean it isn't there. Kodi gives up on
+        // its whole sync after any other refusal.
+        return Deny("The route is not part of the supported music-only Jellyfin surface.") with
+        { RefusalStatus = JellyfinAreas.Contains(segments[0]) ? StatusCodes.Status403Forbidden : StatusCodes.Status404NotFound };
+    }
+
+    /// <summary>
+    /// The audio address of a song asked for as a video, which is how mpv-shim and JellyCon play everything. Jellyfin sends
+    /// the same file from both. The item itself is checked afterwards, so a film stays refused.
+    /// </summary>
+    public static string? SongAddress(string? path)
+    {
+        var segments = Normalize(path).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length >= 3 && segments[0].Equals("videos", StringComparison.OrdinalIgnoreCase) &&
+               segments[2].ToLowerInvariant() is var part &&
+               (part is "stream" or "master.m3u8" or "main.m3u8" or "hls" or "hls1" || part.StartsWith("stream.", StringComparison.Ordinal))
+            ? "/Audio/" + string.Join('/', segments[1..]) : null;
     }
 
     /// <summary>The operator's sign-in note, styles and splash picture, which Jellyfin shows to everyone.</summary>
@@ -167,6 +204,12 @@ public static class JellyfinMusicEndpointPolicy
         "ancestors", "collections", "externalidinfos", "intros", "localtrailers", "specialfeatures", "thememedia", "themesongs", "themevideos"
     };
 
+    // The ones an older app reads under Users/{user}/Items/{item}.
+    private static readonly HashSet<string> OlderItemExtras = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "intros", "localtrailers", "specialfeatures"
+    };
+
     /// <summary>
     /// The item whose extras an app reads for its page (the folders above it, theme music, collections it is in), when
     /// the item isn't in the library. Such an item has none, and Jellyfin says so with an empty list, never a refusal.
@@ -175,11 +218,22 @@ public static class JellyfinMusicEndpointPolicy
     {
         if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)) return null;
         var segments = Normalize(request.Path.Value).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (IsMediaSegments(segments) || IsLyricsSearch(segments))
+            return IsSynthesizedMusicItemId(segments[1]) ? segments[1] : null;
         var item = segments.Length == 3 && segments[0].Equals("items", StringComparison.OrdinalIgnoreCase) ? segments[1]
             : segments.Length == 5 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
               segments[2].Equals("items", StringComparison.OrdinalIgnoreCase) ? segments[3] : null;
         return item != null && ItemExtras.Contains(segments[^1]) && IsSynthesizedMusicItemId(item) ? item : null;
     }
+
+    // Where a song's intro or outro can be skipped. Newer apps ask before every play.
+    private static bool IsMediaSegments(string[] segments) =>
+        segments.Length == 2 && segments[0].Equals("mediasegments", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsLyricsSearch(string[] segments) =>
+        segments.Length == 4 && segments[0].Equals("audio", StringComparison.OrdinalIgnoreCase) &&
+        segments[2].Equals("remotesearch", StringComparison.OrdinalIgnoreCase) &&
+        segments[3].Equals("lyrics", StringComparison.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> OtherMediaTypes = new(StringComparer.OrdinalIgnoreCase) { "Video", "Photo", "Book" };
 
@@ -190,7 +244,7 @@ public static class JellyfinMusicEndpointPolicy
     private static bool ListsByKind(string path) =>
         IsUserItems(path) || IsUserSearchHints(path) || IsUserItemList(path, "latest") || IsUserItemList(path, "resume") ||
         path.ToLowerInvariant() is "items" or "items/latest" or "items/filters" or "items/filters2" or "useritems/resume" or
-            "search/hints" or "genres" or "studios";
+            "search/hints" or "genres" or "studios" or "years";
 
     private static bool IsUserItemList(string path, string name)
     {
@@ -282,6 +336,12 @@ public static class JellyfinMusicEndpointPolicy
         var isRead = isGet || HttpMethods.IsHead(method);
         var isSong = IsSynthesizedSongId(itemId);
 
+        // Jellyfin looks at the item, not at the address: an album's mix is the same under Items, Albums, Songs and Artists.
+        if (isGet && segments.Length == 3 && MixRoutes.Contains(segments[0]) &&
+            (segments[2].Equals("similar", StringComparison.OrdinalIgnoreCase) ||
+             segments[2].Equals("instantmix", StringComparison.OrdinalIgnoreCase)))
+            return isSong || IsSynthesizedArtistId(itemId) || IsSynthesizedAlbumId(itemId);
+
         if (segments[0].Equals("items", StringComparison.OrdinalIgnoreCase))
         {
             if (segments.Length == 2) return isRead || HttpMethods.IsDelete(method) && IsSynthesizedPlaylistId(itemId);
@@ -292,12 +352,7 @@ public static class JellyfinMusicEndpointPolicy
                 return isSong && isRead && segments.Length == 3;
             if (segments[2].Equals("playbackinfo", StringComparison.OrdinalIgnoreCase))
                 return isSong && (isGet || HttpMethods.IsPost(method)) && segments.Length == 3;
-            if (!isGet || segments.Length != 3) return false;
-            // Jellyfin Web asks for the mix of an album or artist here, other apps under Albums and Artists.
-            if (segments[2].Equals("similar", StringComparison.OrdinalIgnoreCase) ||
-                segments[2].Equals("instantmix", StringComparison.OrdinalIgnoreCase))
-                return isSong || IsSynthesizedArtistId(itemId) || IsSynthesizedAlbumId(itemId);
-            return isSong && segments[2].Equals("lyrics", StringComparison.OrdinalIgnoreCase);
+            return isSong && isGet && segments.Length == 3 && segments[2].Equals("lyrics", StringComparison.OrdinalIgnoreCase);
         }
 
         if (segments[0].Equals("audio", StringComparison.OrdinalIgnoreCase) && segments.Length == 5 &&
@@ -312,41 +367,25 @@ public static class JellyfinMusicEndpointPolicy
             return isSong && (segments[2].StartsWith("stream", StringComparison.OrdinalIgnoreCase)
                 ? isRead
                 : segments[2].Equals("universal", StringComparison.OrdinalIgnoreCase) ||
-                  segments[2].Equals("main.m3u8", StringComparison.OrdinalIgnoreCase)
+                  segments[2].Equals("main.m3u8", StringComparison.OrdinalIgnoreCase) ||
+                  segments[2].Equals("master.m3u8", StringComparison.OrdinalIgnoreCase)
                     ? isRead
                     : segments[2].Equals("lyrics", StringComparison.OrdinalIgnoreCase) && isGet);
         }
 
-        if (segments[0].Equals("songs", StringComparison.OrdinalIgnoreCase))
-        {
-            return isSong && isGet && segments.Length == 3 &&
-                   (segments[2].Equals("instantmix", StringComparison.OrdinalIgnoreCase) ||
-                    segments[2].Equals("similar", StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (segments[0].Equals("albums", StringComparison.OrdinalIgnoreCase))
-        {
-            return IsSynthesizedAlbumId(itemId) && isGet && segments.Length == 3 &&
-                   (segments[2].Equals("instantmix", StringComparison.OrdinalIgnoreCase) ||
-                    segments[2].Equals("similar", StringComparison.OrdinalIgnoreCase));
-        }
-
         if (segments[0].Equals("artists", StringComparison.OrdinalIgnoreCase))
-        {
-            return IsSynthesizedArtistId(itemId) && isGet &&
-                   (segments.Length == 2 ||
-                    segments.Length == 3 &&
-                    (segments[2].Equals("instantmix", StringComparison.OrdinalIgnoreCase) ||
-                     segments[2].Equals("similar", StringComparison.OrdinalIgnoreCase)));
-        }
+            return IsSynthesizedArtistId(itemId) && isGet && segments.Length == 2;
 
         if (segments.Length == 4 &&
             segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
             segments[2].Equals("items", StringComparison.OrdinalIgnoreCase))
             return isRead;
 
-        if (isGet && segments[^1].Equals("userdata", StringComparison.OrdinalIgnoreCase))
-            return IsUserItemAction(segments);
+        if (OlderPlaybackReport(segments) != null) return isSong;
+
+        if (segments[^1].Equals("userdata", StringComparison.OrdinalIgnoreCase))
+            return IsUserItemAction(segments) &&
+                   (isGet || HttpMethods.IsPost(method) && itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase));
 
         return itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase) &&
                (HttpMethods.IsPost(method) || HttpMethods.IsDelete(method)) &&
@@ -422,8 +461,8 @@ public static class JellyfinMusicEndpointPolicy
              path.Equals("system/info/public", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("system/endpoint", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("getutctime", StringComparison.OrdinalIgnoreCase) ||
-             // Jellyfin Web's playback settings page fills its language lists from this before it can save.
-             path.Equals("localization/cultures", StringComparison.OrdinalIgnoreCase) ||
+             // Settings pages fill their language and country lists from these before they can save.
+             MatchesPrefix(path, "localization") ||
              path.Equals("users/me", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("users/public", StringComparison.OrdinalIgnoreCase) ||
              IsUserProfile(path) ||
@@ -444,8 +483,9 @@ public static class JellyfinMusicEndpointPolicy
              path.Equals("playback/bitratetest", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("library/mediafolders", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("userviews", StringComparison.OrdinalIgnoreCase) ||
-             IsLegacyUserViews(path) ||
+             IsUserList(path, "views") ||
              path.Equals("userviews/groupingoptions", StringComparison.OrdinalIgnoreCase) ||
+             IsUserList(path, "groupingoptions") ||
              path.Equals("items/root", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("items/counts", StringComparison.OrdinalIgnoreCase)))
         {
@@ -454,6 +494,11 @@ public static class JellyfinMusicEndpointPolicy
 
         if ((HttpMethods.IsGet(method) || HttpMethods.IsPost(method)) &&
             MatchesPrefix(path, "displaypreferences")) return true;
+
+        // A listener's own settings, which Jellyfin lets nobody else change.
+        if (HttpMethods.IsPost(method) &&
+            (path.Equals("users/configuration", StringComparison.OrdinalIgnoreCase) || IsUserList(path, "configuration")))
+            return true;
 
         if (HttpMethods.IsPost(method) &&
             (path.Equals("users/authenticatebyname", StringComparison.OrdinalIgnoreCase) ||
@@ -558,6 +603,12 @@ public static class JellyfinMusicEndpointPolicy
               segments[2].Equals("images", StringComparison.OrdinalIgnoreCase))))
             return true;
 
+        if (isRead && segments.Length == 2 && segments[0].Equals("years", StringComparison.OrdinalIgnoreCase)) return true;
+
+        if (isRead && segments[0].Equals("studios", StringComparison.OrdinalIgnoreCase) &&
+            (segments.Length == 2 || segments.Length is 4 or 5 && segments[2].Equals("images", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
         if (isRead && segments.Length == 3 &&
             segments[0].Equals("providers", StringComparison.OrdinalIgnoreCase) &&
             segments[1].Equals("lyrics", StringComparison.OrdinalIgnoreCase))
@@ -615,14 +666,8 @@ public static class JellyfinMusicEndpointPolicy
 
         if (segments[0].Equals("audio", StringComparison.OrdinalIgnoreCase)) return isRead;
 
-        if (segments[0].Equals("playingitems", StringComparison.OrdinalIgnoreCase))
-        {
-            return segments.Length == 2 &&
-                   (HttpMethods.IsPost(method) || HttpMethods.IsDelete(method)) ||
-                   segments.Length == 3 &&
-                   HttpMethods.IsPost(method) &&
-                   segments[2].Equals("progress", StringComparison.OrdinalIgnoreCase);
-        }
+        if (OlderPlaybackReport(segments) is { } report)
+            return report.Length == 2 ? HttpMethods.IsPost(method) || HttpMethods.IsDelete(method) : HttpMethods.IsPost(method);
 
         if (segments[0].Equals("items", StringComparison.OrdinalIgnoreCase) &&
             !ReservedItemsSegment(segments[1]) &&
@@ -637,12 +682,15 @@ public static class JellyfinMusicEndpointPolicy
             !segments[3].Equals("latest", StringComparison.OrdinalIgnoreCase) &&
             !segments[3].Equals("resume", StringComparison.OrdinalIgnoreCase)) return true;
 
-        // The older user-scoped form of UserItems/{id}/Rating and UserItems/{id}/UserData.
+        if (isRead && IsMediaSegments(segments)) return true;
+
+        // The older user-scoped forms of UserItems/{id}/Rating, UserItems/{id}/UserData and Items/{id}/Intros.
         if (segments.Length == 5 &&
             segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
             segments[2].Equals("items", StringComparison.OrdinalIgnoreCase) &&
             (segments[4].Equals("rating", StringComparison.OrdinalIgnoreCase) ||
-             segments[4].Equals("userdata", StringComparison.OrdinalIgnoreCase))) return true;
+             segments[4].Equals("userdata", StringComparison.OrdinalIgnoreCase) ||
+             isRead && OlderItemExtras.Contains(segments[4]))) return true;
 
         if (segments.Length == 4 &&
             segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
@@ -658,11 +706,24 @@ public static class JellyfinMusicEndpointPolicy
                 segments[0].Equals("useritems", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// The <c>PlayingItems/{item}</c> or <c>PlayingItems/{item}/Progress</c> an older app reports its plays to, without
+    /// the <c>Users/{user}</c> some put before it.
+    /// </summary>
+    private static string[]? OlderPlaybackReport(string[] segments)
+    {
+        if (segments.Length > 2 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase)) segments = segments[2..];
+        return segments.Length is 2 or 3 && segments[0].Equals("playingitems", StringComparison.OrdinalIgnoreCase) &&
+               (segments.Length == 2 || segments[2].Equals("progress", StringComparison.OrdinalIgnoreCase)) ? segments : null;
+    }
+
     private static bool IsPlaylistItemRoute(string method, string path)
     {
         if (!HttpMethods.IsPost(method) && !HttpMethods.IsDelete(method)) return false;
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return segments.Length == 2 &&
+        return (segments.Length == 2 || segments.Length is 4 or 5 &&
+                segments[2].Equals("images", StringComparison.OrdinalIgnoreCase) &&
+                segments[3].Equals("primary", StringComparison.OrdinalIgnoreCase)) &&
                segments[0].Equals("items", StringComparison.OrdinalIgnoreCase) &&
                !ReservedItemsSegment(segments[1]);
     }
@@ -676,7 +737,8 @@ public static class JellyfinMusicEndpointPolicy
         if (segments[0].Equals("items", StringComparison.OrdinalIgnoreCase) &&
             !ReservedItemsSegment(segments[1])) return segments[1];
         if (segments[0].Equals("audio", StringComparison.OrdinalIgnoreCase)) return segments[1];
-        if (segments[0].Equals("playingitems", StringComparison.OrdinalIgnoreCase)) return segments[1];
+        if (OlderPlaybackReport(segments) is { } report) return report[1];
+        if (IsMediaSegments(segments)) return segments[1];
         if (segments.Length >= 4 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
             segments[2].Equals("items", StringComparison.OrdinalIgnoreCase)) return segments[3];
         if (segments.Length >= 4 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
@@ -731,9 +793,10 @@ public static class JellyfinMusicEndpointPolicy
                                path.Equals("items/filters", StringComparison.OrdinalIgnoreCase) ||
                                path.Equals("items/filters2", StringComparison.OrdinalIgnoreCase) ||
                                path.Equals("genres", StringComparison.OrdinalIgnoreCase) ||
-                               path.Equals("studios", StringComparison.OrdinalIgnoreCase);
+                               path.Equals("studios", StringComparison.OrdinalIgnoreCase) ||
+                               path.Equals("years", StringComparison.OrdinalIgnoreCase);
         var isResume = path.Equals("useritems/resume", StringComparison.OrdinalIgnoreCase) || IsUserItemList(path, "resume");
-        var isSuggestions = path.Equals("items/suggestions", StringComparison.OrdinalIgnoreCase);
+        var isSuggestions = path.Equals("items/suggestions", StringComparison.OrdinalIgnoreCase) || IsUserList(path, "suggestions");
         if (!isItems && !isHints && !usesIncludeTypes && !isSuggestions && !isResume) return false;
 
         if (isItems)
@@ -789,12 +852,13 @@ public static class JellyfinMusicEndpointPolicy
                segments[0].Equals("users", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsLegacyUserViews(string path)
+    // Users/{user}/{name}, as older apps write UserViews and Items/Suggestions.
+    private static bool IsUserList(string path, string name)
     {
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         return segments.Length == 3 &&
                segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
-               segments[2].Equals("views", StringComparison.OrdinalIgnoreCase);
+               segments[2].Equals(name, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsSpecificGenre(string path)

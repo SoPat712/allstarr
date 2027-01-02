@@ -86,6 +86,40 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
+    [InlineData("/UserItems/")]
+    [InlineData("/Users/user-1/Items/")]
+    public async Task UserData_AServiceSongTakesHeartRatingAndPlayInOneRequest(string prefix)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var storage = new TestDbContextFactory(database.Options);
+        await SeedFavoriteViewsAsync(storage, "jellyfin");
+        using var factory = HeartFactory("Jellyfin", storage, HeartGateway().Object);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Emby-Authorization", "MediaBrowser Client=\"Finamp\", DeviceId=\"fixture\", Token=\"fixture\"");
+        foreach (var (body, favorite, rating, played) in new[]
+        {
+            ("""{"IsFavorite":true,"Rating":8,"Played":true}""", true, 8, true),
+            ("""{"IsFavorite":false}""", false, 8, true),
+            ("""{"Played":false,"Likes":false}""", false, 2, false)
+        })
+        {
+            using var response = await client.PostAsync($"{prefix}{HeartSong}/UserData?ApiKey=fixture", new StringContent(body, null, "application/json"));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            using var read = JsonDocument.Parse(await client.GetStringAsync($"{prefix}{HeartSong}/UserData?ApiKey=fixture"));
+            foreach (var data in new[] { answer.RootElement, read.RootElement })
+            {
+                Assert.Equal(favorite, data.GetProperty("IsFavorite").GetBoolean());
+                Assert.Equal(rating, data.GetProperty("Rating").GetInt32());
+                Assert.Equal(played, data.GetProperty("Played").GetBoolean());
+            }
+        }
+
+        using var broken = await client.PostAsync($"{prefix}{HeartSong}/UserData?ApiKey=fixture", new StringContent("heart", null, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, broken.StatusCode);
+    }
+
+    [Theory]
     [InlineData("/UserPlayedItems/", "?UserId=user-1&ApiKey=fixture", "Finamp")]
     [InlineData("/Users/user-1/PlayedItems/", "?ApiKey=fixture", "Jellyfin Web")]
     public async Task UserData_PlayedMutationAndDetailReturnTheSameDto(string prefix, string query, string clientName)

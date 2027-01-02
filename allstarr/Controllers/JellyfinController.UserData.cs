@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Favorites;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Filters;
+using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -49,6 +51,43 @@ public partial class JellyfinController
         itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase)
             ? await ChangeProviderUserDataAsync(itemId, userId, (_, _) => Task.FromResult(true))
             : await ProxyRequest(Request.Path.Value!.TrimStart('/'));
+
+    private sealed record UserDataChange(bool? IsFavorite, bool? Played, bool? Likes, double? Rating, DateTimeOffset? LastPlayedDate);
+
+    /// <summary>The heart, rating and play of an item in one request, each left alone when the app doesn't name it.</summary>
+    [HttpPost("UserItems/{itemId}/UserData")]
+    [HttpPost("Users/{userId}/Items/{itemId}/UserData")]
+    public async Task<IActionResult> UpdateUserData(string itemId, string? userId = null)
+    {
+        var body = await ReadRequestBodyAsync();
+        UserDataChange? change;
+        try { change = JsonSerializer.Deserialize<UserDataChange>(body, JsonSerializerOptions.Web); }
+        catch (JsonException) { return BadRequest(new { error = "The user data is invalid" }); }
+        if (change == null) return BadRequest(new { error = "The user data is missing" });
+
+        if (!itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase))
+        {
+            var (result, statusCode) = await _proxyService.PostJsonAsync(
+                JellyfinItemRoutes.Current(Request.Path.Value!.TrimStart('/') + Request.QueryString.Value), body, Request.Headers);
+            if (statusCode is >= 200 and < 300 && change.IsFavorite is { } hearted)
+            {
+                NoteFavoriteChange(itemId, hearted);
+                await RecordFavoriteEventSafelyAsync(itemId, hearted ? FavoriteOperation.Favorite : FavoriteOperation.Unfavorite);
+            }
+            return HandleProxyResponse(result, statusCode);
+        }
+
+        if (change.IsFavorite is { } favorite)
+        {
+            var answer = favorite ? await MarkFavorite(itemId, userId) : await UnmarkFavorite(itemId, userId);
+            if (answer is ObjectResult { StatusCode: >= 400 }) return answer;
+        }
+        int? rating = change.Likes is { } likes ? likes ? 5 : 1 : change.Rating is { } stars ? (int)Math.Round(Math.Clamp(stars, 0, 10) / 2) : null;
+        return await ChangeProviderUserDataAsync(itemId, userId, async (state, context) =>
+            (rating == null || await state.SetRatingAsync(context, itemId, rating.Value, HttpContext.RequestAborted)) &&
+            (change.Played == null || await state.SetPlayedAsync(context, itemId, change.Played.Value,
+                change.LastPlayedDate ?? DateTimeOffset.UtcNow, HttpContext.RequestAborted)));
+    }
 
     // Changes what the listener has on a service's item and answers with all of it, like Jellyfin does.
     private async Task<IActionResult> ChangeProviderUserDataAsync(string itemId, string? userId,

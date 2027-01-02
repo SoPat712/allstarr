@@ -44,6 +44,7 @@ public sealed class EmptyMusicListingAttribute : ActionFilterAttribute
             "thememedia" => "{\"ThemeVideosResult\":" + owned + ",\"ThemeSongsResult\":" + owned + ",\"SoundtrackSongsResult\":" + owned + "}",
             "themesongs" or "themevideos" => owned,
             "collections" or "intros" => none + "}",
+            _ when path.StartsWithSegments("/MediaSegments", StringComparison.OrdinalIgnoreCase) => none + "}",
             _ => "[]"
         };
     }
@@ -58,6 +59,7 @@ public sealed class EmptyMusicListingAttribute : ActionFilterAttribute
         return value.EndsWith("/Items", StringComparison.OrdinalIgnoreCase) ||
                value.EndsWith("/Shows/NextUp", StringComparison.OrdinalIgnoreCase) ||
                value.EndsWith("/Persons", StringComparison.OrdinalIgnoreCase) ||
+               value.EndsWith("/Years", StringComparison.OrdinalIgnoreCase) ||
                value.Contains("/LiveTv/Programs", StringComparison.OrdinalIgnoreCase) ||
                value.EndsWith("Items/Resume", StringComparison.OrdinalIgnoreCase)
             ? """{{"Items":[],"TotalRecordCount":0,"StartIndex":{0}}}"""

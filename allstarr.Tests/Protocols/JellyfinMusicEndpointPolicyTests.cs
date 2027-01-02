@@ -52,6 +52,16 @@ public sealed class JellyfinMusicEndpointPolicyTests
     [InlineData("GET", "/Items/library-album/Ancestors")]
     [InlineData("GET", "/Items/library-album/ThemeMedia")]
     [InlineData("GET", "/Items/library-album/Collections")]
+    [InlineData("GET", "/Years")]
+    [InlineData("GET", "/Years/1999")]
+    [InlineData("GET", "/Studios/Sub Pop")]
+    [InlineData("GET", "/Studios/Sub Pop/Images/Primary")]
+    [InlineData("GET", "/Localization/Countries")]
+    [InlineData("GET", "/Users/user-id/Suggestions")]
+    [InlineData("GET", "/Users/user-id/GroupingOptions")]
+    [InlineData("POST", "/Users/Configuration")]
+    [InlineData("POST", "/Users/user-id/Configuration")]
+    [InlineData("GET", "/System/Configuration/encoding")]
     public void Evaluate_AllowsMusicAndRequiredClientRoutes(string method, string target)
     {
         var decision = Evaluate(method, target);
@@ -103,7 +113,11 @@ public sealed class JellyfinMusicEndpointPolicyTests
     [InlineData("POST", "/PlayingItems/local-audio-id")]
     [InlineData("POST", "/PlayingItems/local-audio-id/Progress")]
     [InlineData("DELETE", "/PlayingItems/local-audio-id")]
+    [InlineData("POST", "/Users/user-id/PlayingItems/local-audio-id/Progress")]
     [InlineData("GET", "/Audio/local-audio-id/master.m3u8")]
+    [InlineData("GET", "/MediaSegments/local-audio-id")]
+    [InlineData("GET", "/Users/user-id/Items/local-audio-id/Intros")]
+    [InlineData("GET", "/Users/user-id/Items/local-audio-id/SpecialFeatures")]
     public void Evaluate_RequiresSemanticValidationForOpaqueItemRoutes(string method, string target)
     {
         var decision = Evaluate(method, target);
@@ -179,15 +193,18 @@ public sealed class JellyfinMusicEndpointPolicyTests
     [InlineData("GET", "/Items/ext-provider-song-1/Ancestors", false)]
     [InlineData("GET", "/Items/ext-provider-song-1/Images", false)]
     [InlineData("GET", "/Items/ext-provider-song-1/RemoteImages", false)]
-    [InlineData("POST", "/UserItems/ext-provider-song-1/UserData", false)]
+    [InlineData("POST", "/UserItems/ext-provider-song-1/UserData", true)]
     [InlineData("POST", "/UserPlayedItems/ext-provider-song-1", true)]
     [InlineData("POST", "/UserItems/ext-provider-song-1/Rating", true)]
     [InlineData("DELETE", "/Users/user-1/Items/ext-provider-album-1/Rating", true)]
     [InlineData("GET", "/UserItems/ext-provider-song-1/Rating", false)]
     [InlineData("GET", "/UserItems/ext-provider-song-1/UserData", true)]
     [InlineData("GET", "/Users/user-1/Items/ext-provider-song-1/UserData", true)]
-    [InlineData("POST", "/Users/user-1/Items/ext-provider-song-1/UserData", false)]
-    [InlineData("POST", "/PlayingItems/ext-provider-song-1", false)]
+    [InlineData("POST", "/Users/user-1/Items/ext-provider-song-1/UserData", true)]
+    [InlineData("POST", "/PlayingItems/ext-provider-song-1", true)]
+    [InlineData("POST", "/Users/user-1/PlayingItems/ext-provider-song-1/Progress", true)]
+    [InlineData("DELETE", "/PlayingItems/ext-provider-song-1", true)]
+    [InlineData("POST", "/PlayingItems/ext-provider-album-1", false)]
     [InlineData("GET", "/Audio/ext-provider-song-1/main.m3u8", true)]
     [InlineData("HEAD", "/Audio/ext-provider-song-1/main.m3u8", true)]
     [InlineData("GET", "/Audio/ext-provider-song-1/hls/0123456789abcdef0123456789abcdef/init.mp4", true)]
@@ -197,7 +214,7 @@ public sealed class JellyfinMusicEndpointPolicyTests
     [InlineData("GET", "/Audio/ext-provider-song-1/hls/invalid/0.mp4", false)]
     [InlineData("POST", "/Audio/ext-provider-song-1/main.m3u8", false)]
     [InlineData("GET", "/Audio/ext-provider-album-1/main.m3u8", false)]
-    [InlineData("GET", "/Audio/ext-provider-song-1/master.m3u8", false)]
+    [InlineData("GET", "/Audio/ext-provider-song-1/master.m3u8", true)]
     public void SynthesizedMusicItems_OnlyUseImplementedClientRoutes(
         string method,
         string target,
@@ -222,6 +239,8 @@ public sealed class JellyfinMusicEndpointPolicyTests
     [InlineData("GET", "/Artists/ext-provider-artist-1/Images/Primary/0", false)]
     [InlineData("GET", "/Albums/ext-provider-album-1/InstantMix", true)]
     [InlineData("GET", "/Albums/ext-provider-album-1/Similar", true)]
+    [InlineData("GET", "/Albums/ext-provider-song-1/InstantMix", true)]
+    [InlineData("GET", "/Songs/ext-provider-artist-1/Similar", true)]
     [InlineData("GET", "/Songs/ext-provider-song-1/InstantMix", true)]
     [InlineData("GET", "/MusicGenres/ext-provider-genre-1/InstantMix", false)]
     public void SynthesizedTypedResources_NeverLeakIntoNativeRoutes(

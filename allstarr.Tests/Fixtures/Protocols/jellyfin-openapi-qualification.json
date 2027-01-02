@@ -21,13 +21,16 @@
       "GetBrandingCss",
       "GetBrandingCss_2",
       "GetBrandingOptions",
+      "GetCountries",
       "GetCultures",
       "GetCurrentUser",
       "GetDisplayPreferences",
       "GetEndpointInfo",
       "GetGroupingOptions",
       "GetItemCounts",
+      "GetLocalizationOptions",
       "GetMediaFolders",
+      "GetParentalRatings",
       "GetPingSystem",
       "GetPublicSystemInfo",
       "GetPublicUsers",
@@ -58,7 +61,8 @@
       "SendMessageCommand",
       "SendPlaystateCommand",
       "SendSystemCommand",
-      "UpdateDisplayPreferences"
+      "UpdateDisplayPreferences",
+      "UpdateUserConfiguration"
     ],
     "Music": [
       "AddItemToPlaylist",
@@ -95,13 +99,20 @@
       "GetSearchHints",
       "GetSimilarAlbums",
       "GetSimilarArtists",
+      "GetStudio",
+      "GetStudioImage",
+      "GetStudioImageByIndex",
       "GetStudios",
       "GetSuggestions",
+      "GetYear",
+      "GetYears",
       "HeadArtistImage",
       "HeadGenreImage",
       "HeadGenreImageByIndex",
       "HeadMusicGenreImage",
       "HeadMusicGenreImageByIndex",
+      "HeadStudioImage",
+      "HeadStudioImageByIndex",
       "MoveItem",
       "RemoveItemFromPlaylist",
       "RemoveUserFromPlaylist",
@@ -124,6 +135,7 @@
       "GetItemImage2",
       "GetItemImageByIndex",
       "GetItemImageInfos",
+      "GetItemSegments",
       "GetItemUserData",
       "GetLocalTrailers",
       "GetLyrics",
@@ -159,20 +171,20 @@
   "synthesizedDeniedOperations": [
     "GetItemImageInfos",
     "GetRemoteImageProviders",
-    "GetRemoteImages",
-    "SearchRemoteLyrics",
-    "UpdateItemUserData"
+    "GetRemoteImages"
   ],
   "synthesizedEmptyOperations": [
     "GetAncestors",
     "GetExternalIdInfos",
     "GetIntros",
     "GetItemCollections",
+    "GetItemSegments",
     "GetLocalTrailers",
     "GetSpecialFeatures",
     "GetThemeMedia",
     "GetThemeSongs",
-    "GetThemeVideos"
+    "GetThemeVideos",
+    "SearchRemoteLyrics"
   ],
   "synthesizedTypedOperations": {
     "supported": [

@@ -1,6 +1,7 @@
 using allstarr.Core.Caching;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using allstarr.Core.Identity;
@@ -72,13 +73,15 @@ public partial class JellyfinController
 
     // A failed report is still answered 204: it must not interrupt playback in the app.
     [HttpPost("Sessions/Playing")]
+    [HttpPost("PlayingItems/{itemId}")]
+    [HttpPost("Users/{userId}/PlayingItems/{itemId}")]
     [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.PlaybackReport)]
     public async Task<IActionResult> ReportPlaybackStart()
     {
         var receipt = _sessionManager.CapturePlaybackReport();
         try
         {
-            var body = await ReadRequestBodyAsync();
+            var body = await ReadPlaybackReportAsync();
             _logger.LogDebug("📻 Playback START reported");
 
             using var doc = JsonDocument.Parse(body);
@@ -231,13 +234,15 @@ public partial class JellyfinController
     }
 
     [HttpPost("Sessions/Playing/Progress")]
+    [HttpPost("PlayingItems/{itemId}/Progress")]
+    [HttpPost("Users/{userId}/PlayingItems/{itemId}/Progress")]
     [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.PlaybackReport)]
     public async Task<IActionResult> ReportPlaybackProgress()
     {
         var receipt = _sessionManager.CapturePlaybackReport();
         try
         {
-            var body = await ReadRequestBodyAsync();
+            var body = await ReadPlaybackReportAsync();
             using var doc = JsonDocument.Parse(body);
             var report = ParsePlaybackReport(doc.RootElement, receipt);
             if (await SuppressSyntheticProviderPlaybackAsync(report.ItemId, report.Session)) return NoContent();
@@ -530,13 +535,15 @@ public partial class JellyfinController
     }
 
     [HttpPost("Sessions/Playing/Stopped")]
+    [HttpDelete("PlayingItems/{itemId}")]
+    [HttpDelete("Users/{userId}/PlayingItems/{itemId}")]
     [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.PlaybackReport)]
     public async Task<IActionResult> ReportPlaybackStopped()
     {
         var receipt = _sessionManager.CapturePlaybackReport();
         try
         {
-            var body = await ReadRequestBodyAsync();
+            var body = await ReadPlaybackReportAsync();
             _logger.LogInformation("⏹️ Playback STOPPED reported");
             _logger.LogDebug("📤 Sending playback stop body ({BodyLength} bytes)", body.Length);
 
@@ -725,6 +732,9 @@ public partial class JellyfinController
     {
         if (string.IsNullOrEmpty(path) && HttpMethods.IsGet(Request.Method))
             return await ReadPlaybackSessionsAsync();
+        // Jellyfin fails on an item it doesn't have, and nobody reads what an app has open.
+        if ("Viewing".Equals(path, StringComparison.OrdinalIgnoreCase) &&
+            JellyfinMusicEndpointPolicy.IsSynthesizedMusicItemId(Request.Query["itemId"].ToString())) return NoContent();
         return await RelayCurrentRequestAsync(string.IsNullOrEmpty(path) ? "Sessions" : $"Sessions/{path}");
     }
 
@@ -775,6 +785,20 @@ public partial class JellyfinController
         var body = await reader.ReadToEndAsync();
         Request.Body.Position = 0;
         return body;
+    }
+
+    // Older apps name the song in the address (PlayingItems/{itemId}) and send the rest in the query.
+    private async Task<string> ReadPlaybackReportAsync()
+    {
+        if (RouteData.Values["itemId"] is not string itemId) return await ReadRequestBodyAsync();
+        var report = new JsonObject { ["ItemId"] = itemId };
+        foreach (var name in new[] { "MediaSourceId", "PlaySessionId", "PlayMethod", "RepeatMode" })
+            if (Request.Query[name].ToString() is { Length: > 0 } text) report[name] = text;
+        foreach (var name in new[] { "PositionTicks", "VolumeLevel" })
+            if (long.TryParse(Request.Query[name], NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)) report[name] = number;
+        foreach (var name in new[] { "CanSeek", "IsPaused", "IsMuted" })
+            if (bool.TryParse(Request.Query[name], out var flag)) report[name] = flag;
+        return report.ToJsonString();
     }
 
     private PlaybackReport ParsePlaybackReport(JsonElement payload, JellyfinSessionManager.PlaybackReportReceipt receipt)

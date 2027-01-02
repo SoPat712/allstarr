@@ -2267,7 +2267,6 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("/Artists/InstantMix?id=ext-deezer-album-42&api_key=fixture-key")]
     [InlineData("/MusicGenres/InstantMix?id=ext-deezer-song-42&api_key=fixture-key")]
     [InlineData("/Artists/InstantMix?id=allstarr-vpl-0198a537719c7ea89e5a17e1f2f963f0&api_key=fixture-key")]
     [InlineData("/MusicGenres/InstantMix?id=allstarr-vpl-0198a537719c7ea89e5a17e1f2f963f0&api_key=fixture-key")]
@@ -3392,6 +3391,37 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Single(observed);
         Assert.Equal("/Users/Me?ApiKey=fixture-key", observed[0].PathAndQuery);
+    }
+
+    // Finamp and Feishin let somebody choose a playlist's cover. An album's own picture belongs to the library's files.
+    [Theory]
+    [InlineData("POST", "Playlist", HttpStatusCode.NoContent)]
+    [InlineData("DELETE", "Playlist", HttpStatusCode.NoContent)]
+    [InlineData("POST", "MusicAlbum", HttpStatusCode.Forbidden)]
+    [InlineData("DELETE", "MusicAlbum", HttpStatusCode.Forbidden)]
+    public async Task JellyfinItemPicture_ChangesOnlyOnPlaylists(string method, string itemType, HttpStatusCode expected)
+    {
+        var changes = new List<ObservedRequest>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"user-1","Name":"Fixture User"}""");
+            if (request.Method == HttpMethod.Get)
+                return Json(200, $$"""{"Items":[{"Id":"item-1","Type":"{{itemType}}"}],"TotalRecordCount":1,"StartIndex":0}""");
+            changes.Add(Observe(request));
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        });
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), "/Items/item-1/Images/Primary?api_key=fixture-key")
+        { Content = method == "POST" ? new StringContent("Zml4dHVyZQ==", new System.Net.Http.Headers.MediaTypeHeaderValue("image/png")) : null };
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.Forbidden) { Assert.Empty(changes); return; }
+        var change = Assert.Single(changes);
+        Assert.Equal(method, change.Method);
+        Assert.Equal("/Items/item-1/Images/Primary?ApiKey=fixture-key", change.PathAndQuery);
+        if (method == "POST") Assert.Equal("Zml4dHVyZQ==", change.Body);
     }
 
     [Theory]

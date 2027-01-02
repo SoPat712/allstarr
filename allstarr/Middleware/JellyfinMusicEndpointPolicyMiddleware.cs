@@ -126,7 +126,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
             return;
         }
 
-        await DenyAsync(context, decision.Reason);
+        await DenyAsync(context, decision.Reason, decision.RefusalStatus);
     }
 
     private async Task<ItemTypeCacheEntry> GetItemTypeAsync(
@@ -194,7 +194,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         return token == null ? null : new HeaderDictionary { ["X-Emby-Token"] = token };
     }
 
-    private async Task DenyAsync(HttpContext context, string reason)
+    private async Task DenyAsync(HttpContext context, string reason, int status = StatusCodes.Status403Forbidden)
     {
         // Opening the media server's own web app through Allstarr asks for dozens of scripts, styles, fonts and icons,
         // each refused here by design; they are debug detail. A refused API route stays a warning.
@@ -205,7 +205,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
             context.Request.Path.Value,
             reason);
 
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        context.Response.StatusCode = status;
         context.Response.ContentType = "application/json";
         await JsonSerializer.SerializeAsync(context.Response.Body, new
         {

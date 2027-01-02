@@ -49,6 +49,9 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(source.GetProperty("SupportsTranscoding").GetBoolean());
         Assert.False(source.TryGetProperty("TranscodingUrl", out _));
         Assert.Equal(container, source.GetProperty("Container").GetString());
+        // Jellyfin's Android TV app plays nothing that says it comes from somewhere else.
+        Assert.Equal("File", source.GetProperty("Protocol").GetString());
+        Assert.False(source.GetProperty("IsRemote").GetBoolean());
         var audio = Assert.Single(source.GetProperty("MediaStreams").EnumerateArray(),
             stream => stream.GetProperty("Type").GetString() == "Audio");
         Assert.Equal(codec, audio.GetProperty("Codec").GetString());

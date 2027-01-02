@@ -69,8 +69,9 @@ internal static class JellyfinAudioDeliveryShape
             source["TranscodingContainer"] = media.Container;
             source["TranscodingSubProtocol"] = decision.Hls ? "hls" : "http";
         }
+        // Protocol stays "File", as for a library song: "Http" means the song lives on another server, and Jellyfin's Android
+        // TV app then doesn't play it.
         source["Path"] = url;
-        source["Protocol"] = "Http";
 
         static string? Text(long? value) => value?.ToString(CultureInfo.InvariantCulture);
     }
