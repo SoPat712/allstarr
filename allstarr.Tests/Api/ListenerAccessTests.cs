@@ -26,6 +26,7 @@ public sealed class ListenerAccessTests
     private static readonly HashSet<string> AdministratorAddresses =
     [
         "GET audiomuse/connection",
+        "GET library-index/counts",
         "GET library-promotions/folders",
         "GET library-promotions/kept",
         "GET library-promotions/profiles/household",

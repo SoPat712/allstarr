@@ -105,6 +105,7 @@ public sealed class SupportBundleTests
     [Theory]
     [InlineData("Connecting to http://192.0.2.20:8096/Items/abc", "Connecting to http://<host>/Items/abc")]
     [InlineData("api_key=abcdef token: zzz", "api_key=<redacted> token=<redacted>")]
+    [InlineData("refresh_token=abc id_token=def X-Session-Token: ghi", "refresh_token=<redacted> id_token=<redacted> X-Session-Token=<redacted>")]
     [InlineData("Authorization: MediaBrowser Token=\"x\"", "Authorization=<redacted> Token=<redacted>")]
     [InlineData("{\"accessToken\": \"abc\", \"name\": \"x\"}", "{\"accessToken\": \"<redacted>\", \"name\": \"x\"}")]
     [InlineData("reached jellyfin.home.arpa and 10.1.2.3 for someone@example.com", "reached <host> and <address> for <email>")]

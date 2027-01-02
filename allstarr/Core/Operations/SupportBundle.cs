@@ -303,7 +303,7 @@ public static partial class SupportBundleRedaction
     [GeneratedRegex(@"^[a-z0-9][a-z0-9._-]{0,99}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ReferencePattern();
 
-    [GeneratedRegex(@"\b(token|access_token|password|passwd|secret|cookie|authorization|api[_-]?key|apikey|arl|client_secret|session|sig|signature|[tsp])\s*[=:]\s*""?[^\s,;&""'<>]+""?",
+    [GeneratedRegex(@"\b(\w*(?:token|password|passwd|secret|access_code)|cookie|authorization|api[_-]?key|arl|session|sig|signature|[tsp])\s*[=:]\s*""?[^\s,;&""'<>]+""?",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CredentialPattern();
 

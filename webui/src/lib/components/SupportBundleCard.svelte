@@ -108,7 +108,7 @@
       </ul>
       <footer class="bundle-footer">
         <small>Prepared {supportDate(preview.createdAt)} · {bundleSize(preview.totalBytes)} before compression</small>
-        <Button href={supportBundle.downloadUrl} download="">
+        <Button href={supportBundle.downloadUrl()} download="">
           <Download size={16} aria-hidden="true" />Download zip
         </Button>
       </footer>

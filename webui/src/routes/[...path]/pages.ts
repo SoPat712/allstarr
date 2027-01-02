@@ -103,7 +103,7 @@ export function routeFor(path: string, administrator: boolean): string {
 /** Whether a page is for administrators only. */
 export const administratorsOnly = (route: string) =>
   (route.startsWith("/settings/") &&
-    !/^\/settings\/(listening|appearance|adding|playback|preferences|alerts|adding-to-library)$/.test(route)) ||
+    !/^\/settings\/(listening|appearance|adding|playback|preferences|alerts|adding-to-library|credits)$/.test(route)) ||
   librarySections.some(item => !item.everyone && route === `/library/${item.id}`);
 
 export function destinationFor(route: string, administrator: boolean): Destination {
