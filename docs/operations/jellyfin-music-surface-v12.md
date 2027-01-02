@@ -55,13 +55,15 @@ Allstarr upgrades the client connection.
 | --- | --- | --- |
 | Browse and search | `Items`, user `Items`, `Search/Hints`, `Artists`, `Albums`, `Songs`, `Genres`, `MusicGenres` | Untyped, nonrecursive root requests return native music library and playlist folders. Other untyped generic requests are constrained to music kinds. Search interleaves local and enabled provider results; a search that asks for playlists beside music lists the playlists after them. |
 | Recommendations | `Items/Latest`, `Items/Suggestions`, `UserItems/Resume`, instant mixes, similar items | Generic queries are constrained to music/audio. Opaque item routes require a verified music item. |
-| Library discovery | `Library/MediaFolders`, `UserViews`, `Items/Root`, `Items/Counts`, `Items/Filters*` | Views and folders are filtered to the configured/detected music libraries and Jellyfin's playlists folder, which apps show as the Playlists tile. Non-music counts are zeroed. |
+| Library discovery | `Library/MediaFolders`, `UserViews`, `Items/Root`, `Items/Counts`, `Items/Filters*`, `Years`, `Studios` | Views and folders are filtered to the configured/detected music libraries and Jellyfin's playlists folder, which apps show as the Playlists tile. Non-music counts are zeroed. |
 | Metadata and art | item detail, music item images, ancestors, collections, external IDs, remote images | Local opaque IDs are type-checked before proxying. External resources are synthesized by Allstarr. |
 | Lyrics | audio/item lyrics and lyric-provider routes | Uses the provider-agnostic lyric orchestration path for external music. |
 | Playlists | playlist read/write, item ordering, membership, sharing, instant mix, native deletion | Injected playlists are intercepted. Hybrid links resolve a target through the viewer’s backend read and edit permissions; pure virtual/provider-only links are read-only. Service-token writes to existing targets first verify that the viewer can edit the playlist. |
-| Playback | `PlaybackInfo`, `Audio/.../stream`, universal audio, item file/download, bitrate test | Local audio is proxied. External playback info and stream URLs are synthesized by Allstarr. |
-| User listening state | favorite, played, and item user-data routes | Permitted only after the referenced item is verified as music. |
-| Client lifecycle | authentication, quick connect, capabilities, playback start/progress/stop/ping, logout, profile image, display preferences | Authenticated session enumeration and remote-control commands are relayed too; Jellyfin enforces its session permissions. |
+| Playlist cover | `Items/{playlistId}/Images/Primary` (set and delete) | Sent on for a verified native playlist. Jellyfin itself lets only administrators change pictures. |
+| Playback | `PlaybackInfo`, `Audio/.../stream`, universal audio, HLS playlists, item file/download, bitrate test | Local audio is proxied. External playback info and stream URLs are synthesized by Allstarr, and its HLS playlists hold AAC in MP4 whatever codec or segment type the address names. `Videos/{id}/stream` and the playlists under `Videos` are read as the same song's `Audio` routes, since mpv-shim and JellyCon play songs from there. |
+| Skip markers | `MediaSegments/{id}` | Proxied for library songs, an empty list for songs from a service. |
+| User listening state | favorite, rating, played, and item user-data routes | Permitted only after the referenced item is verified as music. |
+| Client lifecycle | authentication, quick connect, capabilities, playback start/progress/stop/ping, the older `PlayingItems` reports, ending a transcode, logout, profile image, display preferences, the listener's own settings, `System/Configuration/encoding` (read) | Authenticated session enumeration and remote-control commands are relayed too; Jellyfin enforces its session permissions. Kodi reads the encoding settings before it starts a song, and Jellyfin shows them to every listener. |
 
 Jellyfin's anonymous bootstrap contract is preserved for public server info,
 public users and user images, GET/POST ping, UTC time, Quick Connect
@@ -90,51 +92,59 @@ counts. Similar albums no longer ask `Artists/AlbumArtists`: the library's album
 artists are the ones credited on its albums, which the album listing already
 carries, and an ambiguous name is searched with `Items` for the `MusicArtist`
 type. The HLS playlist of a service song that is in the listener's library
-is built by Allstarr from the copy's plain stream, since Jellyfin 12 serves no
-audio playlists. A client's requests keep the route the client chose, except
+is built by Allstarr from the copy's plain stream, since the Jellyfin 12 API no
+longer lists audio playlists. A client's requests keep the route the client chose, except
 that an older user-scoped route is sent in its Jellyfin 12 shape (see
 [supported Jellyfin versions](#supported-jellyfin-versions)).
 
 ## Explicitly excluded
 
-- Video, movies, shows, episodes, trailers, people, live TV, channels, and
-  music videos.
+- Video, movies, shows, episodes, trailers, live TV, channels, and music videos.
+  Asked for a list of people, Allstarr answers with an empty one, so an app's
+  search page still finishes.
 - SyncPlay.
 - Plugin, scheduled-task, startup, branding-change, notification, library-structure,
-  system configuration/log/restart/shutdown, user creation/policy, and other
-  administrative routes.
-- Item updates or deletion other than backend-verified native playlists,
-  metadata refresh, and image mutation through the public proxy.
+  system configuration (except reading the encoding settings),
+  log/restart/shutdown, user creation/policy, and other administrative routes.
+- Item updates, pictures or deletion other than for backend-verified native
+  playlists, and metadata refresh.
 - Lyric upload, deletion, and remote-result installation. Read-only local and
   provider lyric lookup remains supported.
 - Live-stream opening/closing. Allstarr's external audio sources are direct HTTP
   media sources and do not advertise `RequiresOpening`.
+- Audio without a sign-in. Jellyfin plays a song to anyone who knows its address,
+  and Volumio and the songs in Kodi's own library count on that. Allstarr asks
+  for the listener's token on every stream.
+
+These answer 403. An address that isn't part of Jellyfin's own API, such as a
+plugin's, answers 404: apps look for a plugin that way, and Kodi gives up on its
+sync after any other refusal.
 
 ## Qualification evidence
 
 `allstarr.Tests/Fixtures/Protocols/jellyfin-openapi-qualification.json` is the
 machine-readable 12.0 review record. It classifies all 364 operations:
-46 client-control, 46 music-scoped, 41 requiring a verified music item, two
-requiring a verified native playlist, and 229 denied by default. Dashboard
+50 client-control, 53 music-scoped, 42 requiring a verified music item, two
+requiring a verified native playlist, and 217 denied by default. Dashboard
 configuration APIs under `/web/ConfigurationPage(s)` remain denied even though
 static Jellyfin web bootstrap assets are public.
 
 `jellyfin-openapi-10.11-qualification.json` applies the same policy to all 388
 operations in Jellyfin 10.11.11. It records the 25 version-only operations:
-query-form artist instant mix and the old music-genre root, legacy audio HLS and
-playing-item reports are allowed with their documented checks; video HLS,
-network-share, recording, encoding-control, and other non-music operations are
-denied. In total 145 operations are allowed and 243 are denied.
+query-form artist instant mix and the old music-genre root, legacy audio HLS,
+playing-item reports and ending a transcode are allowed with their documented
+checks; video HLS, network-share, recording, and other non-music operations are
+denied. In total 158 operations are allowed and 230 are denied.
 
 The same contract separately classifies synthesized IDs. Core detail, artwork,
 playback-info, download/file, audio stream, lyrics read, similar/instant-mix,
-favorite, rating and played routes, and reading an item's user data, are handled
-by Allstarr. What Jellyfin lists beside an item
+favorite, rating and played routes, and an item's user data, are handled by
+Allstarr. What Jellyfin lists beside an item
 (ancestors, collections, theme media, theme songs and videos, intros, local
-trailers, special features and external ID types) is answered as an empty list in
-Jellyfin's shape, after the sign-in check. Editing, remote-image and writing
-generic user data are denied for synthesized IDs rather than forwarding an
-Allstarr-only identifier to Jellyfin.
+trailers, special features, skip markers and external ID types) is answered as an
+empty list in Jellyfin's shape, after the sign-in check. Editing and remote
+images are denied for synthesized IDs rather than forwarding an Allstarr-only
+identifier to Jellyfin.
 
 External and virtual playlist IDs are separately checked. Pure virtual reads
 are projected by Allstarr. Writable hybrid aliases use the same injected

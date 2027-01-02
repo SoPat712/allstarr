@@ -23,6 +23,9 @@ For your own library, an app should get the answer Jellyfin itself gives. A few 
 - A song's `SortName` starts with its disc and track number, as in Jellyfin, so an app that sorts an album by `SortName` plays it in album order.
 - An item Jellyfin doesn't know returns 404 and an expired sign-in returns 401, so an app can drop a deleted song or ask you to sign in again.
 - Opening a library or folder without a type filter lists one level, like Jellyfin's folder view.
+- An HLS playlist of a service song holds AAC in MP4, whichever codec the app named, since every HLS player handles that.
+- mpv-shim and JellyCon ask for songs under `Videos`. That works for songs, and a film is refused.
+- An app has to send its sign-in with every song. Volumio's Jellyfin plugin doesn't, and neither do songs synced into Kodi's own library, so those don't play through Allstarr. Songs started from the Kodi add-on's own menus do.
 - A browser app hosted at another address, such as Feishin's web version, can connect without extra setup: the music port answers any origin, as Jellyfin does by default, and never allows cookies or other browser credentials. To allow only some addresses, list them in **Settings → Apps → Websites that may use the API**. The dashboard port and `/allstarr` client API don't get this default.
 - Older sign-in headers (`X-Emby-Token`, `X-Emby-Authorization`, `X-MediaBrowser-Token`) and `api_key` in the address keep working even on Jellyfin 12, which no longer accepts them itself.
 
