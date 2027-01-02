@@ -269,6 +269,28 @@ public sealed partial class EncryptedSecretStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OldVersionsAndRemovedSecretsAreDeleted()
+    {
+        var store = CreateStore();
+        var access = new SecretAccessContext(_userId, "deezer.account");
+        var info = await store.StoreAsync(_userId, access.Purpose, Encoding.UTF8.GetBytes("secret-1"));
+        for (var change = 2; change <= 5; change++)
+            await store.StoreAsync(_userId, access.Purpose, Encoding.UTF8.GetBytes($"secret-{change}"), info.Id);
+
+        var kept = await VersionsAsync();
+        Assert.Equal([4, 5], kept);
+        using (var lease = await store.OpenAsync(info.Id, access)) Assert.Equal("secret-5", lease.ReadUtf8());
+        await store.RevokeAsync(info.Id, access);
+        Assert.Empty(await VersionsAsync());
+
+        async Task<int[]> VersionsAsync()
+        {
+            await using var context = await _factory.CreateDbContextAsync();
+            return await context.SecretVersions.Select(item => item.Version).Order().ToArrayAsync();
+        }
+    }
+
+    [Fact]
     public async Task RotateAll_ReencryptsEveryActiveReferenceAndIsIdempotent()
     {
         var store = CreateStore();

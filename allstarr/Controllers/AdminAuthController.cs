@@ -447,6 +447,7 @@ public sealed class AdminAuthController : ControllerBase
 
     [HttpPost("playlist-consent")]
     [EnableRateLimiting(AdminSignInRateLimiting.PolicyName)]
+    [RequestSizeLimit(allstarr.Middleware.RequestBodyLimits.SignIn)]
     public async Task<IActionResult> GrantPlaylistConsent([FromBody] PlaylistConsentRequest request,
         CancellationToken cancellationToken)
     {

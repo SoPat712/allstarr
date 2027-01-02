@@ -249,6 +249,21 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         Assert.IsType<OkObjectResult>(await listener.ReplaceSecret(account.Id, new() { Secret = elsewhere.RootElement }));
     }
 
+    [Theory]
+    [InlineData("listenbrainz", """{"token":"t","base_url":"http://192.168.20.10/1/"}""")]
+    [InlineData("koito", """{"token":"t","baseUrl":"https://example.org/1/","base_url":"http://192.168.20.10/1/"}""")]
+    [InlineData("koito", """{"token":"t","baseUrl":"https://example.org/1/","baseUrl":"http://192.168.20.10/1/"}""")]
+    [InlineData("koito", """{"token":"t","baseUrl":"https://169.254.10.20/1/"}""")]
+    public async Task AnAddressAtHomeIsFoundHoweverItIsSpelled(string provider, string secret)
+    {
+        using var body = JsonDocument.Parse(secret);
+
+        var refused = Assert.IsType<BadRequestObjectResult>(await Controller(Session(_userId))
+            .Create(new() { ProviderId = provider, Secret = body.RootElement }));
+
+        Assert.Contains("This address is on the home network", JsonSerializer.Serialize(refused.Value));
+    }
+
     private async Task AllowHostsAsync(params string[] hosts)
     {
         await using var db = await _factory.CreateDbContextAsync();

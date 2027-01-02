@@ -1,4 +1,5 @@
 using allstarr.Core.Operations;
+using allstarr.Core.Providers;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -10,13 +11,12 @@ public static class ListenBrainzServiceEndpoint
     private static readonly Uri DefaultBaseUri = new("https://api.listenbrainz.org/1/");
     public static bool IsCompatibleTarget(string providerId) => providerId is "listenbrainz" or "multi-scrobbler" or "koito";
 
+    // Everybody reads the address through the same list, so the one that is checked is the one that is used.
     public static Uri FromSecret(JsonElement secret, string providerId = "listenbrainz") =>
-        Parse(secret.EnumerateObject().FirstOrDefault(x => x.Name.Equals("baseUrl", StringComparison.OrdinalIgnoreCase)).Value is
-        { ValueKind: JsonValueKind.String } value ? value.GetString() : null, providerId);
+        FromSecret(ProviderAccountSecretValues.Read(secret), providerId);
 
     public static Uri FromSecret(IReadOnlyDictionary<string, string>? secret, string providerId = "listenbrainz") =>
-        Parse(secret?.FirstOrDefault(item =>
-            string.Equals(item.Key, "baseUrl", StringComparison.OrdinalIgnoreCase)).Value, providerId);
+        Parse(ProviderAccountSecretValues.Find(secret, "baseUrl"), providerId);
 
     public static Uri Route(Uri baseUri, string relativePath) => new(baseUri, relativePath.TrimStart('/'));
 
@@ -31,7 +31,8 @@ public static class ListenBrainzServiceEndpoint
     }
 
     /// <summary>Whether the address is one at home. Plain HTTP is only accepted for those.</summary>
-    public static bool IsAtHome(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || IsPrivateHttpHost(uri.Host);
+    public static bool IsAtHome(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || IsPrivateHttpHost(uri.Host) ||
+        IPAddress.TryParse(uri.Host.Trim('[', ']'), out var address) && !OutboundRequestGuard.IsPublicRoutableIp(address);
 
     private static bool IsPrivateHttpHost(string host)
     {

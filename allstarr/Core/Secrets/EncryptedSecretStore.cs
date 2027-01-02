@@ -188,6 +188,7 @@ public sealed partial class EncryptedSecretStore
                 AuthenticationTag = encrypted.Tag,
                 CreatedAt = now
             };
+            await DropVersionsBeforeAsync(context, reference.Id, reference.ActiveVersion, cancellationToken);
             context.SecretVersions.Add(version);
             reference.ActiveVersion = nextVersion;
             reference.UpdatedAt = now;
@@ -390,6 +391,7 @@ public sealed partial class EncryptedSecretStore
                 AssociatedData(reference, current.Version));
             var now = _clock.UtcNow;
             current.RetiredAt = now;
+            await DropVersionsBeforeAsync(context, reference.Id, current.Version, cancellationToken);
             reference.UserId = userId;
             reference.ActiveVersion++;
             reference.UpdatedAt = now;
@@ -506,8 +508,15 @@ public sealed partial class EncryptedSecretStore
         EnsureOwnerMatch(reference, access);
         reference.RevokedAt ??= _clock.UtcNow;
         reference.UpdatedAt = _clock.UtcNow;
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
+        await context.SecretVersions.Where(item => item.SecretReferenceId == reference.Id).ExecuteDeleteAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
+
+    // Only the version before the newest stays, for somebody who is reading it at this moment.
+    private static Task DropVersionsBeforeAsync(AllstarrDbContext context, Guid referenceId, int version, CancellationToken token) =>
+        context.SecretVersions.Where(item => item.SecretReferenceId == referenceId && item.Version < version).ExecuteDeleteAsync(token);
 
     private static void EnsureOwnerMatch(
         SecretReferenceRecord reference,

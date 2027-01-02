@@ -26,6 +26,8 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed partial class ProviderAccountsController : ControllerBase
 {
+    private const int MaximumListenerAccounts = 100;
+
     private readonly IDbContextFactory<AllstarrDbContext> _contextFactory;
     private readonly EncryptedSecretStore _secretStore;
     private readonly IApplicationCache _cache;
@@ -166,6 +168,13 @@ public sealed partial class ProviderAccountsController : ControllerBase
         if (scopeValidationError != null)
         {
             return BadRequest(new { error = scopeValidationError });
+        }
+
+        if (!session.IsAdministrator)
+        {
+            await using var saved = await _contextFactory.CreateDbContextAsync(cancellationToken);
+            if (await saved.ProviderAccounts.CountAsync(item => item.OwnerUserId == session.AllstarrUserId, cancellationToken) >= MaximumListenerAccounts)
+                return BadRequest(new { error = "You have as many accounts as Allstarr keeps for one person. Remove one you don't use first." });
         }
 
         if (request.Secret is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } supplied &&

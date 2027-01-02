@@ -22,10 +22,15 @@ public static class ProviderAccountSecretValues
     public static IReadOnlyDictionary<string, string> Parse(ReadOnlyMemory<byte> credential)
     {
         using var document = JsonDocument.Parse(credential);
-        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        return Read(document.RootElement);
+    }
+
+    public static IReadOnlyDictionary<string, string> Read(JsonElement credential)
+    {
+        if (credential.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("Provider account credentials must be a JSON object.");
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var property in document.RootElement.EnumerateObject())
+        foreach (var property in credential.EnumerateObject())
         {
             var name = Name(property.Name);
             var value = property.Value.ValueKind switch
