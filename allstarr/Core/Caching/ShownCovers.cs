@@ -31,6 +31,13 @@ internal sealed class ShownCovers(IApplicationCache? stored)
             recent.Set((kind, provider, externalId), cover!, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = KeptFor });
     }
 
+    /// <summary>A song's row can name an album of another service, whose own cover was never read. The song's is the same picture.</summary>
+    public void RememberAlbumOf(string provider, string albumId, string? songCover)
+    {
+        if (!recent.TryGetValue((ProviderResourceKind.Album, provider, albumId), out _))
+            Remember(ProviderResourceKind.Album, provider, albumId, songCover);
+    }
+
     public async Task KeepSongAsync(string provider, string externalId, string? cover)
     {
         if (AddressOf(cover) == null) return;

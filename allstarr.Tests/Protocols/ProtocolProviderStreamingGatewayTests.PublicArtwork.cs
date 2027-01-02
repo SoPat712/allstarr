@@ -186,7 +186,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var identities = new Mock<ITrackIdentityService>();
         identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ProviderActorContext actor, string id, CancellationToken _) => actor == context.Actor && id == $"ext-{provider}-song-shown"
-                ? [new Song { Id = "ext-other-song-known", Title = "Shown", Artist = "Artist", ExternalProvider = provider, ExternalId = "shown", CoverArtUrl = cover }] : []);
+                ? [new Song { Id = "ext-other-song-known", Title = "Shown", Artist = "Artist", ExternalProvider = provider, ExternalId = "shown", AlbumId = "ext-elsewhere-album-7", CoverArtUrl = cover }] : []);
         var capability = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
         capability.SetupGet(item => item.ProviderId).Returns("private");
         capability.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
@@ -207,6 +207,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(cover, (await gateway.GetPublicArtworkUriAsync(provider, ProviderResourceKind.Track, "shown"))?.AbsoluteUri);
         // The song's row in the app may carry the id it is known by now.
         Assert.Equal(cover, (await gateway.GetPublicArtworkUriAsync("other", ProviderResourceKind.Track, "known"))?.AbsoluteUri);
+        // Its album can be another service's, and apps show the album's cover beside the song.
+        Assert.Equal(cover, (await gateway.GetPublicArtworkUriAsync("elsewhere", ProviderResourceKind.Album, "7"))?.AbsoluteUri);
         Assert.Null(await gateway.GetPublicArtworkUriAsync(provider, ProviderResourceKind.Track, "never-shown"));
         // A mix's cover is drawn from these songs again after a restart.
         Assert.Equal(cover, (await Gateway().GetPublicArtworkUriAsync(provider, ProviderResourceKind.Track, "shown"))?.AbsoluteUri);

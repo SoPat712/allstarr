@@ -248,8 +248,13 @@ public sealed partial class ProtocolProviderGateway
             foreach (var album in albums ?? [])
                 RememberShownCover(ProviderResourceKind.Album, album.Id, album.ExternalProvider, album.CoverArtUrl);
             foreach (var song in songs)
+            {
                 if (RememberShownCover(ProviderResourceKind.Track, song.Id, song.ExternalProvider, song.CoverArtUrl) is { } recording)
                     await shownCovers.KeepSongAsync("allstarr", recording, song.CoverArtUrl);
+                if (!ProviderArtworkFallback.IsFallback(song.ExternalProvider, song.CoverArtUrl, "song") && song.AlbumId is { } albumId &&
+                    LocalLibraryService.ParseExternalResource(albumId) is { isExternal: true, type: "album", provider: { } provider, externalId: { } album })
+                    shownCovers.RememberAlbumOf(NormalizeProvider(provider), album, song.CoverArtUrl);
+            }
         }
         catch (Exception error) { logger?.LogDebug("Could not retain shown artwork ({ErrorType})", error.GetType().Name); }
     }

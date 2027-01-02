@@ -33,6 +33,7 @@
 - Your own songs show everyone on them in apps built for Allstarr. Many files only name the main artist, so "Stan" was just Eminem. Now Dido is there too when one of your services says so. Your files stay as they are, and Jellyfin and Subsonic apps still show what your media server has.
 - Songs your media server can't open show up in **Library → Damaged**. When Jellyfin isn't allowed to read a file, the song just didn't play, and only the log said why. If a service has the song too, it plays from there instead.
 - Jellyfin apps can rate songs, albums and artists from a service. The rating was refused before.
+- Covers of albums from a service show up right away in apps that load pictures without signing in, like most Jellyfin apps do. Some stayed empty until you had opened the album once.
 - Albums from a service have an added date in Subsonic apps, the day they came out.
 - The dashboard comes back by itself after a restart, or when your media server was away. It waited for you to press **Try again**, and a page that was open could stay on "Reconnecting".
 - Subsonic apps get artist pictures through Allstarr. Navidrome links to them at its own address, so an app that only reaches Allstarr, from outside your home for example, showed none.
