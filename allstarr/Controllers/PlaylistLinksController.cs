@@ -1099,6 +1099,7 @@ public sealed partial class PlaylistLinksController(
                 return Conflict(new { error = "A one-time import cannot have an update schedule." });
             if (!TryScheduleEnums(request, out var overlap, out var misfire, out var error)) return BadRequest(new { error });
             DurableScheduleEngine.Validate(request.CronExpression, request.TimeZoneId);
+            if (!session.IsAdministrator && !DurableScheduleEngine.RunsAtMostHourly(request.CronExpression)) return TooOften();
             await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
             var now = clock.UtcNow;
             var schedule = new JobScheduleRecord
@@ -1145,6 +1146,8 @@ public sealed partial class PlaylistLinksController(
             if (link?.ImportMode == PlaylistImportMode.OneTime)
                 return Conflict(new { error = "A one-time import cannot have an update schedule." });
             if (schedule.Revision != request.ExpectedRevision) throw new DbUpdateConcurrencyException("The schedule changed before this update.");
+            if (!session.IsAdministrator && request.CronExpression.Trim() != schedule.CronExpression &&
+                !DurableScheduleEngine.RunsAtMostHourly(request.CronExpression)) return TooOften();
             schedule.CronExpression = request.CronExpression.Trim(); schedule.TimeZoneId = request.TimeZoneId.Trim();
             schedule.OverlapPolicy = overlap; schedule.MisfirePolicy = misfire; schedule.Enabled = request.Enabled;
             schedule.NextRunAt = request.Enabled ? DurableScheduleEngine.GetNextOccurrence(request.CronExpression, request.TimeZoneId, clock.UtcNow) : null;
@@ -1153,6 +1156,9 @@ public sealed partial class PlaylistLinksController(
             return Ok(ToScheduleDto(schedule));
         });
     }
+
+    private ObjectResult TooOften() =>
+        StatusCode(403, new { error = "Only an administrator can set a playlist to update more than once an hour." });
 
     private async Task<IActionResult> Execute(Func<AdminAuthSession, Task<IActionResult>> action)
     {

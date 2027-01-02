@@ -91,6 +91,11 @@ public sealed class DurableScheduleEngine
         _ = ResolveTimeZone(timeZoneId);
     }
 
+    /// <summary>A schedule with one fixed minute can't run more than once an hour.</summary>
+    public static bool RunsAtMostHourly(string expression) =>
+        expression.Trim() is "@hourly" or "@daily" or "@midnight" or "@weekly" or "@monthly" or "@yearly" or "@annually" ||
+        expression.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) is [var minute, ..] && minute.All(char.IsAsciiDigit);
+
     public async Task<DurableScheduleTickResult> TickAsync(CancellationToken cancellationToken = default)
     {
         var now = _clock.UtcNow;

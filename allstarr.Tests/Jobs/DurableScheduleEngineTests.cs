@@ -62,6 +62,18 @@ public sealed class DurableScheduleEngineTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("0 * * * *", true)]
+    [InlineData(" 30 4 * * 1", true)]
+    [InlineData("@hourly", true)]
+    [InlineData("* * * * *", false)]
+    [InlineData("*/5 * * * *", false)]
+    [InlineData("0,30 * * * *", false)]
+    [InlineData("0-59 4 * * *", false)]
+    [InlineData("@every_minute", false)]
+    public void OnlyASingleFixedMinuteRunsAtMostHourly(string cron, bool hourly) =>
+        Assert.Equal(hourly, DurableScheduleEngine.RunsAtMostHourly(cron));
+
+    [Theory]
     [InlineData("not cron", "UTC")]
     [InlineData("0 * * * *", "Mars/Olympus_Mons")]
     public void Validation_RejectsInvalidCronOrTimezone(string cron, string zone) =>

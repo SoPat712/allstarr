@@ -152,13 +152,15 @@ public sealed class PlaylistFilesTests : IAsyncLifetime
 
         var source = new FilePlaylistCapability(_factory);
         var playlist = new ProviderExternalResourceId(PlaylistFiles.ProviderId, ProviderResourceKind.Playlist, preview.UploadId.ToString("N"));
-        var page = (await source.GetPlaylistTracksAsync(PublicContext(), new(playlist, new(1)))).RequireValue();
+        var page = (await source.GetPlaylistTracksAsync(SourceContext(_listener), new(playlist, new(1)))).RequireValue();
         Assert.Equal("Road trip", page.Playlist.Name);
         Assert.Equal(2, page.Playlist.TrackCount);
         Assert.Equal("Digital Love", Assert.Single(page.Tracks.Items).Metadata!.Title);
         Assert.NotNull(page.Tracks.NextCursor);
-        var rest = (await source.GetPlaylistTracksAsync(PublicContext(), new(playlist, new(50, page.Tracks.NextCursor)))).RequireValue();
+        var rest = (await source.GetPlaylistTracksAsync(SourceContext(_listener), new(playlist, new(50, page.Tracks.NextCursor)))).RequireValue();
         Assert.Equal(1, Assert.Single(rest.Tracks.Items).Position);
+        Assert.False((await source.GetPlaylistTracksAsync(SourceContext(Guid.CreateVersion7()), new(playlist, new()))).IsSuccess);
+        Assert.False((await source.GetPlaylistTracksAsync(SourceContext(null), new(playlist, new()))).IsSuccess);
     }
 
     [Fact]
@@ -167,7 +169,26 @@ public sealed class PlaylistFilesTests : IAsyncLifetime
         var preview = await _files.PreviewAsync(_listener, "list.txt", Text("Daft Punk - Digital Love\n"), default);
         Assert.Null(await _files.ImportAsync(Context(Guid.CreateVersion7()), preview.UploadId, null, default));
         var playlist = new ProviderExternalResourceId(PlaylistFiles.ProviderId, ProviderResourceKind.Playlist, preview.UploadId.ToString("N"));
-        Assert.False((await new FilePlaylistCapability(_factory).GetPlaylistTracksAsync(PublicContext(), new(playlist, new()))).IsSuccess);
+        Assert.False((await new FilePlaylistCapability(_factory).GetPlaylistTracksAsync(SourceContext(_listener), new(playlist, new()))).IsSuccess);
+    }
+
+    [Fact]
+    public async Task OnlyAListenersNewestPreviewsWaitToBeImported()
+    {
+        var other = Guid.CreateVersion7();
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.Users.Add(TestRows.User(other, "other", "Other"));
+            await db.SaveChangesAsync();
+        }
+        await _files.PreviewAsync(other, "other.txt", Text("Daft Punk - Digital Love\n"), default);
+        var previews = new List<Guid>();
+        for (var index = 0; index < 12; index++)
+            previews.Add((await _files.PreviewAsync(_listener, "list.txt", Text("Daft Punk - Digital Love\n"), default)).UploadId);
+
+        await using var saved = await _factory.CreateDbContextAsync();
+        Assert.Equal(previews.Skip(2).Order(), (await saved.PlaylistFileUploads.Where(item => item.OwnerUserId == _listener).Select(item => item.Id).ToArrayAsync()).Order());
+        Assert.Equal(1, await saved.PlaylistFileUploads.CountAsync(item => item.OwnerUserId == other));
     }
 
     [Fact]
@@ -189,7 +210,8 @@ public sealed class PlaylistFilesTests : IAsyncLifetime
         new AllstarrPrincipal(owner, "jellyfin", "main", "listener", "Listener", false), "file-import-test",
         DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None);
 
-    private static ProviderExecutionContext PublicContext() => new(new(ProviderActorKind.PublicRead, null), PlaylistFiles.ProviderId, null,
+    private static ProviderExecutionContext SourceContext(Guid? listener) => new(listener is { } id
+            ? new(ProviderActorKind.User, id, new("jellyfin", "main", "listener")) : new(ProviderActorKind.PublicRead, null), PlaylistFiles.ProviderId, null,
         new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true), ProviderExplicitContentPolicy.Allow, true, true, false,
             [PlaylistFiles.ProviderId]), "playlist-read", "fixture", DateTimeOffset.UtcNow.AddMinutes(1), default);
 

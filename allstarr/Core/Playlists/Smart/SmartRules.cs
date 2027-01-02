@@ -159,7 +159,9 @@ public static class SmartRules
     }
 
     private static DateTimeOffset DateValue(JsonElement value, SmartField field) =>
-        value.ValueKind == JsonValueKind.String && DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+        value.ValueKind == JsonValueKind.String && DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
+        // Some rules look at the day after.
+        date < DateOnly.MaxValue
             ? new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : throw new ArgumentException($"{field.Label} needs a date written YYYY-MM-DD.");
 

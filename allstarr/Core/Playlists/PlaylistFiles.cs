@@ -66,6 +66,7 @@ public sealed class PlaylistFiles(IDbContextFactory<AllstarrDbContext> factory, 
     public const string ProviderId = "file";
     public const int MaximumBytes = 2 * 1024 * 1024;
     private const int PreviewSongs = 50;
+    private const int WaitingPreviews = 10;
     private static readonly TimeSpan PreviewLifetime = TimeSpan.FromDays(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -89,7 +90,10 @@ public sealed class PlaylistFiles(IDbContextFactory<AllstarrDbContext> factory, 
         Store(record, read);
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         // Previews nobody imported are dropped as new ones arrive.
-        await db.PlaylistFileUploads.Where(item => item.ImportedAt == null && item.ExpiresAt < now).ExecuteDeleteAsync(cancellationToken);
+        var waiting = await db.PlaylistFileUploads.Where(item => item.OwnerUserId == owner && item.ImportedAt == null)
+            .OrderByDescending(item => item.Id).Select(item => item.Id).Skip(WaitingPreviews - 1).ToArrayAsync(cancellationToken);
+        await db.PlaylistFileUploads.Where(item => item.ImportedAt == null && (item.ExpiresAt < now || waiting.Contains(item.Id)))
+            .ExecuteDeleteAsync(cancellationToken);
         db.PlaylistFileUploads.Add(record);
         await db.SaveChangesAsync(cancellationToken);
         return Preview(record, read);
@@ -125,14 +129,14 @@ public sealed class PlaylistFiles(IDbContextFactory<AllstarrDbContext> factory, 
         return await imports.ImportAsync(context, ProviderId, uploadId.ToString("N"), null, name, PlaylistImportMode.OneTime, cancellationToken);
     }
 
-    /// <summary>An imported file's name and songs, for the playlist source; null for anything else.</summary>
+    /// <summary>The name and songs of a file this listener imported, for the playlist source; null for anything else.</summary>
     public static async Task<(string Name, IReadOnlyList<PlaylistFileRow> Rows, string Revision)?> ReadImportedAsync(
-        IDbContextFactory<AllstarrDbContext> factory, string playlistId, CancellationToken cancellationToken)
+        IDbContextFactory<AllstarrDbContext> factory, Guid? owner, string playlistId, CancellationToken cancellationToken)
     {
         if (!Guid.TryParseExact(playlistId, "N", out var id)) return null;
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var record = await db.PlaylistFileUploads.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id && item.ImportedAt != null,
-            cancellationToken);
+        var record = await db.PlaylistFileUploads.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.Id == id && item.OwnerUserId == owner && item.ImportedAt != null, cancellationToken);
         if (record == null) return null;
         return (record.Name, JsonSerializer.Deserialize<PlaylistFileRow[]>(record.RowsJson, Json) ?? [],
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(record.RowsJson))).ToLowerInvariant()[..32]);
@@ -206,7 +210,8 @@ public sealed class FilePlaylistCapability(IDbContextFactory<AllstarrDbContext> 
         ProviderPlaylistTracksRequest request)
     {
         context.RequireResourceOwner(request.PlaylistId, ProviderResourceKind.Playlist);
-        var file = await PlaylistFiles.ReadImportedAsync(factory, request.PlaylistId.Value, context.CancellationToken);
+        var file = await PlaylistFiles.ReadImportedAsync(factory, context.Actor.EffectiveUserId, request.PlaylistId.Value,
+            context.CancellationToken);
         if (file is not { } found) return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(new(ProviderErrorKind.NotFound));
         if (request.ExpectedRevision != null && request.ExpectedRevision != found.Revision)
             return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(new(ProviderErrorKind.TransientFailure));

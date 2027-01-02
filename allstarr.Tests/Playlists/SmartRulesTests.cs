@@ -38,6 +38,7 @@ public sealed class SmartRulesTests
     [InlineData("""{"all":[{"gt":{"title":"a"}}]}""", "can't use")]
     [InlineData("""{"all":[{"inTheLast":{"lastPlayed":1.5}}]}""", "whole number of days")]
     [InlineData("""{"all":[{"before":{"dateAdded":"last week"}}]}""", "YYYY-MM-DD")]
+    [InlineData("""{"all":[{"after":{"dateAdded":"9999-12-31"}}]}""", "YYYY-MM-DD")]
     [InlineData("""{"all":[{"inPlaylist":{"name":"x"}}]}""", "names a playlist")]
     [InlineData("""{"all":[{"is":{"loved":true},"isNot":{"loved":false}}]}""", "exactly one")]
     public void InvalidRulesAreRefusedWithAReasonAListenerCanAct(string rules, string reason)

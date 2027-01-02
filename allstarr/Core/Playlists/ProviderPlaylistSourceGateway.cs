@@ -193,7 +193,8 @@ public sealed class ProviderPlaylistSourceGateway(
         else
         {
             PersistenceGuard.RequirePublicPlaylistSource(registry, link.SourceProviderId);
-            actor = new ProviderActorContext(ProviderActorKind.PublicRead, null);
+            // A file belongs to the listener who imported it; every other source without an account is public.
+            if (link.SourceProviderId != PlaylistFiles.ProviderId) actor = new ProviderActorContext(ProviderActorKind.PublicRead, null);
         }
         return new(actor, link.SourceProviderId, accountContext,
             new ProviderExecutionPolicy(new ProviderQualityPolicy(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
