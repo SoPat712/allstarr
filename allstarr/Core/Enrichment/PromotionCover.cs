@@ -1,3 +1,4 @@
+using allstarr.Core.Artwork;
 using SkiaSharp;
 
 namespace allstarr.Core.Enrichment;
@@ -10,13 +11,17 @@ internal static class PromotionCover
     // Album art is never this small; a picture under it is a service's mark or a thumbnail that was saved as the cover.
     internal const int SmallestCoverSide = 300;
 
-    /// <summary>A supported picture large enough to be a cover.</summary>
+    // A cover of 6000 by 6000 pixels; the largest ones services have are smaller.
+    private const int LargestCoverPixels = 36_000_000;
+
+    /// <summary>A supported picture large enough to be a cover, and not too large to scale down.</summary>
     public static bool IsCover([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] byte[]? bytes)
     {
         if (bytes == null || !Supported(bytes)) return false;
         using var data = SKData.CreateCopy(bytes);
         using var codec = SKCodec.Create(data);
-        return codec != null && Math.Min(codec.Info.Width, codec.Info.Height) >= SmallestCoverSide;
+        return codec != null && Math.Min(codec.Info.Width, codec.Info.Height) >= SmallestCoverSide &&
+            PictureDecoder.SizeFor(codec, SmallestCoverSide, SmallestCoverSide, LargestCoverPixels) != null;
     }
 
     /// <summary>
@@ -30,11 +35,11 @@ internal static class PromotionCover
         using var data = SKData.CreateCopy(bytes);
         using var codec = SKCodec.Create(data);
         if (codec == null || Math.Max(codec.Info.Width, codec.Info.Height) <= side) return bytes;
-        using var bitmap = SKBitmap.Decode(codec);
-        if (bitmap == null) return bytes;
-        var scale = side / (double)Math.Max(bitmap.Width, bitmap.Height);
-        using var smaller = bitmap.Resize(new SKImageInfo(Math.Max(1, (int)Math.Round(bitmap.Width * scale)),
-            Math.Max(1, (int)Math.Round(bitmap.Height * scale))), new SKSamplingOptions(SKCubicResampler.Mitchell));
+        var scale = side / (double)Math.Max(codec.Info.Width, codec.Info.Height);
+        var (width, height) = (Math.Max(1, (int)Math.Round(codec.Info.Width * scale)), Math.Max(1, (int)Math.Round(codec.Info.Height * scale)));
+        if (PictureDecoder.SizeFor(codec, width, height, LargestCoverPixels) is not { } size) return bytes;
+        using var bitmap = PictureDecoder.Decode(codec, size);
+        using var smaller = bitmap?.Resize(new SKImageInfo(width, height), new SKSamplingOptions(SKCubicResampler.Mitchell));
         if (smaller == null) return bytes;
         using var image = SKImage.FromBitmap(smaller);
         using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 90);

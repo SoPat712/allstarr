@@ -11,7 +11,9 @@ public static class ImageContent
     public static string? ContentType(string? declared, ReadOnlySpan<byte> bytes)
     {
         if (declared != null)
-            return declared.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ? declared : null;
+            // An SVG is a document that can hold scripts, and no service has covers in it.
+            return declared.StartsWith("image/", StringComparison.OrdinalIgnoreCase) &&
+                !declared.StartsWith("image/svg", StringComparison.OrdinalIgnoreCase) ? declared : null;
         if (bytes.Length >= 8 && bytes[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
             return "image/png";
         if (bytes.Length >= 12 && bytes[..4].SequenceEqual("RIFF"u8) && bytes.Slice(8, 4).SequenceEqual("WEBP"u8))

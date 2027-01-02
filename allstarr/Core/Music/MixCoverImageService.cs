@@ -319,8 +319,7 @@ public sealed class MixCoverImageService
             for (var tile = 0; tile < loaded.Length; tile++)
             {
                 if (loaded[tile] is not { } picture) continue;
-                using var image = SkiaSharp.SKImage.FromEncodedData(picture);
-                if (image is not { Width: > 0, Height: > 0 })
+                if (!PictureDecoder.CanDecode(picture, MixCoverRenderer.Size, MixCoverRenderer.Size))
                 {
                     _reportFailure?.Invoke(input.Id, batch[tile], "artwork could not be decoded");
                     continue;

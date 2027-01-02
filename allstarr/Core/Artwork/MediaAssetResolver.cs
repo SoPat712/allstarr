@@ -282,13 +282,8 @@ public sealed class MediaAssetResolver(
             if (scale >= 1) return source;
             var width = Math.Max(1, (int)Math.Round(info.Value.Width * scale));
             var height = Math.Max(1, (int)Math.Round(info.Value.Height * scale));
-            // A JPEG or WebP cover decodes straight to a smaller size, so a 5000-pixel cover asked for as a thumbnail
-            // costs a sixty-fourth of the memory and can be served small although it is too large to decode whole.
-            var decoded = Enumerable.Range(1, 8).Select(eighths => codec!.GetScaledDimensions(eighths / 8f))
-                .FirstOrDefault(size => size.Width >= width && size.Height >= height, new(info.Value.Width, info.Value.Height));
-            if ((long)decoded.Width * decoded.Height > MaximumDecodedPixels) return source;
-            using var original = SKBitmap.Decode(codec, new SKImageInfo(decoded.Width, decoded.Height, info.Value.ColorType,
-                info.Value.AlphaType == SKAlphaType.Unpremul ? SKAlphaType.Premul : info.Value.AlphaType));
+            if (PictureDecoder.SizeFor(codec!, width, height) is not { } size) return source;
+            using var original = PictureDecoder.Decode(codec!, size);
             if (original == null) return source;
             using var resized = new SKBitmap(new SKImageInfo(
                 width, height, original.ColorType, original.AlphaType));

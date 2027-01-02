@@ -102,6 +102,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 Assert.Equal(size ?? 96, raster.Width);
                 Assert.Equal(size ?? 96, raster.Height);
             }
+            Assert.Contains("sandbox", response.Headers.GetValues("Content-Security-Policy").Single());
             Assert.True(response.Headers.CacheControl?.Private);
             Assert.Equal(TimeSpan.FromDays(1), response.Headers.CacheControl?.MaxAge);
             Assert.NotNull(response.Headers.ETag);

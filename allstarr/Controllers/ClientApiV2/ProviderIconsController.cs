@@ -27,6 +27,9 @@ public sealed class ProviderIconsController : ClientApiV2ControllerBase
         var etag = ImageConditionalRequestHelper.ComputeStrongETag(bytes);
         Response.Headers.ETag = etag;
         Response.Headers.CacheControl = "private, max-age=86400";
+        // An extension brings its own icon, and opened on its own an SVG could run scripts.
+        Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+        Response.Headers.XContentTypeOptions = "nosniff";
         return ImageConditionalRequestHelper.MatchesIfNoneMatch(Request.Headers, etag) ? StatusCode(304) :
             File(bytes, icon.ContentType == "image/svg+xml" ? icon.ContentType : "image/png");
     }

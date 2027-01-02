@@ -29,7 +29,7 @@ internal sealed class ProviderIconRenderer : IDisposable
 
     internal static byte[]? Render(byte[] bytes, int size, bool glyph)
     {
-        using var source = SKBitmap.Decode(bytes);
+        using var source = PictureDecoder.Decode(bytes, size, size);
         if (source == null) return null;
         using var bitmap = new SKBitmap(size, size, SKColorType.Rgba8888, SKAlphaType.Premul);
         using (var canvas = new SKCanvas(bitmap))

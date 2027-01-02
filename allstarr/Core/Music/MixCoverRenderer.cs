@@ -1,3 +1,4 @@
+using allstarr.Core.Artwork;
 using allstarr.Core.Operations;
 using System.Globalization;
 using SkiaSharp;
@@ -6,7 +7,7 @@ namespace allstarr.Core.Music;
 
 public sealed class MixCoverRenderer
 {
-    private const int Size = 600;
+    internal const int Size = 600;
 
     public static byte[] Render(MixCoverInput input)
     {
@@ -33,21 +34,19 @@ public sealed class MixCoverRenderer
     {
         using var rendering = RequestTiming.Current?.Stage("render");
         if (pictures.Count is not (1 or 4)) return null;
+        var tile = pictures.Count == 4 ? Size / 2 : Size;
         var images = new List<SKImage>(pictures.Count);
         try
         {
             foreach (var picture in pictures)
             {
-                var image = SKImage.FromEncodedData(picture);
-                if (image == null) return null;
-                // Added before the size check so the finally block also releases an empty decode.
-                images.Add(image);
-                if (image.Width < 1 || image.Height < 1) return null;
+                using var decoded = PictureDecoder.Decode(picture, tile, tile);
+                if (decoded == null) return null;
+                images.Add(SKImage.FromBitmap(decoded));
             }
             using var bitmap = new SKBitmap(Size, Size, SKColorType.Rgba8888, SKAlphaType.Premul);
             using var canvas = new SKCanvas(bitmap);
             canvas.Clear(SKColors.Black);
-            var tile = images.Count == 4 ? Size / 2 : Size;
             using var paint = new SKPaint { IsAntialias = true };
             for (var index = 0; index < images.Count; index++)
             {

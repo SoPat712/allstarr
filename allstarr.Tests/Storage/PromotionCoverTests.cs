@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
+using allstarr.Core.Artwork;
 using allstarr.Core.Enrichment;
+using allstarr.Core.Music;
 
 namespace allstarr.Tests.Storage;
 
@@ -31,6 +34,41 @@ public sealed class PromotionCoverTests
         Assert.Equal(cover, PromotionCover.IsCover(png.ToArray()));
         Assert.False(PromotionCover.IsCover(null));
         Assert.False(PromotionCover.IsCover([1, 2, 3, 4]));
+    }
+
+    [Fact]
+    public void ASmallFileThatUnpacksToAHugePictureIsNeverDecoded()
+    {
+        var picture = ClaimingToBe(30_000);
+
+        Assert.False(PromotionCover.IsCover(picture));
+        Assert.Same(picture, PromotionCover.Embedded(picture, 1200));
+        Assert.Null(PictureDecoder.Decode(picture, 300, 300));
+        Assert.False(PictureDecoder.CanDecode(picture, 300, 300));
+        Assert.Null(MixCoverRenderer.RenderCollage([picture]));
+        Assert.Null(ProviderIconRenderer.Render(picture, 64, glyph: false));
+    }
+
+    // A real PNG of one pixel with another size written into its header.
+    private static byte[] ClaimingToBe(int side)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(1, 1);
+        using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var png = encoded.ToArray();
+        BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(16), side);
+        BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(20), side);
+        // The header's checksum covers its name and its 13 bytes.
+        var checksum = 0xFFFFFFFFu;
+        foreach (var value in png.AsSpan(12, 17))
+        {
+            checksum ^= value;
+            for (var bit = 0; bit < 8; bit++) checksum = (checksum & 1) == 1 ? checksum >> 1 ^ 0xEDB88320u : checksum >> 1;
+        }
+        BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(29), ~checksum);
+        using var codec = SkiaSharp.SKCodec.Create(SkiaSharp.SKData.CreateCopy(png));
+        Assert.Equal(side, codec.Info.Width);
+        return png;
     }
 
     [Fact]

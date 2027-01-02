@@ -100,6 +100,7 @@ public class OutboundRequestGuardTests
     [Theory]
     [InlineData("image/png", new byte[] { 1, 2, 3 }, "image/png")]
     [InlineData("text/html", new byte[] { 0xFF, 0xD8, 0xFF, 0 }, null)]
+    [InlineData("image/svg+xml", new byte[] { 60, 115, 118, 103 }, null)]
     [InlineData("application/json", new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, null)]
     [InlineData(null, new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }, "image/jpeg")]
     [InlineData(null, new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0 }, "image/png")]
