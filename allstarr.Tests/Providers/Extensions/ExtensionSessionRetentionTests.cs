@@ -119,6 +119,26 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlyAFewShortRefusalsAreKept()
+    {
+        var client = await SignedInAsync();
+        _handler.Status = HttpStatusCode.TooManyRequests;
+        _handler.Body = new string('x', 1024 * 1024);
+        Dictionary<string, object> Fetch(string path) => (Dictionary<string, object>)client.SignedFetch("GET", path, null, null);
+        for (var route = 0; route < 70; route++)
+        {
+            _handler.RetryAfter = TimeSpan.FromMinutes(10 + route / 2);
+            Fetch($"/route{route}/search");
+        }
+
+        _handler.Status = HttpStatusCode.OK;
+
+        Assert.Equal(true, Fetch("/route0/search")["ok"]);
+        var held = Fetch("/route69/search");
+        Assert.Equal((429, ""), ((int)held["status"], (string)held["body"]));
+    }
+
+    [Fact]
     public async Task ASongRefusedForAMomentIsAskedForAgain_AndANewSignInStartsAfresh()
     {
         var client = await SignedInAsync();

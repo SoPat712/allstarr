@@ -9,6 +9,9 @@ internal sealed partial class ExtensionSignedSessionClient
     // A song refused for a few seconds is one too many at the same moment. The next may get through sooner, so only a
     // longer wait keeps songs from being asked for.
     private static readonly TimeSpan LongestBusyWait = TimeSpan.FromSeconds(15);
+    // A real refusal is a short message about a handful of routes, and an extension picks its own routes.
+    private const int MaximumRefusals = 64;
+    private const int MaximumRefusalLength = 16 * 1024;
     private readonly object _refusalGate = new();
     private readonly Dictionary<(string Session, string Route), (DateTimeOffset Until, SignedResponse Answer)> _refusals = [];
 
@@ -49,10 +52,12 @@ internal sealed partial class ExtensionSignedSessionClient
         budget?.RecordRefusal(wait);
         var (route, plays) = RefusalRoute(method, answer.Target);
         if (record.SessionId is not { } session || plays && wait <= LongestBusyWait) return;
+        if (answer.Response.Body.Length > MaximumRefusalLength) answer = answer with { Response = answer.Response with { Body = "" } };
         var now = _timeProvider.GetUtcNow();
         lock (_refusalGate)
         {
             foreach (var ended in _refusals.Where(item => item.Value.Until <= now).Select(item => item.Key).ToArray()) _refusals.Remove(ended);
+            if (_refusals.Count >= MaximumRefusals) _refusals.Remove(_refusals.MinBy(item => item.Value.Until).Key);
             _refusals[(session, route)] = (now + wait, answer);
         }
         if (wait > LongestBusyWait)
