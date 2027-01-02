@@ -131,7 +131,7 @@ public partial class JellyfinResponseBuilder
             },
             ["BackdropImageTags"] = new string[0],
             ["ParentLogoImageTag"] = artistId,
-            ["ImageBlurHashes"] = null,
+            ["ImageBlurHashes"] = new Dictionary<string, object>(),
             ["LocationType"] = "FileSystem",
             ["MediaType"] = "Unknown",
             ["UserData"] = UnplayedUserData($"{curatorName}-{playlist.Name}", playlist.Id),
@@ -348,7 +348,7 @@ public partial class JellyfinResponseBuilder
             },
             ["BackdropImageTags"] = new string[0],
             ["ParentLogoImageTag"] = song.AlbumId,
-            ["ImageBlurHashes"] = song.IsLocal ? new Dictionary<string, object>() : null,
+            ["ImageBlurHashes"] = new Dictionary<string, object>(),
             ["LocationType"] = "FileSystem",
             ["MediaType"] = "Audio",
             ["Path"] = download?.Path ?? $"/music/{artistName}/{albumName}/{songTitle}.flac",
@@ -643,7 +643,7 @@ public partial class JellyfinResponseBuilder
             },
             ["BackdropImageTags"] = new string[0],
             ["ParentLogoImageTag"] = album.ArtistId ?? album.Id,
-            ["ImageBlurHashes"] = album.IsLocal ? new Dictionary<string, object>() : null,
+            ["ImageBlurHashes"] = new Dictionary<string, object>(),
             ["LocationType"] = "FileSystem",
             ["MediaType"] = "Unknown",
             ["ChildCount"] = album.SongCount ?? album.Songs.Count
@@ -697,7 +697,7 @@ public partial class JellyfinResponseBuilder
                 ? new Dictionary<string, string>()
                 : new Dictionary<string, string> { ["Primary"] = artist.IsLocal ? artist.Id : ArtistArtworkCache.ImageTag(artist) },
             ["BackdropImageTags"] = new string[0],
-            ["ImageBlurHashes"] = artist.IsLocal ? new Dictionary<string, object>() : null,
+            ["ImageBlurHashes"] = new Dictionary<string, object>(),
             ["LocationType"] = "FileSystem",
             ["MediaType"] = "Unknown",
             ["AlbumCount"] = artist.AlbumCount ?? 0
@@ -740,7 +740,7 @@ public partial class JellyfinResponseBuilder
                 ["Primary"] = playlist.Id
             },
             ["BackdropImageTags"] = new string[0],
-            ["ImageBlurHashes"] = null,
+            ["ImageBlurHashes"] = new Dictionary<string, object>(),
             ["LocationType"] = "FileSystem",
             ["MediaType"] = "Audio",
             ["ProviderIds"] = new Dictionary<string, string>
@@ -804,7 +804,7 @@ public partial class JellyfinResponseBuilder
                 ["Primary"] = playlist.Id
             },
             ["BackdropImageTags"] = new string[0],
-            ["ImageBlurHashes"] = null,
+            ["ImageBlurHashes"] = new Dictionary<string, object>(),
             ["LocationType"] = "FileSystem",
             ["MediaType"] = "Unknown",
             ["ProviderIds"] = new Dictionary<string, string>

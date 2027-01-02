@@ -32,7 +32,7 @@ public sealed class JellyfinAudioShapeTests
         using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(
             AppContext.BaseDirectory, "Fixtures", "Protocols", "jellyfin-audio-shape.json")));
         var shape = fixture.RootElement.GetProperty(includeFields ? "feishin_fields" : "no_fields");
-        AssertKeys(shape.GetProperty("ItemKeys"), item.Keys, "ImageBlurHashes", "Container", "NormalizationGain", "ParentIndexNumber", "DateCreated");
+        AssertKeys(shape.GetProperty("ItemKeys"), item.Keys, "Container", "NormalizationGain", "ParentIndexNumber", "DateCreated");
         Assert.False(item.ContainsKey("NormalizationGain"));
         Assert.False(item.ContainsKey("Container"));
         Assert.Equal(ServerId, item["ServerId"]);
@@ -107,8 +107,10 @@ public sealed class JellyfinAudioShapeTests
         {
             foreach (var field in new[] { "Genres", "GenreItems", "ProviderIds" })
                 Assert.Equal(includeFields, item.ContainsKey(field));
-            foreach (var field in new[] { "BasicSyncInfo", "ImageBlurHashes", "ParentLogoItemId", "ParentBackdropItemId", "PlaylistItemId" })
+            foreach (var field in new[] { "BasicSyncInfo", "ParentLogoItemId", "ParentBackdropItemId", "PlaylistItemId" })
                 Assert.False(item.ContainsKey(field));
+            // Jellyfin sends it with every item, empty when there is nothing to show before the picture.
+            Assert.Empty(Assert.IsType<Dictionary<string, object>>(item["ImageBlurHashes"]));
         }
     }
 
