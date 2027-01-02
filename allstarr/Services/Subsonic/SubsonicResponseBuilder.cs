@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
 using System.Text.Json;
 using allstarr.Models.Domain;
@@ -61,7 +62,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 elementName == null ? null : new XElement(ns + elementName)
             )
         );
-        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
+        return Xml(doc);
     }
 
     public IActionResult CreateError(string format, int code, string message)
@@ -87,7 +88,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 )
             )
         );
-        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
+        return Xml(doc);
     }
 
     public IActionResult CreateTranscodeDecisionResponse(string format, ProviderAudioDeliveryDecision delivery)
@@ -130,12 +131,8 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
             decision.Where(pair => pair.Key != "sourceStream").Select(pair => new XAttribute(pair.Key,
                 pair.Value is bool flag ? flag ? "true" : "false" : pair.Value!)));
         if (delivery.Media != null) element.Add(new XElement(ns + "sourceStream", source.Select(pair => new XAttribute(pair.Key, pair.Value!))));
-        return new ContentResult
-        {
-            Content = new XDocument(new XElement(ns + "subsonic-response", new XAttribute("status", "ok"),
-                new XAttribute("version", SubsonicVersion), new XAttribute("openSubsonic", "true"), element)).ToString(),
-            ContentType = "application/xml"
-        };
+        return Xml(new XDocument(new XElement(ns + "subsonic-response", new XAttribute("status", "ok"),
+            new XAttribute("version", SubsonicVersion), new XAttribute("openSubsonic", "true"), element)));
     }
 
     public IActionResult CreateSongResponse(string format, Song song)
@@ -158,7 +155,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 ConvertSongToXml(song, ns)
             )
         );
-        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
+        return Xml(doc);
     }
 
     /// <summary>The classic getLyrics answer: the words as one text, with the artist and title asked for.</summary>
@@ -170,8 +167,8 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         var doc = new XDocument(new XElement(ns + "subsonic-response",
             new XAttribute("status", "ok"),
             new XAttribute("version", SubsonicVersion),
-            new XElement(ns + "lyrics", new XAttribute("artist", XmlSafe(artist)), new XAttribute("title", XmlSafe(title)), XmlSafe(text))));
-        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
+            new XElement(ns + "lyrics", new XAttribute("artist", artist), new XAttribute("title", title), text)));
+        return Xml(doc);
     }
 
     /// <summary>
@@ -253,7 +250,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
             if (enhanced) structured.Add(new XAttribute("kind", "main"));
             foreach (var line in lyrics.Lines)
             {
-                var element = new XElement(ns + "line", XmlSafe(line.Text));
+                var element = new XElement(ns + "line", line.Text);
                 if (lyrics.Synced)
                 {
                     element.Add(new XAttribute("start", line.StartMilliseconds));
@@ -271,10 +268,10 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                     agents.Count == 0 ? null : new XAttribute("agentId", item.Line.AgentId!),
                     new XAttribute("start", item.Line.StartMilliseconds));
                 if (item.End is { } end) cueLine.Add(new XAttribute("end", end));
-                cueLine.Add(new XAttribute("value", XmlSafe(item.Line.Text)));
+                cueLine.Add(new XAttribute("value", item.Line.Text));
                 foreach (var cue in item.Line.Cues!)
                 {
-                    var element = new XElement(ns + "cue", XmlSafe(cue.Text), new XAttribute("start", cue.StartMilliseconds));
+                    var element = new XElement(ns + "cue", cue.Text, new XAttribute("start", cue.StartMilliseconds));
                     if (item.End != null) element.Add(new XAttribute("end", cue.EndMilliseconds!.Value));
                     element.Add(new XAttribute("byteStart", cue.ByteStart), new XAttribute("byteEnd", cue.ByteEnd));
                     cueLine.Add(element);
@@ -285,21 +282,45 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
             lyricsListElement.Add(structured);
         }
 
-        return new ContentResult
-        {
-            Content = new XDocument(
-                new XElement(ns + "subsonic-response",
-                    new XAttribute("status", "ok"),
-                    new XAttribute("version", SubsonicVersion),
-                    lyricsListElement)).ToString(),
-            ContentType = "application/xml"
-        };
+        return Xml(new XDocument(
+            new XElement(ns + "subsonic-response",
+                new XAttribute("status", "ok"),
+                new XAttribute("version", SubsonicVersion),
+                lyricsListElement)));
     }
 
-    // XML can't carry most control characters, and one in a lyrics line would fail the whole answer. A space keeps the
-    // positions of the words.
-    private static string XmlSafe(string text) =>
-        new(text.Select(character => character < ' ' && character is not ('\t' or '\r' or '\n') ? ' ' : character).ToArray());
+    private static ContentResult Xml(XDocument answer)
+    {
+        Readable(answer.Root!);
+        return new ContentResult { Content = answer.ToString(), ContentType = "application/xml" };
+    }
+
+    // XML can't carry most control characters, and one in a title or a lyrics line would fail the whole answer. A space
+    // keeps the positions of the words.
+    private static XElement Readable(XElement element)
+    {
+        foreach (var part in element.DescendantsAndSelf())
+        {
+            foreach (var attribute in part.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration))
+                if (Readable(attribute.Value) is { } value) attribute.Value = value;
+            foreach (var text in part.Nodes().OfType<XText>())
+                if (Readable(text.Value) is { } value) text.Value = value;
+        }
+        return element;
+    }
+
+    /// <summary>The text with a space for everything XML can't carry, or null when it can carry all of it.</summary>
+    private static string? Readable(string text)
+    {
+        char[]? changed = null;
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (XmlConvert.IsXmlChar(text[index])) continue;
+            if (index + 1 < text.Length && XmlConvert.IsXmlSurrogatePair(text[index + 1], text[index])) index++;
+            else (changed ??= text.ToCharArray())[index] = ' ';
+        }
+        return changed == null ? null : new(changed);
+    }
 
     // The spec puts "end" on every cue of a cue line or on none, so a line with a word whose end nobody knows gets none.
     private static List<(int Index, SubsonicLyricLine Line, long? End)> CueLines(SubsonicStructuredLyrics? lyrics) =>
@@ -335,7 +356,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 albumElement
             )
         );
-        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
+        return Xml(doc);
     }
 
     // Subsonic has no equivalent discovery surface, so external playlists project as albums.
@@ -418,7 +439,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 albumElement
             )
         );
-        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
+        return Xml(doc);
     }
 
     public IActionResult CreateArtistResponse(string format, Artist artist, List<Album> albums,
@@ -457,7 +478,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 )
             )
         );
-        return new ContentResult { Content = doc.ToString(), ContentType = "application/xml" };
+        return Xml(doc);
     }
 
     // The protocol requires the hyphenated top-level key.
@@ -657,7 +678,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
 
         AddSongDescription(song, element);
         AddTrackMetadata(song, element);
-        return element;
+        return Readable(element);
     }
 
     private static List<(string Id, string Name)> KnownArtists(Song song)
@@ -718,7 +739,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         }
 
         AddAlbumDescription(album, element);
-        return element;
+        return Readable(element);
     }
 
     /// <summary>Renders an album as a folder-based directory entry (search2), named by <c>title</c>.</summary>
@@ -755,7 +776,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         if (!string.IsNullOrWhiteSpace(album.Genre)) element.Add(new XAttribute("genre", album.Genre));
         if (album.IsLocal || !string.IsNullOrWhiteSpace(album.CoverArtUrl))
             element.Add(new XAttribute("coverArt", album.Id));
-        return element;
+        return Readable(element);
     }
 
     public XElement ConvertArtistToXml(Artist artist, XNamespace ns)
@@ -771,7 +792,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
             element.Add(new XAttribute("coverArt", artist.Id));
         }
 
-        return element;
+        return Readable(element);
     }
 
     public object ConvertSubsonicJsonElement(JsonElement element, bool isLocal)

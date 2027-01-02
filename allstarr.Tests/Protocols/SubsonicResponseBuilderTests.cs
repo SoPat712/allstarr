@@ -75,11 +75,25 @@ public class SubsonicResponseBuilderTests
     }
 
     [Fact]
+    public void Xml_CarriesAServicesNamesWhateverIsInThem()
+    {
+        var song = new Song { Id = "one", Title = "Half\ud83d a \ud83d\ude00", Artist = "Art\uffffist", Album = "Al\u0001bum" };
+
+        var answer = XDocument.Parse(Assert.IsType<ContentResult>(_builder.CreateSongResponse("xml", song)).Content!);
+
+        XNamespace ns = "http://subsonic.org/restapi";
+        var element = answer.Root!.Element(ns + "song")!;
+        Assert.StartsWith("Half  a \ud83d\ude00", element.Attribute("title")!.Value);
+        Assert.Equal("Art ist", element.Attribute("artist")!.Value);
+        Assert.Equal("Al bum", _builder.ConvertSongToXml(song, ns).Attribute("album")!.Value);
+    }
+
+    [Fact]
     public void CreateLyricsBySongIdResponse_Xml_UnsyncedOmitsStart()
     {
         var lyrics = new SubsonicStructuredLyrics(
-            "Artist",
-            "Title",
+            "Art\u0001ist",
+            "Title\ufffe",
             "xxx",
             0,
             false,
