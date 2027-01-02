@@ -769,8 +769,10 @@ public sealed partial class LibraryPromotionService
             return DurableJobCompletion.WaitUntil("promotion_download_waiting_turn", run.Reason, turn > now ? turn : now + DownloadRecheck);
         }
         return naming ? DurableJobCompletion.Defer("promotion_musicbrainz_pending", run.Reason, MusicBrainzAskEvery)
-            : DurableJobCompletion.Defer("promotion_download_pending", run.Reason, DownloadRecheck);
+            : DurableJobCompletion.Defer(DownloadPendingCode, run.Reason, DownloadRecheck);
     }
+
+    internal const string DownloadPendingCode = "promotion_download_pending";
 
     private static readonly TimeSpan DownloadRecheck = TimeSpan.FromSeconds(10);
 

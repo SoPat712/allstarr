@@ -553,6 +553,17 @@ public sealed partial class DurableJobQueue
         await transaction.CommitAsync(cancellationToken);
     }
 
+    /// <summary>Runs a job that put itself off for this reason now, instead of when it meant to look again.</summary>
+    public async Task RunDeferredNowAsync(Guid jobId, string reasonCode, CancellationToken cancellationToken = default)
+    {
+        var now = _clock.UtcNow;
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        await context.Jobs.Where(job => job.Id == jobId && job.State == DurableJobState.RetryScheduled &&
+                job.LastErrorCode == reasonCode && job.AvailableAt > now)
+            .ExecuteUpdateAsync(job => job.SetProperty(item => item.AvailableAt, now).SetProperty(item => item.UpdatedAt, now)
+                .SetProperty(item => item.Revision, item => item.Revision + 1), cancellationToken);
+    }
+
     public async Task<bool> RequestCancellationAsync(
         Guid jobId,
         Guid? ownerUserId,

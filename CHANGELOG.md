@@ -20,7 +20,7 @@
 - Retagging a lot of songs at once no longer keeps Allstarr busy for long. It looked for the services' versions of every changed song one by one, so 750 songs took nine minutes. Now that many take 15 seconds.
 - Two entries for the same song can always be joined. About one in twenty of the song codes carried over from early betas couldn't be changed any more, and a song with one of those stayed apart from your file.
 - A song that a music service never answers for is looked up again the next day. Allstarr used to start over every half hour and searched all your services for it each time.
-- Adding a song to your library is done sooner. Once a lossless copy is there, Allstarr no longer tries services that only have lossy audio, like YouTube Music. One of those kept a song waiting for three minutes.
+- Adding a song to your library is done much sooner. Allstarr looked it up on all your services before it downloaded anything, and fetched it from one after another in case the next had a better file. Now the download starts right away and a good file ends the search, all lyrics sources are asked at the same time, and services that only have lossy audio aren't tried once there's a lossless copy.
 - The page of a song you stream has its release date, genre and track number from the start. A song you had only found in a search came with little more than its length until somebody played it.
 - A song from a service you only use by hand, like a SoundCloud remix, can be played and downloaded again after its first play when no other service has it.
 - Settings for adding songs can be copied between your own profile and the household default with one button. The folder and the file names stay as they are.

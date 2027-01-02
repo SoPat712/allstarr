@@ -177,7 +177,27 @@ public sealed class PromotionSourceOrderTests
         }, provider => provider == "spotiflac-ytmusic");
 
         Assert.Equal(lossless ? DurableJobCompletionKind.Succeeded : DurableJobCompletionKind.Failed, completion.Kind);
-        Assert.Equal(lossless ? ["apple-musickit", "qobuz"] : new[] { "apple-musickit", "qobuz", "spotiflac-ytmusic" }, tried);
+        Assert.Equal(lossless ? ["apple-musickit"] : new[] { "apple-musickit", "qobuz", "spotiflac-ytmusic" }, tried);
+    }
+
+    [Theory]
+    [InlineData(24, 44100, "first")]
+    [InlineData(16, 44100, "first,second,third,hi-res")]
+    public async Task AGoodFileEndsTheSearchUnlessAServiceSaysItHasABetterOne(int bits, int rate, string expected)
+    {
+        var sources = new[] { "first", "second", "third", "fourth", "fifth" }
+            .Select(provider => new PromotionDownloadSource(provider, "id", null, null, null, null)).ToList();
+        if (bits == 16) sources.Add(new("hi-res", "id", "flac", 24, 48000, null));
+        sources.Add(new("same", "id", "flac", 16, 44100, null));
+        var tried = new List<string>();
+        var completion = await PromotionDownloadJobHandler.RunAsync(new(Guid.NewGuid(), Guid.NewGuid(), [.. sources], Profile), source =>
+        {
+            tried.Add(source.ProviderId);
+            return Task.FromResult(ManagedTrackDownloadResult.Success(Artifact(source.ProviderId, "flac", bits, rate)));
+        });
+
+        Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
+        Assert.Equal(expected, string.Join(",", tried));
     }
 
     [Fact]

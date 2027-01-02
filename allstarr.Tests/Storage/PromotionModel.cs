@@ -268,7 +268,7 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
             .Returns(new ProviderFallbackDecision<IProviderDownloadCapability>(ProviderFallbackDisposition.Exhausted, "exhausted", null));
         var download = new ManagedTrackDownloadService(router.Object, registry.Object, artifacts, clock,
             NullLogger<ManagedTrackDownloadService>.Instance, pacing: pacing);
-        downloads = new(factory, download);
+        downloads = new(factory, download, jobs: queue);
         var acquisition = new PromotionAcquisition(factory, queue, identities.Object, artifacts, registry: registry.Object);
         var cache = new allstarr.Core.Caching.FileMediaApplicationCache(new allstarr.Core.Caching.FileMediaCacheOptions(Path.Combine(directory, "cache")),
             new SystemPlatformClock(), NullLogger<allstarr.Core.Caching.FileMediaApplicationCache>.Instance);
@@ -521,6 +521,7 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
         if (completion == null) return $"{kind} crashed; " + await RestartAsync();
         try { await queue.CompleteAsync(claim, completion); }
         catch (DurableJobExecutionChangedException) { }
+        await downloads.RecoverCompletedAsync(claim, default);
         return $"{kind} {completion.Kind}{(completion.ErrorCode == null ? "" : $" ({completion.ErrorCode})")}" +
             (completion.WaitingUntil is { } until ? $" until +{(until - (clock.UtcNow - clock.Elapsed)).TotalSeconds:0.000}s" : "");
     }

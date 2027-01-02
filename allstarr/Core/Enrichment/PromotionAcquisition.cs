@@ -114,8 +114,12 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
 
 public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbContext> factory,
     ManagedTrackDownloadService downloads, ITrackIdentityService? identities = null, ICrossProviderLinkResolver? links = null,
-    IEffectiveProviderPolicyResolver? policies = null, IProviderRegistry? registry = null) : IDurableJobHandler
+    IEffectiveProviderPolicyResolver? policies = null, IProviderRegistry? registry = null, DurableJobQueue? jobs = null)
+    : IDurableJobHandler, IDurableJobRecoveryHandler
 {
+    // With a good lossless file in hand, this many services that don't say what they have are still asked for a better one.
+    private const int FurtherTries = 2;
+
     public string JobType => PromotionAcquisition.JobType;
     public async Task<DurableJobCompletion> ExecuteAsync(DurableJobExecutionContext execution, CancellationToken token)
     {
@@ -126,19 +130,37 @@ public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbCont
         var run = await db.Set<PromotionRunRecord>().AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == payload.RunId && item.OwnerUserId == owner && item.Outcome != "Cancelled", token);
         if (run == null) return DurableJobCompletion.Cancelled();
-        if (LibraryPromotionService.ReadAlbum(run)?.Tracks.FirstOrDefault(item => item.RecordingId == payload.RecordingId)?.Song is { } song)
-            payload = payload with
+        var song = LibraryPromotionService.ReadAlbum(run)?.Tracks.FirstOrDefault(item => item.RecordingId == payload.RecordingId)?.Song;
+        PromotionDownloadSource[]? found = null;
+        return await RunAsync(payload, async source =>
+        {
+            // Looking the song up everywhere takes longer than most downloads, so it waits until a service without a copy is up.
+            if (source.Recording && song != null)
             {
-                Sources = await WithFoundCopiesAsync(payload, song, new ProviderActorContext(ProviderActorKind.SystemJob, null,
-                    durableJobId: execution.Claim.JobId, actingForUserId: owner), execution.Claim.CorrelationId, token)
-            };
-        return await RunAsync(payload, source => downloads.ExecuteAsync(Command(payload, source, owner, execution.Claim.JobId,
-            execution.Claim.CorrelationId, execution.Claim.AttemptNumber), token), registry == null ? null : registry.HasOnlyLossy);
+                found ??= await WithFoundCopiesAsync(payload, song, new ProviderActorContext(ProviderActorKind.SystemJob, null,
+                    durableJobId: execution.Claim.JobId, actingForUserId: owner), execution.Claim.CorrelationId, token);
+                source = found.First(item => item.ProviderId == source.ProviderId);
+            }
+            return await downloads.ExecuteAsync(Command(payload, source, owner, execution.Claim.JobId,
+                execution.Claim.CorrelationId, execution.Claim.AttemptNumber), token);
+        }, registry == null ? null : registry.HasOnlyLossy);
+    }
+
+    public Task RecoverAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Lets the addition go on as soon as its download ends, instead of at its next look.</summary>
+    public async Task RecoverCompletedAsync(DurableJobClaim claim, CancellationToken cancellationToken)
+    {
+        if (jobs == null || claim.Type != JobType || claim.Payload.Deserialize<PromotionDownloadPayload>() is not { } payload) return;
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var addition = await db.Set<PromotionRunRecord>().Where(item => item.Id == payload.RunId).Select(item => (Guid?)item.JobId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (addition is { } job) await jobs.RunDeferredNowAsync(job, LibraryPromotionService.DownloadPendingCode, cancellationToken);
     }
 
     // The router only knows the services a song is linked to, and a song added with its album was often never played, so it
     // is linked to none: the add then depended on the one service the album was opened on. The song is looked up on the
-    // services without a link first, by its ISRC and the matching rules, and a sure copy is downloaded directly.
+    // services without a link, by its ISRC and the matching rules, and a sure copy is downloaded directly.
     internal async Task<PromotionDownloadSource[]> WithFoundCopiesAsync(PromotionDownloadPayload payload, Song song, ProviderActorContext actor,
         string correlationId, CancellationToken token)
     {
@@ -182,17 +204,22 @@ public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbCont
 
     // Each source is tried in turn: one whose file falls below the floor, or that fails, passes the add to the next, and
     // the add gives up only once every source was tried. A source that may answer later makes the job wait and try again.
-    // A service that only has lossy audio comes last, and isn't asked at all once a lossless file is in hand.
+    // A service that only has lossy audio comes last, and isn't asked at all once a lossless file is in hand. Few services
+    // say what they have before the download, so a lossless file of full bit depth is taken without fetching the song
+    // from all the others, and one of less ends the search after a few more.
     internal static async Task<DurableJobCompletion> RunAsync(PromotionDownloadPayload payload,
         Func<PromotionDownloadSource, Task<ManagedTrackDownloadResult>> download, Func<string, bool>? onlyLossy = null)
     {
         ManagedTrackDownloadResult? temporaryFailure = null;
         ManagedTrackDownloadResult? held = null;
         VerifiedProviderDownloadArtifact? best = null;
+        var further = 0;
         foreach (var (source, lossy) in payload.Sources.Select(item => (item, lossy: onlyLossy?.Invoke(item.ProviderId) == true)).OrderBy(item => item.lossy))
         {
             if (lossy && PromotionQuality.IsLossless(best?.Codec)) continue;
             if (best != null && !PromotionQuality.CanImprove(payload.Profile, source.ToSong(), best.Codec, best.BitDepth, best.SampleRate, best.Bitrate)) continue;
+            if (PromotionQuality.IsLossless(best?.Codec) && string.IsNullOrWhiteSpace(source.Codec) &&
+                (best!.BitDepth >= payload.Profile.HiResCeiling.MaxBitDepth || ++further > FurtherTries)) continue;
             var result = await download(source);
             if (result.WaitUntil is { } until)
             {

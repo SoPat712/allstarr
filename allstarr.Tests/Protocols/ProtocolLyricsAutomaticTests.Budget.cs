@@ -77,6 +77,37 @@ public sealed partial class ProtocolLyricsAutomaticTests
     }
 
     [Fact]
+    public async Task LyricsForAFileAreAskedOfEverySourceAtOnceAndKeepTheirOrder()
+    {
+        var first = new Source("lrclib");
+        var second = new Source("lyricsplus");
+        await using var fixture = new Fixture(first, second);
+        var pending = fixture.Resolver.FindAllAsync(fixture.Protocol, new Song { Title = "Fixture", Artist = "Artist", Album = "Album" },
+            "recording", new() { ForPermanentSidecar = true });
+        await Task.WhenAll(first.Started.Task, second.Started.Task).WaitAsync(TimeSpan.FromSeconds(5));
+        second.Completion.SetResult(Result("lyricsplus", true));
+        first.Completion.SetResult(Result("lrclib", false));
+
+        var candidates = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["lrclib", "lyricsplus"], candidates.Where(item => item.Lyrics != null).Select(item => item.SourceId));
+    }
+
+    [Fact]
+    public async Task LyricsForAFileDoNotWaitForASourceThatHangs()
+    {
+        var hanging = new Source("lrclib");
+        var answers = new Source("lyricsplus", Result("lyricsplus", true));
+        await using var fixture = new Fixture(hanging, answers);
+        var pending = fixture.Resolver.FindAllAsync(fixture.Protocol, new Song { Title = "Fixture", Artist = "Artist", Album = "Album" },
+            "recording", new() { ForPermanentSidecar = true });
+        await hanging.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(8));
+
+        var candidates = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("lyricsplus", Assert.Single(candidates, item => item.Lyrics != null).SourceId);
+    }
+
+    [Fact]
     public async Task SavedProviderChoiceUsesAnAvailableVersionWhenItsBestRecordIsEmpty()
     {
         var version = new ProviderLyricsResult(ProviderLyricsAvailabilityState.Available, "lrclib", ProviderLyricsFormat.PlainText, "Pinned words")

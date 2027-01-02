@@ -33,6 +33,11 @@ public sealed class PromotionModelTests(ITestOutputHelper output)
         Assert.True(failures.IsEmpty, string.Join("\n\n", failures));
     }
 
+    [Fact]
+    public Task AnAdditionGoesOnTheMomentItsDownloadEnds() =>
+        PromotionModel.ReplayAsync(new(1, false, false, SourceMode.Succeed, SourceMode.Succeed),
+            [new(Op.Start), new(Op.Pass), new(Op.Download), new(Op.Pass)], "Placed");
+
     // Fixed regressions from the random lists, each the shortest list found that broke a rule.
 
     // A song's turn on a paced account came while its download had not started yet; the pass then asked to run again at

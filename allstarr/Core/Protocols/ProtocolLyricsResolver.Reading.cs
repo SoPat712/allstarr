@@ -270,10 +270,14 @@ public sealed partial class ProtocolLyricsResolver
 
     private async IAsyncEnumerable<ProtocolLyricsCandidate> ReadEveryVersionAsync(LyricsRequest request)
     {
-        foreach (var providerId in request.Order)
+        // A reader that goes away stops the sources not asked yet. Lyrics for a file are always read to the end, so there every
+        // source is asked at once.
+        var reads = request.Order.Select(providerId => (providerId, Answer: ReadOneAsync(request, providerId)));
+        if (request.Sources.ForPermanentSidecar) reads = reads.ToArray();
+        foreach (var (providerId, answer) in reads)
         {
+            var lyrics = await answer;
             request.Protocol.CancellationToken.ThrowIfCancellationRequested();
-            var lyrics = await ReadOneAsync(request, providerId);
             if (lyrics == null)
             {
                 yield return new(providerId, null) { AutomaticEligible = request.IsAutomatic(providerId) };
@@ -384,10 +388,10 @@ public sealed partial class ProtocolLyricsResolver
     private async Task<LyricsInfo?> ReadOneAsync(LyricsRequest request, string providerId)
     {
         var protocol = request.Protocol;
-        if (providers is not IProtocolLyricsExecutionGateway || request.Sources.ForPermanentSidecar)
-            return await TryReadAsync(request, providerId, protocol);
+        if (providers is not IProtocolLyricsExecutionGateway) return await TryReadAsync(request, providerId, protocol);
         var now = LyricsClock.GetUtcNow();
-        var deadline = now.Add(LookupOptions.SourceTimeout);
+        // Nobody waits to read along with lyrics for a file, so a slow source gets longer, but one that hangs is left out.
+        var deadline = now.Add(request.Sources.ForPermanentSidecar ? LookupOptions.RunOnTimeout : LookupOptions.SourceTimeout);
         if (protocol.Deadline < deadline) deadline = protocol.Deadline;
         if (deadline <= now) return null;
         using var timer = new CancellationTokenSource(deadline - now, LyricsClock);
