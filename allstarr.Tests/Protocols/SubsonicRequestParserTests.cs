@@ -44,6 +44,27 @@ public class SubsonicRequestParserTests
         Assert.Same(result, result.RemoveValues("id", new HashSet<string> { "absent" }));
     }
 
+    [Theory]
+    [InlineData("GET", "application/x-www-form-urlencoded", "id=from-body", "from-address")]
+    [InlineData("HEAD", "application/x-www-form-urlencoded", "id=from-body", "from-address")]
+    [InlineData("POST", "application/x-www-form-urlencoded", "ID=from-body", "from-body")]
+    [InlineData("POST", "application/json", "{\"id\":\"from-body\"}", "from-body")]
+    public async Task AnIdInTheAddressAndTheBodyHasOneValueForEveryReader(string method, string contentType, string body, string expected)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = method;
+        context.Request.QueryString = new("?id=from-address&f=json");
+        context.Request.ContentType = contentType;
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        context.Request.ContentLength = body.Length;
+
+        var parameters = await _parser.ExtractAllParametersAsync(context.Request);
+
+        Assert.Equal(expected, parameters["id"]);
+        Assert.Equal([expected], parameters.GetAllValues("id"));
+        Assert.Equal("json", parameters["f"]);
+    }
+
     [Fact]
     public async Task ExtractAllParametersAsync_QueryParameters_ExtractsCorrectly()
     {

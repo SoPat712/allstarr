@@ -33,7 +33,9 @@ public sealed class CleanOnlyProtocolFilter(CleanOnlyProtocolContent content,
                 }
                 var parameter = http.Request.Path.Value?.Contains("getTranscodeDecision", StringComparison.OrdinalIgnoreCase) == true ? "mediaId" : "id";
                 var id = (context.ActionArguments.TryGetValue("itemId", out var itemId) ? itemId?.ToString() : null) ??
-                    (context.ActionArguments.TryGetValue("id", out var argumentId) ? argumentId?.ToString() : null) ?? Parameters(http).GetValueOrDefault(parameter);
+                    (context.ActionArguments.TryGetValue("id", out var argumentId) ? argumentId?.ToString() : null) ??
+                    (protocol.Protocol == ProtocolKind.Jellyfin ? JellyfinMusicEndpointPolicy.ReferencedItemId(http.Request.Path)
+                        : Parameters(http).GetValueOrDefault(parameter));
                 if (string.IsNullOrWhiteSpace(id) || !await content.AllowsAsync(http, id, IsArtwork(http.Request.Path)))
                 {
                     context.Result = Refused(http, protocol.Protocol);
@@ -223,7 +225,7 @@ public sealed class CleanOnlyProtocolFilter(CleanOnlyProtocolContent content,
 
     private static bool IsMedia(PathString path)
     {
-        var value = path.Value ?? "";
+        var value = "/" + path.Value?.TrimStart('/');
         var endpoint = value.TrimEnd('/').Split('/').Last().Replace(".view", "", StringComparison.OrdinalIgnoreCase);
         return IsArtwork(path) || value.StartsWith("/Audio/", StringComparison.OrdinalIgnoreCase) || endpoint.Equals("stream", StringComparison.OrdinalIgnoreCase) ||
             endpoint.Equals("download", StringComparison.OrdinalIgnoreCase) || endpoint.Equals("getTranscodeStream", StringComparison.OrdinalIgnoreCase) ||

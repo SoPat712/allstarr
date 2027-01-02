@@ -16,7 +16,9 @@ public class SubsonicRequestParser
 
         string? rawBody = null;
 
-        if (request.ContentLength > 0 || request.ContentType != null)
+        // The body of a GET isn't sent on to the media server, so it can't decide anything here either.
+        if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method) &&
+            (request.ContentLength > 0 || request.ContentType != null))
         {
             request.EnableBuffering();
             if (request.Body.CanSeek)
@@ -39,6 +41,11 @@ public class SubsonicRequestParser
             {
                 parameters.AddRange(ParseJsonParameters(rawBody));
             }
+            // Body values win over the address's, for what is sent on too: otherwise the song that was checked and the one
+            // the media server plays could be two different ones.
+            var inBody = parameters.Where(item => item.Source != SubsonicParameterSource.Query).Select(item => item.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            parameters.RemoveAll(item => item.Source == SubsonicParameterSource.Query && inBody.Contains(item.Name));
         }
 
         return new SubsonicRequestParameters(

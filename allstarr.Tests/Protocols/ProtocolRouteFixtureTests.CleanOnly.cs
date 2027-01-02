@@ -180,6 +180,8 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("Jellyfin", "/Items/native/File?api_key=fixture", null)]
     [InlineData("Jellyfin", "/Audio/native/main.m3u8?api_key=fixture", null)]
     [InlineData("Jellyfin", "/Audio/native/hls/old/0.mp4?api_key=fixture", null)]
+    [InlineData("Jellyfin", "/Audio/native/hls1/main/0.ts?id=clean&api_key=fixture", "Explicit")]
+    [InlineData("Jellyfin", "//Audio/native/hls1/main/0.ts?id=clean&api_key=fixture", "Explicit")]
     [InlineData("Jellyfin", "/Items/native/Lyrics?api_key=fixture", "Explicit")]
     [InlineData("Jellyfin", "/Items/native/Images/Primary?api_key=fixture", "Explicit")]
     [InlineData("Subsonic", "/rest/getTranscodeStream.view?u=fixture&p=secret&v=1.16.1&c=fixture&id=native&transcodeParams=opaque&f=json", "clean")]
@@ -205,9 +207,24 @@ public sealed partial class ProtocolRouteFixtureTests
             return Json(200, "{}");
         }, CleanOnlyServices(backend));
         using var client = factory.CreateClient();
-        using var response = await client.GetAsync(path);
+        using var response = await client.GetAsync(new Uri("http://localhost" + path));
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.False(opened);
+    }
+
+    [Fact]
+    public async Task CleanOnlyPassesOnThePiecesOfACleanSong()
+    {
+        using var factory = new ProtocolFactory("Jellyfin", request => BackendRoute(request) switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
+            "/Audio/native/hls1/main/0.ts" => new(HttpStatusCode.OK) { Content = new StringContent("piece") },
+            _ => IsItemLookup(request, "native") ? ItemLookup("""{"Id":"native","Type":"Audio","OfficialRating":"Clean"}""")
+                : Json(200, """{"Id":"native","Type":"Audio","OfficialRating":"Clean"}""")
+        }, CleanOnlyServices("Jellyfin"));
+        using var client = factory.CreateClient();
+
+        Assert.Equal("piece", await client.GetStringAsync("/Audio/native/hls1/main/0.ts?api_key=fixture"));
     }
 
     [Theory]
