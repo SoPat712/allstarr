@@ -66,11 +66,15 @@ public class SubsonicProxyServiceTests
         Assert.Equal("application/json", contentType);
     }
 
-    [Fact]
-    public async Task RelayAsync_TellsTheMediaServerTheAddressTheAppUsed()
+    [Theory]
+    [InlineData("https", "music.example.com", null, null)]
+    [InlineData("http", "198.51.100.7:5274", "https, http", "music.example.com")]
+    public async Task RelayAsync_TellsTheMediaServerTheAddressTheAppUsed(string scheme, string host, string? proxyScheme, string? proxyHost)
     {
-        _httpContext.Request.Scheme = "https";
-        _httpContext.Request.Host = new("music.example.com");
+        _httpContext.Request.Scheme = scheme;
+        _httpContext.Request.Host = new(host);
+        if (proxyScheme != null) _httpContext.Request.Headers["X-Forwarded-Proto"] = proxyScheme;
+        if (proxyHost != null) _httpContext.Request.Headers["X-Forwarded-Host"] = proxyHost;
         HttpRequestMessage? sent = null;
         _mockHttpMessageHandler.Protected()
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())

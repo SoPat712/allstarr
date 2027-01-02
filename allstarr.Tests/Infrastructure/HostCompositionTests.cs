@@ -300,6 +300,7 @@ public sealed class HostCompositionTests
 
         Assert.Contains(expectedProtocolController, controllerTypes);
         Assert.DoesNotContain(excludedProtocolController, controllerTypes);
+        Assert.Equal(backend == "Subsonic", controllerTypes.Contains(typeof(SubsonicPicturesController)));
 
         var routes = descriptors.Select(item => item.AttributeRouteInfo?.Template).OfType<string>().ToArray();
         Assert.Contains("api/admin/config", routes);
@@ -317,6 +318,7 @@ public sealed class HostCompositionTests
             .Where(type => !type.IsAbstract && typeof(ControllerBase).IsAssignableFrom(type))
             .Where(type => type.AsType() != typeof(JellyfinController) &&
                            type.AsType() != typeof(SubsonicController) &&
+                           type.AsType() != typeof(SubsonicPicturesController) &&
                            !typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(type))
             .Select(type => type.AsType())
             .ToArray();

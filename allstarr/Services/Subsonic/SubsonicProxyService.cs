@@ -236,10 +236,13 @@ public class SubsonicProxyService
         var method = new HttpMethod(parameters.Method);
         var request = new HttpRequestMessage(method, url);
         // Navidrome puts the address it was asked at into the picture links of its answers, and an app may not reach that one.
+        // What a reverse proxy says of that address only ends up in the links of this answer, so it needs no trust.
         if (_httpContextAccessor.HttpContext?.Request is { Host.HasValue: true } app)
         {
-            request.Headers.TryAddWithoutValidation("X-Forwarded-Host", app.Host.Value);
-            request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", app.Scheme);
+            string Asked(string header, string otherwise) =>
+                app.Headers[header].ToString().Split(',')[0].Trim() is { Length: > 0 } said ? said : otherwise;
+            request.Headers.TryAddWithoutValidation("X-Forwarded-Host", Asked("X-Forwarded-Host", app.Host.Value));
+            request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", Asked("X-Forwarded-Proto", app.Scheme));
         }
         if (method != HttpMethod.Get &&
             method != HttpMethod.Head &&
