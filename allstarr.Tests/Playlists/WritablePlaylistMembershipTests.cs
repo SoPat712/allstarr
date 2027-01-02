@@ -16,7 +16,10 @@ public sealed class WritablePlaylistMembershipTests
         var context = Context();
         var providers = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         var library = new Mock<ILibraryIndexService>(MockBehavior.Strict);
-        library.Setup(item => item.ResolveKnownTrackAsync(context, "ext-deezer-song-A", It.IsAny<CancellationToken>())).ReturnsAsync("native-copy");
+        library.Setup(item => item.ResolveKnownTracksAsync(context,
+                It.Is<IReadOnlyList<LibraryRecordingLookup>>(songs => songs.Count == 1 && songs[0].PublicId == "ext-deezer-song-A"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string> { ["ext-deezer-song-A"] = "native-copy" });
         var store = new WritablePlaylistMembership(Mock.Of<IDbContextFactory<AllstarrDbContext>>(), providers.Object, library.Object);
         var source = new WritablePlaylistState([new("first", "ext-deezer-song-A", new() { Title = "Provider title" }),
             new("second", "ext-deezer-song-A", new() { Title = "Provider title" }), new("native", "existing", NativeEntryId: "native")]);
@@ -27,7 +30,8 @@ public sealed class WritablePlaylistMembershipTests
         Assert.Equal(source.Members.Select(item => item.OccurrenceId), result.Members.Select(item => item.OccurrenceId));
         Assert.All(result.Members, item => Assert.Null(item.Song));
         library.VerifyAll();
-        library.Verify(item => item.ResolveKnownTrackAsync(context, "ext-deezer-song-A", It.IsAny<CancellationToken>()), Times.Once);
+        library.Verify(item => item.ResolveKnownTracksAsync(context, It.IsAny<IReadOnlyList<LibraryRecordingLookup>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
         providers.VerifyNoOtherCalls();
     }
 

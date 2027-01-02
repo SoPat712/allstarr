@@ -341,7 +341,7 @@ public sealed partial class ProtocolRouteFixtureTests
         services.RemoveAll<IProtocolProviderGateway>();
         services.AddSingleton(gateway.Object);
         services.RemoveAll<ILibraryIndexService>();
-        services.AddSingleton(Mock.Of<ILibraryIndexService>());
+        services.AddSingleton(new Mock<ILibraryIndexService> { CallBase = true }.Object);
         var virtualId = "allstarr-vpl-0198a537719c7ea89e5a17e1f2f963f0";
         var model = new VirtualPlaylistReadModel(virtualId, Guid.NewGuid(), Guid.NewGuid(), "Mixed", null, null,
             "spotify", "source", "revision", PlaylistLinkMode.Materialized, [], TargetPlaylistId: targetId);

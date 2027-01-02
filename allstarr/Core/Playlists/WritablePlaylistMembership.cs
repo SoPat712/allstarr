@@ -93,9 +93,10 @@ public sealed partial class WritablePlaylistMembership(
     public async Task<WritablePlaylistState> PreferLibraryCopiesAsync(ProtocolExecutionContext context,
         WritablePlaylistState saved, CancellationToken token)
     {
-        var copies = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var id in saved.Members.Where(item => item.IsProvider).Select(item => item.ItemId).Distinct(StringComparer.Ordinal))
-            copies[id] = await library.ResolveKnownTrackAsync(context, id, token);
+        var streamed = saved.Members.Where(item => item.IsProvider).Select(item => item.ItemId).Distinct(StringComparer.Ordinal)
+            .Select(id => new LibraryRecordingLookup(id, null, null, null, null)).ToArray();
+        if (streamed.Length == 0) return saved;
+        var copies = await library.ResolveKnownTracksAsync(context, streamed, token);
         return saved with
         {
             Members = saved.Members.Select(item => copies.GetValueOrDefault(item.ItemId) is { } native

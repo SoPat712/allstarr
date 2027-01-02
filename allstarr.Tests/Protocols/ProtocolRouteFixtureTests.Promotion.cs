@@ -54,7 +54,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var writes = 0;
         var interrupt = true;
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
-        var library = new Mock<ILibraryIndexService>();
+        var library = new Mock<ILibraryIndexService> { CallBase = true };
         library.Setup(item => item.ResolveKnownTrackAsync(It.IsAny<ProtocolExecutionContext>(), external, It.IsAny<CancellationToken>())).ReturnsAsync(native);
         using var factory = new ProtocolFactory("Jellyfin", request =>
         {
