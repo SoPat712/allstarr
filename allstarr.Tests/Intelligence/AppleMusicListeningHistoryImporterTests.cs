@@ -121,6 +121,19 @@ public sealed class AppleMusicListeningHistoryImporterTests
         Assert.Equal("history_import_archive_limit", error.Code);
     }
 
+    [Fact]
+    public async Task Scan_RefusesASmallListThatTakesFarMoreMemoryOnceRead()
+    {
+        // Every " - " can be where the title starts, so each is kept as another artist and title.
+        var line = $"1,20260815,13,\"{string.Concat(Enumerable.Repeat(" - ", 1300))}\"";
+        var daily = "\"Track Identifier\",\"Date Played\",Hours,\"Track Description\"\n" + string.Join('\n', Enumerable.Repeat(line, 50));
+
+        var error = await Assert.ThrowsAsync<ListeningHistoryImportException>(() => new AppleMusicListeningHistoryImporter().ScanAsync(
+            Export(PlayHeader, daily, "[]"), new(new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero))));
+
+        Assert.Equal("history_import_archive_limit", error.Code);
+    }
+
     private static MemoryStream Export(string plays, string daily, string library)
     {
         var libraryZip = new MemoryStream();

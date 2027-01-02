@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
-using allstarr.Services.Common;
 using static allstarr.Core.ListeningHistory.ListeningHistoryExportFields;
 
 namespace allstarr.Core.ListeningHistory;
@@ -58,13 +57,15 @@ public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
                 if (entry.Length < 0 || entry.Length > MaximumExpandedBytes - declaredBytes) throw ArchiveLimit();
                 declaredBytes += entry.Length;
             }
-            var budget = new ExpandedBudget();
+            long unpacked = 0;
             foreach (var entry in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await using var stream = entry.Open();
-                await using var bounded = new ArchiveEntryStream(stream, budget);
-                await ScanRowsAsync(bounded, tally, cancellationToken);
+                await using var stream = new ArchiveEntryStream(entry.Open(), bytes =>
+                {
+                    if ((unpacked += bytes) > MaximumExpandedBytes) throw ArchiveLimit();
+                });
+                await ScanRowsAsync(stream, tally, cancellationToken);
             }
         }
         catch (JsonException exception)
@@ -259,33 +260,5 @@ public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
         const string prefix = "spotify:track:";
         return value.StartsWith(prefix, StringComparison.Ordinal) && value.Length == prefix.Length + 22 &&
                value[prefix.Length..].All(character => character is >= '0' and <= '9' or >= 'A' and <= 'Z' or >= 'a' and <= 'z');
-    }
-
-    private sealed class ArchiveEntryStream(Stream source, ExpandedBudget budget) : ReadOnlyStream
-    {
-        public override bool CanRead => source.CanRead;
-
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-        public override int Read(Span<byte> buffer) =>
-            TrackRead(source.Read(buffer[..AllowedReadLength(buffer.Length)]));
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            TrackRead(await source.ReadAsync(buffer[..AllowedReadLength(buffer.Length)], cancellationToken));
-
-        private int AllowedReadLength(int requested) =>
-            (int)Math.Min(requested, MaximumExpandedBytes - budget.Bytes + 1);
-
-        private int TrackRead(int read)
-        {
-            budget.Bytes += read;
-            if (budget.Bytes > MaximumExpandedBytes) throw ArchiveLimit();
-            return read;
-        }
-    }
-
-    private sealed class ExpandedBudget
-    {
-        public long Bytes { get; set; }
     }
 }

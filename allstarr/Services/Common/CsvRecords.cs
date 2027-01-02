@@ -8,13 +8,15 @@ internal static class CsvRecords
     /// The next RFC 4180 record, or null at the end: quoted fields may hold commas, doubled quotes and line breaks. A blank
     /// line is a record with one empty field. <paramref name="unclosedQuote"/> says the text ended inside a quoted field.
     /// </summary>
-    public static string[]? Read(TextReader reader, out bool unclosedQuote)
+    /// <exception cref="InvalidDataException">The record is longer than <paramref name="maximumLength"/> characters.</exception>
+    public static string[]? Read(TextReader reader, out bool unclosedQuote, int maximumLength = int.MaxValue)
     {
         unclosedQuote = false;
         var fields = new List<string>();
         var field = new StringBuilder();
         var quoted = false;
         var any = false;
+        var length = 0;
         while (true)
         {
             var next = reader.Read();
@@ -26,6 +28,7 @@ internal static class CsvRecords
                 return fields.ToArray();
             }
             any = true;
+            if (++length > maximumLength) throw new InvalidDataException("A CSV record is too long.");
             var character = (char)next;
             if (quoted)
             {

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IO.Compression;
-using System.Text;
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Services.Common;
@@ -21,8 +20,11 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
     private const long MaximumMillisecondsPlayed = 24L * 60 * 60 * 1000;
     private const int MaximumArchiveEntries = 4096;
     private const long MaximumExpandedBytes = 1024L * 1024 * 1024;
-    private const long MaximumNestedArchiveBytes = 512L * 1024 * 1024;
+    private const long MaximumEntryBytes = 512L * 1024 * 1024;
     private const int MaximumFieldLength = 4000;
+    private const int MaximumRecordLength = 1024 * 1024;
+    // 200 MB of text. A listener with 200,000 plays needs about a tenth of it.
+    private const long MaximumKeptCharacters = 100_000_000;
 
     public string Format => "apple-music-play-activity";
     public string SourceName => "Apple Music";
@@ -35,22 +37,19 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         CancellationToken cancellationToken = default)
     {
         if (!await IsZipAsync(source, cancellationToken)) return null;
-        var budget = new ExpandedBudget();
-        var files = new ExportFiles();
+        var tally = new ListeningHistoryImportTally(context, onRow);
+        var export = new Export(new Budget());
         try
         {
             using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
-            await CollectAsync(archive, files, budget, depth: 0, cancellationToken);
-            if (files.PlayActivity == null) return null;
-            var tally = new ListeningHistoryImportTally(context, onRow);
-            var lookup = new ArtistLookup(files.DailyTracks, files.LibraryTracks);
-            var plays = ReadPlays(files.PlayActivity, context, tally, cancellationToken);
+            await ReadAsync(archive, export, context, tally, depth: 0, cancellationToken);
+            if (export.Plays == null) return null;
             // Plays are numbered in the order they are emitted, oldest first, so a resumed import continues where it stopped.
             long sequence = 0;
-            foreach (var play in Merge(plays))
+            foreach (var play in Merge(export.Plays))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (Parse(play with { Sequence = ++sequence }, lookup, tally) is { } row) await tally.AddAsync(row, cancellationToken);
+                if (Parse(play with { Sequence = ++sequence }, export.Artists, tally) is { } row) await tally.AddAsync(row, cancellationToken);
             }
             return tally.ToScan(Format);
         }
@@ -61,73 +60,65 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or NotSupportedException)
         {
-            if (files.PlayActivity == null && exception is InvalidDataException) return null;
+            if (export.Plays == null && exception is InvalidDataException) return null;
             throw new ListeningHistoryImportException(
                 "history_import_archive_invalid", "The Apple Music export is invalid or unsupported.", exception);
         }
     }
 
     // Apple nests its zips: the download holds Apple_Media_Services.zip, which holds the play log and a zipped library list.
-    private static async Task CollectAsync(ZipArchive archive, ExportFiles files, ExpandedBudget budget, int depth,
-        CancellationToken cancellationToken)
+    private static async Task ReadAsync(ZipArchive archive, Export export, ListeningHistoryImportScanContext context,
+        ListeningHistoryImportTally tally, int depth, CancellationToken cancellationToken)
     {
         if (archive.Entries.Count > MaximumArchiveEntries) throw ArchiveLimit();
         foreach (var entry in archive.Entries.OrderBy(entry => entry.FullName, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var name = entry.Name;
-            if (name.Equals(PlayActivityName, StringComparison.OrdinalIgnoreCase) && files.PlayActivity == null)
-                files.PlayActivity = await ReadTextAsync(entry, budget, cancellationToken);
-            else if (name.Equals(DailyTracksName, StringComparison.OrdinalIgnoreCase) && files.DailyTracks == null)
-                files.DailyTracks = await ReadTextAsync(entry, budget, cancellationToken);
-            else if (name.Equals(LibraryTracksName, StringComparison.OrdinalIgnoreCase) && files.LibraryTracks == null)
-                files.LibraryTracks = await ReadTextAsync(entry, budget, cancellationToken);
+            if (name.Equals(PlayActivityName, StringComparison.OrdinalIgnoreCase) && export.Plays == null)
+            {
+                export.Plays = [];
+                using var reader = new StreamReader(Open(entry, export.Budget));
+                ReadPlays(reader, export, context, tally, cancellationToken);
+            }
+            else if (name.Equals(DailyTracksName, StringComparison.OrdinalIgnoreCase) && !export.HasDailyTracks)
+            {
+                export.HasDailyTracks = true;
+                using var reader = new StreamReader(Open(entry, export.Budget));
+                export.Artists.ReadDaily(reader, cancellationToken);
+            }
+            else if (name.Equals(LibraryTracksName, StringComparison.OrdinalIgnoreCase) && !export.HasLibraryTracks)
+            {
+                export.HasLibraryTracks = true;
+                await using var stream = Open(entry, export.Budget);
+                await export.Artists.ReadLibraryAsync(stream, cancellationToken);
+            }
             else if (depth < 2 && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
                      (name.StartsWith("Apple_Media_Services", StringComparison.OrdinalIgnoreCase) ||
                       name.Equals(LibraryTracksName + ".zip", StringComparison.OrdinalIgnoreCase)))
             {
-                RequirePlausibleSize(entry);
-                using var copy = new MemoryStream((int)entry.Length);
-                await using (var stream = entry.Open()) await CopyBoundedAsync(stream, copy, budget, cancellationToken);
+                // A zip is read from its end, so the nested one has to be unpacked first.
+                await using var copy = new FileStream(Path.GetTempFileName(), FileMode.Truncate, FileAccess.ReadWrite, FileShare.None,
+                    81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+                await using (var stream = Open(entry, export.Budget)) await stream.CopyToAsync(copy, cancellationToken);
                 copy.Position = 0;
                 using var nested = new ZipArchive(copy, ZipArchiveMode.Read);
-                await CollectAsync(nested, files, budget, depth + 1, cancellationToken);
+                await ReadAsync(nested, export, context, tally, depth + 1, cancellationToken);
             }
         }
     }
 
-    private static async Task<string> ReadTextAsync(ZipArchiveEntry entry, ExpandedBudget budget, CancellationToken cancellationToken)
+    private static ArchiveEntryStream Open(ZipArchiveEntry entry, Budget budget)
     {
-        RequirePlausibleSize(entry);
-        using var copy = new MemoryStream((int)entry.Length);
-        await using (var stream = entry.Open()) await CopyBoundedAsync(stream, copy, budget, cancellationToken);
-        return new UTF8Encoding(false).GetString(copy.GetBuffer(), 0, (int)copy.Length).TrimStart('﻿');
-    }
-
-    // The files are held whole in memory, so a small archive must not be able to ask for hundreds of megabytes.
-    private static void RequirePlausibleSize(ZipArchiveEntry entry)
-    {
-        if (entry.Length is < 0 or > MaximumNestedArchiveBytes || entry.CompressedLength < 0 ||
+        if (entry.Length is < 0 or > MaximumEntryBytes || entry.CompressedLength < 0 ||
             entry.Length > 1024 * 1024 + entry.CompressedLength * 100) throw ArchiveLimit();
+        return new(entry.Open(), budget.Unpack);
     }
 
-    private static async Task CopyBoundedAsync(Stream source, Stream target, ExpandedBudget budget, CancellationToken cancellationToken)
-    {
-        var buffer = new byte[81920];
-        int read;
-        while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
-        {
-            budget.Bytes += read;
-            if (budget.Bytes > MaximumExpandedBytes) throw ArchiveLimit();
-            await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-        }
-    }
-
-    private static List<Play> ReadPlays(string csv, ListeningHistoryImportScanContext context, ListeningHistoryImportTally tally,
+    private static void ReadPlays(TextReader reader, Export export, ListeningHistoryImportScanContext context, ListeningHistoryImportTally tally,
         CancellationToken cancellationToken)
     {
-        using var reader = new StringReader(csv);
-        var header = CsvRecords.Read(reader, out _) ?? throw new ListeningHistoryImportException(
+        var header = CsvRecords.Read(reader, out _, MaximumRecordLength) ?? throw new ListeningHistoryImportException(
             "history_import_csv_invalid", "The Apple Music play log is empty.");
         var columns = header.Select((name, index) => (name: name.Trim(), index))
             .GroupBy(column => column.name, StringComparer.OrdinalIgnoreCase)
@@ -137,9 +128,8 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
                 "history_import_csv_invalid", "The Apple Music play log is missing its event, song or time columns.");
         string? Field(string[] record, string name) =>
             columns.TryGetValue(name, out var index) && index < record.Length && record[index].Trim() is { Length: > 0 } value ? value : null;
-        var plays = new List<Play>();
         long lines = 0;
-        while (CsvRecords.Read(reader, out _) is { } record)
+        while (CsvRecords.Read(reader, out _, MaximumRecordLength) is { } record)
         {
             cancellationToken.ThrowIfCancellationRequested();
             // The log also holds start and lyric events; a play is one PLAY_END row.
@@ -169,14 +159,14 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
             else if (played >= 0) ended = started.AddMilliseconds(played);
             else { tally.Malformed("timestamp_invalid"); continue; }
             if (played < 0) played = Math.Max(0, (long)(ended - started).TotalMilliseconds);
-            plays.Add(new(tally.Rows, song, Field(record, "Album Name"), started, ended, played,
+            export.Budget.Keep(record.Sum(field => (long)field.Length));
+            export.Plays!.Add(new(tally.Rows, song, Field(record, "Album Name"), started, ended, played,
                 TryInt64(Field(record, "Media Duration In Milliseconds"), out var duration) && duration > 0 ? duration : null,
                 TryInt64(Field(record, "Start Position In Milliseconds"), out var startPosition) ? startPosition : null,
                 TryInt64(Field(record, "End Position In Milliseconds"), out var endPosition) ? endPosition : null,
                 Field(record, "End Reason Type"), Field(record, "Apple ID Number"),
                 Field(record, "Device OS Name") ?? Field(record, "Client Platform") ?? Field(record, "Device Type")));
         }
-        return plays;
     }
 
     // Pausing, suspending or scrubbing ends a log row; the next row of the same song picks up where it stopped.
@@ -265,23 +255,17 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
             reasonCode);
     }
 
-    private sealed class ArtistLookup
+    private sealed class ArtistLookup(Budget budget)
     {
         private readonly Dictionary<string, List<(HashSet<int> Hours, string Description, string? Id)>> _days = new(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _artistsByTitle = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Title, string Album), (string Artist, string? Id)> _library = new();
         private readonly Dictionary<string, HashSet<string>> _libraryArtistsByTitle = new(StringComparer.Ordinal);
+        private static readonly JsonSerializerOptions LibraryList = new() { MaxDepth = 16 };
 
-        public ArtistLookup(string? dailyTracks, string? libraryTracks)
+        public void ReadDaily(TextReader reader, CancellationToken cancellationToken)
         {
-            if (dailyTracks != null) ReadDaily(dailyTracks);
-            if (libraryTracks != null) ReadLibrary(libraryTracks);
-        }
-
-        private void ReadDaily(string csv)
-        {
-            using var reader = new StringReader(csv);
-            var header = CsvRecords.Read(reader, out _);
+            var header = CsvRecords.Read(reader, out _, MaximumRecordLength);
             if (header == null) return;
             var columns = header.Select((name, index) => (name: name.Trim(), index))
                 .GroupBy(column => column.name, StringComparer.OrdinalIgnoreCase)
@@ -289,8 +273,9 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
             if (!columns.TryGetValue("Date Played", out var dateColumn) || !columns.TryGetValue("Track Description", out var descriptionColumn)) return;
             var hoursColumn = columns.TryGetValue("Hours", out var hoursIndex) ? hoursIndex : -1;
             var idColumn = columns.TryGetValue("Track Identifier", out var id) ? id : -1;
-            while (CsvRecords.Read(reader, out _) is { } record)
+            while (CsvRecords.Read(reader, out _, MaximumRecordLength) is { } record)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (record.Length <= Math.Max(dateColumn, descriptionColumn)) continue;
                 var description = record[descriptionColumn].Trim();
                 if (description.Length == 0 || description.Length > MaximumFieldLength) continue;
@@ -302,11 +287,13 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
                 var trackId = idColumn >= 0 && idColumn < record.Length ? AppleId(record[idColumn]) : null;
                 var day = record[dateColumn].Trim();
                 if (!_days.TryGetValue(day, out var rows)) _days[day] = rows = [];
+                budget.Keep(description.Length);
                 rows.Add((hours, description, trackId));
                 // "Artist - Title": the title is whatever follows the last separator that leaves a known song.
                 var separator = description.IndexOf(" - ", StringComparison.Ordinal);
                 while (separator > 0)
                 {
+                    budget.Keep(description.Length);
                     var title = description[(separator + 3)..];
                     if (!_artistsByTitle.TryGetValue(title, out var artists)) _artistsByTitle[title] = artists = new(StringComparer.Ordinal);
                     artists.Add(description[..separator]);
@@ -315,17 +302,16 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
             }
         }
 
-        private void ReadLibrary(string json)
+        public async Task ReadLibraryAsync(Stream json, CancellationToken cancellationToken)
         {
-            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 });
-            if (document.RootElement.ValueKind != JsonValueKind.Array) return;
-            foreach (var track in document.RootElement.EnumerateArray())
+            await foreach (var track in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(json, LibraryList, cancellationToken))
             {
                 if (track.ValueKind != JsonValueKind.Object) continue;
                 var title = Text(track, "Title");
                 var artist = Text(track, "Artist");
                 if (title == null || artist == null) continue;
                 var album = Text(track, "Album") ?? "";
+                budget.Keep(title.Length + artist.Length + album.Length);
                 var id = track.TryGetProperty("Apple Music Track Identifier", out var value)
                     ? AppleId(value.ValueKind == JsonValueKind.Number ? value.GetRawText() : value.ValueKind == JsonValueKind.String ? value.GetString() : null)
                     : null;
@@ -380,20 +366,34 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
 
     private static ListeningHistoryImportException ArchiveLimit() => new(
         "history_import_archive_limit",
-        "The Apple Music export exceeds the entry count or 1 GiB expanded-size limit.");
+        "The Apple Music export has too many files or is too large once it's unpacked.");
 
     private sealed record Play(long Sequence, string Song, string? Album, DateTimeOffset Started, DateTimeOffset Ended,
         long Played, long? Duration, long? StartPosition, long? EndPosition, string? EndReason, string? User, string? Client);
 
-    private sealed class ExportFiles
+    private sealed class Export(Budget budget)
     {
-        public string? PlayActivity { get; set; }
-        public string? DailyTracks { get; set; }
-        public string? LibraryTracks { get; set; }
+        public Budget Budget { get; } = budget;
+        public ArtistLookup Artists { get; } = new(budget);
+        public List<Play>? Plays { get; set; }
+        public bool HasDailyTracks { get; set; }
+        public bool HasLibraryTracks { get; set; }
     }
 
-    private sealed class ExpandedBudget
+    // A few megabytes can unpack to a hundred times as much, and anybody with an account can send a file.
+    private sealed class Budget
     {
-        public long Bytes { get; set; }
+        private long _unpacked;
+        private long _kept;
+
+        public void Unpack(int bytes)
+        {
+            if ((_unpacked += bytes) > MaximumExpandedBytes) throw ArchiveLimit();
+        }
+
+        public void Keep(long characters)
+        {
+            if ((_kept += characters) > MaximumKeptCharacters) throw ArchiveLimit();
+        }
     }
 }
