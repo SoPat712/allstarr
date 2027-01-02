@@ -209,9 +209,55 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.VerifyNoOtherCalls();
     }
 
+    // Jellyfin has a playlist for whatever an app names. Every HLS player plays AAC in MP4, so that is always the answer.
     [Theory]
+    [InlineData("audioCodec=flac")]
+    [InlineData("audioCodec=mp3")]
     [InlineData("audioCodec=opus")]
-    [InlineData("segmentContainer=ts")]
+    [InlineData("audioCodec=flac&segmentContainer=ts")]
+    [InlineData("container=aac&audioCodec=aac&segmentContainer=ts")]
+    [InlineData("")]
+    public async Task HlsPlaylist_AnswersWithAacWhateverCodecOrSegmentsAnAppNames(string query)
+    {
+        using var factory = HlsFactory(HlsGateway());
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/Audio/ext-deezer-song-42/main.m3u8?ApiKey=fixture-key&" + query);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var (init, segment) = HlsLinks(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HlsBytes, (await client.GetByteArrayAsync("/Audio/ext-deezer-song-42/" + init))
+            .Concat(await client.GetByteArrayAsync("/Audio/ext-deezer-song-42/" + segment)).ToArray());
+    }
+
+    // mpv-shim and JellyCon ask for songs under Videos.
+    [Fact]
+    public async Task HlsPlaylist_ASongAskedForAsAVideoPlaysTheSame()
+    {
+        using var factory = HlsFactory(HlsGateway());
+        using var client = factory.CreateClient();
+        var manifest = await client.GetStringAsync("/Videos/ext-deezer-song-42/master.m3u8?ApiKey=fixture-key&VideoCodec=h264&AudioCodec=aac,mp3");
+        var (init, segment) = HlsLinks(manifest);
+        Assert.Equal(HlsBytes, (await client.GetByteArrayAsync("/Videos/ext-deezer-song-42/" + init))
+            .Concat(await client.GetByteArrayAsync("/Videos/ext-deezer-song-42/" + segment)).ToArray());
+    }
+
+    [Fact]
+    public async Task HlsSessions_TheOldestMakeRoomWhenSomebodySkipsThroughSongs()
+    {
+        // An MP4 box that holds nothing, so that six of these fill the cache.
+        var padding = new byte[12 * 1024 * 1024];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(padding, padding.Length);
+        "free"u8.CopyTo(padding.AsSpan(4));
+        using var sessions = new ProviderHlsSessions(HlsGateway([.. HlsBytes, .. padding]).Object, TimeProvider.System);
+        var context = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", "principal", null, "hls-skipping", DateTimeOffset.UtcNow.AddMinutes(1), default);
+        var opened = new List<ProviderHlsSession>();
+        for (var song = 0; song < 9; song++)
+            opened.Add(await sessions.CreateAsync(context, "ext-deezer-song-42", "deezer", "42", new ProviderAudioDeliveryRequest()));
+        Assert.Same(opened[^1], sessions.Find(opened[^1].Id));
+        Assert.Same(opened[^2], sessions.Find(opened[^2].Id));
+        Assert.Null(sessions.Find(opened[0].Id));
+    }
+
+    [Theory]
     [InlineData("startTimeTicks=-1")]
     [InlineData("startTimeTicks=100000000")]
     public async Task FinampHls_UnavailableTransformsFailClearly(string constraint)

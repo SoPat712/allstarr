@@ -11,6 +11,8 @@ public sealed class ProviderHlsSessions(IProtocolProviderGateway providers, Time
 {
     private const int MaximumSessionBytes = 32 * 1024 * 1024;
     private readonly MemoryCache _sessions = new(new MemoryCacheOptions { SizeLimit = 64 * 1024 * 1024 });
+    // Two at a time, since each holds a whole song in memory. A third one waits for its turn.
+    private static readonly TimeSpan OpeningWait = TimeSpan.FromSeconds(20);
     private readonly SemaphoreSlim _opening = new(2);
 
     public Task<ProviderHlsSession> CreateAsync(ProtocolExecutionContext context, string itemId,
@@ -67,7 +69,7 @@ public sealed class ProviderHlsSessions(IProtocolProviderGateway providers, Time
         if (delivery.RequestError is { } invalid) throw new ProviderAudioProfileException(invalid);
         using var capacity = admission?.TryEnter(context);
         if (admission != null && capacity == null) throw new LocalCapacityException("provider-stream");
-        if (!await _opening.WaitAsync(0, context.CancellationToken)) throw new LocalCapacityException("provider-stream");
+        if (!await _opening.WaitAsync(OpeningWait, context.CancellationToken)) throw new LocalCapacityException("provider-stream");
         try
         {
             delivery = delivery with { RequireHls = true };
@@ -113,16 +115,25 @@ public sealed class ProviderHlsSessions(IProtocolProviderGateway providers, Time
                 throw new ProviderAudioProfileException("The requested HLS start position is outside the audio timeline.");
             var session = new ProviderHlsSession(Guid.NewGuid().ToString("N"), itemId, context.BackendInstanceId,
                 context.VerifiedBackendPrincipalId, clock.GetUtcNow().AddMinutes(30), bytes, layout.InitializationLength, layout.Duration, media);
-            _sessions.Set(session.Id, session, new MemoryCacheEntryOptions
+            if (!Keep(session))
             {
-                Size = bytes.Length,
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30)
-            });
-            if (!_sessions.TryGetValue(session.Id, out _))
-                throw new LocalCapacityException("provider-stream");
+                // Somebody skipping through songs fills the cache in a few minutes. The ones read longest ago make room.
+                _sessions.Compact(0.5);
+                if (!Keep(session)) throw new LocalCapacityException("provider-stream");
+            }
             return session;
         }
         finally { _opening.Release(); }
+    }
+
+    private bool Keep(ProviderHlsSession session)
+    {
+        _sessions.Set(session.Id, session, new MemoryCacheEntryOptions
+        {
+            Size = session.Bytes.Length,
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30)
+        });
+        return _sessions.TryGetValue(session.Id, out _);
     }
 
     private async Task<(byte[] Bytes, FragmentedAudioLayout Layout, ProviderMediaFormat Media)> ConvertAsync(

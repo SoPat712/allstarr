@@ -9,13 +9,15 @@ namespace allstarr.Controllers;
 
 public partial class JellyfinController
 {
+    // A service song comes in one quality, so its master playlist is the song's own playlist.
     [HttpGet("Audio/{itemId}/main.m3u8")]
+    [HttpGet("Audio/{itemId}/master.m3u8")]
     [HttpHead("Audio/{itemId}/main.m3u8")]
+    [HttpHead("Audio/{itemId}/master.m3u8")]
     public async Task<IActionResult> HlsAudio(string itemId, [FromServices] ProviderHlsSessions sessions)
     {
         var (external, provider, externalId) = _localLibraryService.ParseSongId(itemId);
-        if (!external)
-            return await ProxyJellyfinStream($"Audio/{itemId}/main.m3u8{Request.QueryString.Value}", itemId);
+        if (!external) return await ProxyJellyfinStream(BuildCurrentEndpoint(), itemId);
         // A service song that is in the library plays from the library copy. Jellyfin 12 serves no audio playlists of its
         // own, so the playlist is built here from the copy's plain stream, as it is for a service's audio.
         var nativeId = await ResolvePlayableNativeTrackAsync(itemId);
@@ -24,11 +26,11 @@ public partial class JellyfinController
 
         try
         {
-            var delivery = ProviderAudioDeliveryRequests.Jellyfin(Request.Query) with { RequireHls = true };
+            // The playlist says what is in it and every HLS player plays AAC in MP4, so that is the answer whatever codec or
+            // segment type the address names. Its limits (bitrate, sample rate, channels) still count.
+            var delivery = ProviderAudioDeliveryRequests.Jellyfin(Request.Query) with
+            { RequireHls = true, Formats = [new(["mp4"], ["aac"], ["http"])] };
             var start = delivery.StartTimeTicks / (double)TimeSpan.TicksPerSecond;
-            var container = Request.Query["segmentContainer"].ToString();
-            if (container.Length > 0 && !container.Equals("mp4", StringComparison.OrdinalIgnoreCase))
-                throw new ProviderAudioProfileException("Only AAC fragmented MP4 HLS segments are supported.");
             var context = HttpContext.RequireProtocolExecutionContext();
             var session = nativeId != null
                 ? await sessions.CreateFromLibraryAsync(context, itemId, token => OpenLibraryAudioAsync(nativeId, token),

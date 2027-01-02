@@ -134,6 +134,8 @@ public static class ProviderAudioTranscoder
     {
         List<string> arguments = ["-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "1", "-c:a", plan.Encoder];
         if (plan.Encoder == "aac") arguments.AddRange(["-profile:a", "aac_low"]);
+        // Half the time of the default search, and better than it above 64 kbit/s according to ffmpeg's own guide.
+        if (plan.Encoder == "aac" && plan.Media.Bitrate is null or >= 128000) arguments.AddRange(["-aac_coder", "fast"]);
         if (plan.Media.Bitrate is { } bitrate) arguments.AddRange(["-b:a", bitrate.ToString(CultureInfo.InvariantCulture)]);
         if (plan.Media.SampleRate is { } sampleRate) arguments.AddRange(["-ar", sampleRate.ToString(CultureInfo.InvariantCulture)]);
         if (plan.Media.Channels is { } channels) arguments.AddRange(["-ac", channels.ToString(CultureInfo.InvariantCulture)]);
