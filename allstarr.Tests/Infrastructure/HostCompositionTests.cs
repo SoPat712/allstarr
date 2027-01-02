@@ -219,7 +219,7 @@ public sealed class HostCompositionTests
     public void ClientsWithoutTheirOwnTransport_KeepFollowingRedirects()
     {
         using var factory = new AllstarrFactory("Jellyfin");
-        var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler("Lrclib");
+        var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler("no-transport-of-its-own");
         while (handler is DelegatingHandler outer) handler = outer.InnerHandler!;
         var transport = Assert.IsType<HttpClientHandler>(handler);
         Assert.True(transport.AllowAutoRedirect);
@@ -699,6 +699,20 @@ public sealed class HostCompositionTests
 
         Assert.Equal(TimeSpan.FromSeconds(5), clients.CreateClient("Lrclib").Timeout);
         Assert.Equal(TimeSpan.FromSeconds(6), clients.CreateClient("Odesli").Timeout);
+    }
+
+    [Theory]
+    [InlineData("Lrclib")]
+    [InlineData(allstarr.Core.ClientApiV2.LyricsTranslation.HttpClientName)]
+    [InlineData(allstarr.Core.Protocols.ProtocolProviderGateway.StreamingClientName)]
+    public async Task ClientsForServicesOnTheInternet_DoNotReachTheLocalNetwork(string name)
+    {
+        using var factory = new AllstarrFactory("Jellyfin");
+        using var client = factory.Services.GetRequiredService<IHttpClientFactory>().CreateClient(name);
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("http://localhost:9/"));
+
+        Assert.Contains("local or private", error.Message + error.InnerException?.Message);
     }
 
     private static ControllerContext Context(bool administrator)

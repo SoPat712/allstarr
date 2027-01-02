@@ -566,7 +566,7 @@ public partial class ExtensionHostBridge
         {
             if (!permission.StartsWith("https://*.", StringComparison.OrdinalIgnoreCase)) continue;
             var suffix = permission["https://*".Length..].TrimEnd('/');
-            if (uri.Scheme == Uri.UriSchemeHttps &&
+            if (uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort &&
                 uri.Host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) &&
                 uri.Host.Length > suffix.Length) return true;
         }

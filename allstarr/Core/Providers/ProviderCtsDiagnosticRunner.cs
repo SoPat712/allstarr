@@ -581,14 +581,10 @@ public sealed class ProviderCtsDiagnosticRunner(
 
     private static HttpClient CreateSampleClient()
     {
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            PooledConnectionLifetime = TimeSpan.Zero,
-            PooledConnectionIdleTimeout = TimeSpan.Zero,
-            MaxConnectionsPerServer = 1,
-            UseCookies = false
-        };
+        var handler = OutboundRequestGuard.CreateServiceHandler();
+        handler.PooledConnectionLifetime = TimeSpan.Zero;
+        handler.PooledConnectionIdleTimeout = TimeSpan.Zero;
+        handler.MaxConnectionsPerServer = 1;
         var client = new HttpClient(handler, disposeHandler: true)
         {
             Timeout = Timeout.InfiniteTimeSpan

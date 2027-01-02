@@ -250,7 +250,7 @@ public sealed class ProviderTryService(IProviderRegistry providers, ProviderDiag
 
     private static string SafeFileName(string name) => new string(name.Select(character =>
         char.IsControl(character) || character is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' ? '_' : character).ToArray())[..Math.Min(200, name.Length)];
-    private static readonly HttpClient StreamClient = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+    private static readonly HttpClient StreamClient = new(OutboundRequestGuard.CreateServiceHandler())
     { Timeout = Timeout.InfiniteTimeSpan };
 }
 

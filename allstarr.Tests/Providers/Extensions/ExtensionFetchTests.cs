@@ -165,6 +165,23 @@ public sealed class ExtensionFetchTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [InlineData("https://api.example.test/v1", true)]
+    [InlineData("https://api.example.test:8443/v1", false)]
+    [InlineData("https://example.test/v1", false)]
+    public void Fetch_AWildcardOriginCoversTheNamesBelowItOnTheOrdinaryPort(string url, bool allowed)
+    {
+        var root = CreateRoot();
+        try
+        {
+            var bridge = new ExtensionHostBridge(root, new TestHttpClientFactory(new SearchHandler()), NullLogger.Instance,
+                new ExtensionRuntimePermissionSet(new HashSet<string>(["https://*.example.test/"]), new HashSet<string>(), new HashSet<string>()));
+
+            Assert.Equal(allowed, bridge.IsNetworkAllowed(new Uri(url)));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static string CreateRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), "allstarr-fetch-tests", Guid.NewGuid().ToString("N"));

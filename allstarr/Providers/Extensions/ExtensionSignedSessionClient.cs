@@ -1170,7 +1170,7 @@ internal sealed partial class ExtensionSignedSessionClient
         {
             if (!permission.StartsWith("https://*.", StringComparison.OrdinalIgnoreCase)) continue;
             var suffix = permission["https://*".Length..].TrimEnd('/');
-            if (uri.Host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && uri.Host.Length > suffix.Length) return;
+            if (uri.IsDefaultPort && uri.Host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && uri.Host.Length > suffix.Length) return;
         }
         throw new UnauthorizedAccessException("Signed session origin is not approved.");
     }

@@ -38,10 +38,10 @@ public static class OutboundRequestGuard
     };
 
     /// <summary>
-    /// The client for extensions, whose approved names can resolve to the local network as well. It still goes through
-    /// the server's own outbound proxy if there is one, which looks the names up itself.
+    /// The client for extensions and other services on the internet, whose names can resolve to the local network as well.
+    /// It still goes through the server's own outbound proxy if there is one, which looks the names up itself.
     /// </summary>
-    public static SocketsHttpHandler CreateExtensionHandler() => new()
+    public static SocketsHttpHandler CreateServiceHandler() => new()
     {
         AllowAutoRedirect = false,
         UseCookies = false,

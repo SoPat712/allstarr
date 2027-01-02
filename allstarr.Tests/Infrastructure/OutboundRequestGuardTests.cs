@@ -83,7 +83,7 @@ public class OutboundRequestGuardTests
         {
             var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
             using var client = new HttpClient(extension
-                ? OutboundRequestGuard.CreateExtensionHandler() : OutboundRequestGuard.CreateMetadataHandler());
+                ? OutboundRequestGuard.CreateServiceHandler() : OutboundRequestGuard.CreateMetadataHandler());
             var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync($"http://localhost:{port}/cover.jpg"));
             Assert.Contains("local or private", error.Message + error.InnerException?.Message);
             Assert.False(listener.Pending());

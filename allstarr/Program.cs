@@ -349,9 +349,19 @@ builder.Services.Configure<MusicLinkSettings>(builder.Configuration.GetSection("
 builder.Services.Configure<SongPortSettings>(builder.Configuration.GetSection("SongPort"));
 builder.Services.AddHttpClient("Odesli", client => client.Timeout = TimeSpan.FromSeconds(6)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false });
-builder.Services.AddHttpClient("Lrclib", client => client.Timeout = TimeSpan.FromSeconds(5));
-builder.Services.AddHttpClient(LyricsTranslation.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(4)).RemoveAllLoggers();
-builder.Services.AddHttpClient("ExtensionSdkV1").ConfigurePrimaryHttpMessageHandler(OutboundRequestGuard.CreateExtensionHandler);
+builder.Services.AddHttpClient("Lrclib", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(5);
+    client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(OutboundRequestGuard.CreateServiceHandler);
+builder.Services.AddHttpClient(LyricsTranslation.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(4);
+    client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+}).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(OutboundRequestGuard.CreateServiceHandler);
+builder.Services.AddHttpClient(ProtocolProviderGateway.StreamingClientName)
+    .ConfigurePrimaryHttpMessageHandler(OutboundRequestGuard.CreateServiceHandler);
+builder.Services.AddHttpClient("ExtensionSdkV1").ConfigurePrimaryHttpMessageHandler(OutboundRequestGuard.CreateServiceHandler);
 builder.Services.AddHttpClient("AppleMusic")
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
     {

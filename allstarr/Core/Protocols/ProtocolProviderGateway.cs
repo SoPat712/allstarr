@@ -43,7 +43,7 @@ public sealed partial class ProtocolProviderGateway(
     Music.UnplayableSongs? unplayableSongs = null,
     IProviderRouteAccountResolver? accounts = null) : IProtocolProviderGateway
 {
-    private const string StreamingClientName = "ProtocolProviderStreaming";
+    internal const string StreamingClientName = "ProtocolProviderStreaming";
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     // Read by the nested classes too, which can't reach a constructor parameter.
     private readonly IProviderRouter router = router;
