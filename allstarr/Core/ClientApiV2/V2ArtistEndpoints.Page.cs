@@ -35,6 +35,8 @@ public sealed partial class V2ArtistEndpoints
         var links = new List<ArtistServiceLink>();
         if (service != null) links.Add(new(requested.provider!, requested.externalId!, library == null ? "id" : provenBy ?? "songs"));
         var due = library != null;
+        // Asked before the links are read, so a comparison that ends in between counts as still going, not as having found nothing.
+        var comparing = library != null && await IsComparingAsync(execution, library.Name);
         if (library != null && libraryArtists != null)
         {
             (var tied, due) = await libraryArtists.ServiceArtistsAsync(execution, library.Name, library.MusicBrainz, providers);
@@ -78,11 +80,13 @@ public sealed partial class V2ArtistEndpoints
                 // Songs are matched in the background, so a later visit can show what the services have.
                 try { await artistLinks.RequestAsync(owner, library.Name, execution.CancellationToken); }
                 catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested) { }
+            // Without a single service the page isn't the whole artist until the comparison is through.
+            comparing = links.Count == 0 && (comparing || await IsComparingAsync(execution, library.Name));
         }
         using var ownedDocument = ownedRead == null ? null : await ownedRead;
         using var appearsDocument = appearsRead == null ? null : await appearsRead;
         using var songsDocument = songsRead == null ? null : await songsRead;
-        var (catalogue, complete) = await servicesRead;
+        var (catalogue, answered) = await servicesRead;
         var following = await followingRead;
 
         var merging = RequestTiming.Current?.Stage("merge");
@@ -137,11 +141,18 @@ public sealed partial class V2ArtistEndpoints
             { Provider = libraryArtists?.ServiceProvider(V2Ids.Artist(other.Id), V2IdKind.Artist) })
             .DistinctBy(card => card.Id).Take(SimilarLimit).ToArray();
         IReadOnlyList<V2AlbumSummary> Of(string type) => led.Where(album => album.Type == type).Take(ReleaseLimit).ToArray();
-        return new(artist, pageIds, services, topSongs, Of("album"), Of("ep"), Of("single"), appearsOn, similar, complete)
+        return new(artist, pageIds, services, topSongs, Of("album"), Of("ep"), Of("single"), appearsOn, similar, answered && !comparing)
         {
             Bio = new[] { library?.Overview }.Concat(found.Select(item => item.Biography))
                 .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))?.Trim()
         };
+    }
+
+    private async Task<bool> IsComparingAsync(ProtocolExecutionContext execution, string name)
+    {
+        if (artistLinks == null || execution.Actor?.EffectiveUserId is not { } owner) return false;
+        try { return await artistLinks.IsCheckingOrQueuedAsync(owner, name, execution.CancellationToken); }
+        catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested) { return false; }
     }
 
     // The library's most played songs, then the services' that it doesn't have, by any of the artist's names.

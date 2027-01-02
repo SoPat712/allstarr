@@ -38,6 +38,9 @@ public interface ILibraryArtistLinks
     /// <summary>Whether the artist is being compared with the services right now, so open questions may still answer themselves.</summary>
     Task<bool> IsCheckingAsync(Guid owner, string name, CancellationToken token) => Task.FromResult(false);
 
+    /// <summary>The same, and also while the comparison waits behind other work.</summary>
+    Task<bool> IsCheckingOrQueuedAsync(Guid owner, string name, CancellationToken token) => Task.FromResult(false);
+
     Task RecordCandidatesAsync(Guid owner, IReadOnlyCollection<string> names, IReadOnlyCollection<Artist> artists,
         CancellationToken token);
 
@@ -94,7 +97,11 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
         return true;
     }
 
-    public Task<bool> IsCheckingAsync(Guid owner, string name, CancellationToken token) => index.HasJobAsync(owner, KeyPrefix(name), now: true, token);
+    public Task<bool> IsCheckingAsync(Guid owner, string name, CancellationToken token) =>
+        index.HasJobAsync(owner, KeyPrefix(name), running: true, queuedSince: clock.UtcNow.AddMinutes(-1), token);
+
+    public Task<bool> IsCheckingOrQueuedAsync(Guid owner, string name, CancellationToken token) =>
+        index.HasJobAsync(owner, KeyPrefix(name), running: true, queuedSince: DateTimeOffset.MinValue, token);
 
     public async Task RecordCandidatesAsync(Guid owner, IReadOnlyCollection<string> names, IReadOnlyCollection<Artist> artists,
         CancellationToken token)
@@ -109,7 +116,7 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
         foreach (var (name, left) in await index.UncomparedAsync(owner, names, artists, token))
             // One that hasn't started yet will see them all. The day's first job may have run before a slow service
             // answered, so what it missed is compared on its own instead of waiting for tomorrow.
-            if (!await index.HasJobAsync(owner, KeyPrefix(name), now: false, token) && !await RequestDayAsync(owner, name, token))
+            if (!await index.HasJobAsync(owner, KeyPrefix(name), running: false, queuedSince: DateTimeOffset.MinValue, token) && !await RequestDayAsync(owner, name, token))
                 await EnqueueAsync($"{await DayKeyAsync(owner, name, token)}:{left}", new(owner, name.Trim(), ServicesOnly: true), token);
     }
 

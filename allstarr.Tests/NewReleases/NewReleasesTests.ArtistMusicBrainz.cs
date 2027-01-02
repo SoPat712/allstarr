@@ -219,9 +219,10 @@ public sealed partial class NewReleasesTests
         var links = new LibraryArtistLinks(index, _queue, _clock);
         await links.RequestAsync(_first, "Artist", default);
         Assert.True(await links.IsCheckingAsync(_first, "Artist", default));
-        // Behind a long queue nobody waits for it.
+        // Behind a long queue nobody waits for it, but it's still to come.
         _clock.UtcNow = _clock.UtcNow.AddMinutes(2);
         Assert.False(await links.IsCheckingAsync(_first, "Artist", default));
+        Assert.True(await links.IsCheckingOrQueuedAsync(_first, "Artist", default));
         await index.RecordCandidatesAsync(_first, ["Artist"], service.Artists);
         var claim = (await _queue.ClaimNextAsync("artist-links", [LibraryArtistLinks.JobType]))!;
         Assert.True(await links.IsCheckingAsync(_first, "Artist", default));
@@ -232,6 +233,7 @@ public sealed partial class NewReleasesTests
         Assert.Equal(DurableJobCompletionKind.Deferred, done.Kind);
         // The comparing is done; only MusicBrainz is waited for.
         Assert.False(await links.IsCheckingAsync(_first, "Artist", default));
+        Assert.False(await links.IsCheckingOrQueuedAsync(_first, "Artist", default));
         listed.Busy = false;
         _clock.UtcNow = _clock.UtcNow.AddMinutes(11);
         Assert.Equal(1, await RunArtistJobsAsync(index));

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using allstarr.Core.ClientApiV2;
+using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using Microsoft.AspNetCore.WebUtilities;
@@ -21,7 +22,8 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ClientApiV2_ArtistPageOfALibraryOnlyArtistShowsTheLibraryAlone()
     {
         var gateway = V2BatchGateway();
-        using var factory = ArtistPageFactory(gateway, artistFields: ""","Overview":"A library biography." """);
+        using var factory = ArtistPageFactory(gateway, artistFields: ""","Overview":"A library biography." """,
+            links: Mock.Of<ILibraryArtistLinks>());
         using var icons = new ProviderIconFiles();
         using var client = CreateClientApiClient(factory);
         icons.Use(factory.Services);
@@ -55,6 +57,27 @@ public sealed partial class ProtocolRouteFixtureTests
         var batch = await ReadV2Batch(client, $"/allstarr/v1/artists/{V2Ids.Artist("artist1")}?include=page");
         Assert.Equal(200, batch["status"]!.GetValue<int>());
         Assert.True(JsonNode.DeepEquals(page, batch["body"]!["page"]));
+    }
+
+    [Fact]
+    public async Task ClientApiV2_ArtistPageIsNotCompleteWhileTheArtistIsStillLookedForOnTheServices()
+    {
+        var comparing = true;
+        var links = new Mock<ILibraryArtistLinks>();
+        links.Setup(item => item.IsCheckingOrQueuedAsync(It.IsAny<Guid>(), "Library artist", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => comparing);
+        using var factory = ArtistPageFactory(V2BatchGateway(), links: links.Object);
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+
+        async Task<bool> CompleteAsync() => JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/artists/artist1?include=page"))!
+            ["page"]!["complete"]!.GetValue<bool>();
+
+        Assert.False(await CompleteAsync());
+        links.Verify(item => item.RequestAsync(It.IsAny<Guid>(), "Library artist", It.IsAny<CancellationToken>()), Times.Once);
+        // It's over and nobody has the artist.
+        comparing = false;
+        Assert.True(await CompleteAsync());
     }
 
     [Fact]
@@ -379,7 +402,7 @@ public sealed partial class ProtocolRouteFixtureTests
     /// only appears on, and one song.
     /// </summary>
     private static ProtocolFactory ArtistPageFactory(Mock<IProtocolProviderGateway> gateway, string artistFields = "", bool photo = true,
-        string libraryArtists = """{"Id":"artist1","Name":"Library artist"}""")
+        string libraryArtists = """{"Id":"artist1","Name":"Library artist"}""", ILibraryArtistLinks? links = null)
     {
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(item => item.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -412,6 +435,9 @@ public sealed partial class ProtocolRouteFixtureTests
             services.AddSingleton(gateway.Object);
             services.RemoveAll<IBackendLibraryAccessResolver>();
             services.AddSingleton(access.Object);
+            if (links == null) return;
+            services.RemoveAll<ILibraryArtistLinks>();
+            services.AddSingleton(links);
         });
     }
 }

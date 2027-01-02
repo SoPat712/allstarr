@@ -157,17 +157,16 @@ public sealed partial class LibraryArtistIndex
     }
 
     /// <summary>
-    /// Whether a job comparing this artist is waiting to start or, for <paramref name="now"/>, is running or was queued in
-    /// the last minute. One that only waits to ask MusicBrainz again doesn't count.
+    /// Whether a job comparing this artist has waited to start since <paramref name="queuedSince"/> at the earliest or, with
+    /// <paramref name="running"/>, is running. One that only waits to ask MusicBrainz again doesn't count.
     /// </summary>
-    internal async Task<bool> HasJobAsync(Guid owner, string keyPrefix, bool now, CancellationToken token)
+    internal async Task<bool> HasJobAsync(Guid owner, string keyPrefix, bool running, DateTimeOffset queuedSince, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var soon = clock.UtcNow.AddSeconds(15);
-        var since = now ? clock.UtcNow.AddMinutes(-1) : DateTimeOffset.MinValue;
         var scope = DurableJobQueue.CreateUserScopeKey(owner);
         return await db.Jobs.AsNoTracking().AnyAsync(job => job.ScopeKey == scope && job.Type == LibraryArtistLinks.JobType &&
-            job.IdempotencyKey.StartsWith(keyPrefix) && (now && job.State == DurableJobState.Running ||
-                (job.State == DurableJobState.Pending || job.State == DurableJobState.RetryScheduled) && job.AvailableAt <= soon && job.AvailableAt >= since), token);
+            job.IdempotencyKey.StartsWith(keyPrefix) && (running && job.State == DurableJobState.Running ||
+                (job.State == DurableJobState.Pending || job.State == DurableJobState.RetryScheduled) && job.AvailableAt <= soon && job.AvailableAt >= queuedSince), token);
     }
 }
