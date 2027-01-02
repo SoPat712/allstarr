@@ -87,9 +87,9 @@ public partial class JellyfinController
                         artists.ValueKind == JsonValueKind.Array)
                         artist = artists.EnumerateArray().FirstOrDefault().ValueKind == JsonValueKind.String
                             ? artists[0].GetString() : null;
-                    foreach (var song in await merge.MissingAlbumSongsAsync(context, name.GetString() ?? "", artist ?? "", titles, parent,
-                        AlbumMusicBrainzIds.Of(detail.RootElement)?.Release))
-                        additions.Add(QuerySong(song));
+                    var missing = await merge.MissingAlbumSongsAsync(context, name.GetString() ?? "", artist ?? "", titles, parent,
+                        AlbumMusicBrainzIds.Of(detail.RootElement)?.Release);
+                    additions.AddRange(await AlbumAdditionsAsync(missing, owned.Select(row => row["Id"]?.GetValue<string>() ?? "")));
                     var discs = AlbumSongs.DiscsBeside(owned.Select(row => row["ParentIndexNumber"]?.GetValue<int>()),
                         [.. additions.Select(DiscOf)]);
                     foreach (var (row, disc) in additions.Zip(discs)) row["ParentIndexNumber"] = disc;

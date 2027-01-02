@@ -304,13 +304,14 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 ? item.Line.Cues![^1].EndMilliseconds : null))
             .ToList();
 
-    public IActionResult CreateAlbumResponse(string format, Album album)
+    /// <param name="songs">The album's rows in the answer's format, when some of them are the listener's own files.</param>
+    public IActionResult CreateAlbumResponse(string format, Album album, IEnumerable<object>? songs = null)
     {
         if (format == "json")
         {
             var result = ConvertAlbumToJson(album);
             result["isCompilation"] = ReleaseType(album) == "Compilation";
-            result["song"] = album.Songs.Select(ConvertSongToJson).ToList();
+            result["song"] = songs ?? album.Songs.Select(ConvertSongToJson).ToList();
             return CreateJsonResponse(new Dictionary<string, object?>
             {
                 ["status"] = "ok",
@@ -321,10 +322,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
 
         var ns = XNamespace.Get(SubsonicNamespace);
         var albumElement = ConvertAlbumToXml(album, ns);
-        foreach (var song in album.Songs)
-        {
-            albumElement.Add(ConvertSongToXml(song, ns));
-        }
+        albumElement.Add(songs ?? album.Songs.Select(song => ConvertSongToXml(song, ns)));
         var doc = new XDocument(
             new XElement(ns + "subsonic-response",
                 new XAttribute("status", "ok"),

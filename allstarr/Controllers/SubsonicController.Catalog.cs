@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using allstarr.Core.Music;
+using allstarr.Core.Protocols.Subsonic;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using allstarr.Services.Subsonic;
@@ -67,6 +68,53 @@ public partial class SubsonicController
         if (json.GetValueOrDefault("artists") is not List<object> credits) return;
         foreach (var credit in credits.OfType<Dictionary<string, object>>())
             if (credit.GetValueOrDefault("id") is string id && id == libraryArtistId) credit["id"] = pageArtistId;
+    }
+
+    // An album page never waits longer than this for the listener's copies of the songs it lacks.
+    private static readonly TimeSpan LibraryCopyWait = TimeSpan.FromSeconds(3);
+
+    // An album's songs that come from a service. One the listener has on another release is that file, so its plays, star and
+    // lyrics are the library's, shown at its place on this album.
+    private async Task<List<object>> AlbumSongRowsAsync(IReadOnlyList<Song> songs, SubsonicRequestParameters parameters, string format)
+    {
+        var copies = new Dictionary<Song, object>(ReferenceEqualityComparer.Instance);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+        limit.CancelAfter(LibraryCopyWait);
+        try
+        {
+            var native = new SubsonicNativeMusicSearch(_proxyService, _modelMapper, _responseBuilder, SubsonicRequestParameters
+                .FromDictionary(parameters.Select(RelayAuthParameters)), format);
+            foreach (var entry in await _musicSearch.ProjectSongsAsync(CurrentProtocolContext, songs, native, limit.Token, cacheSearch: true))
+                if (entry is { Native: { } copy, Origin: { } song }) copies[song] = copy.Payload;
+        }
+        catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogDebug("Library copies of an album's songs were not read in time");
+        }
+        return [.. songs.Select(song =>
+        {
+            object row = format == "json" ? _responseBuilder.ConvertSongToJson(song)
+                : _responseBuilder.ConvertSongToXml(song, XNamespace.Get("http://subsonic.org/restapi"));
+            if (!copies.TryGetValue(song, out var copy)) return row;
+            PutAtAlbumPlace(copy, row);
+            return copy;
+        })];
+    }
+
+    private static void PutAtAlbumPlace(object copy, object place)
+    {
+        foreach (var key in new[] { "album", "albumId", "parent", "track", "discNumber", "coverArt" })
+            if (copy is XElement xml && place is XElement xmlPlace)
+            {
+                if (xmlPlace.Attribute(key) is { } value) xml.SetAttributeValue(key, value.Value);
+                // Without a cover of its own the place shows the file's; any other value is the other release's.
+                else if (key != "coverArt") xml.SetAttributeValue(key, null);
+            }
+            else if (copy is Dictionary<string, object> json && place is Dictionary<string, object> jsonPlace)
+            {
+                if (jsonPlace.TryGetValue(key, out var value)) json[key] = value;
+                else if (key != "coverArt") json.Remove(key);
+            }
     }
 
     /// <summary>A library artist's name, or nothing when the media server doesn't give it.</summary>

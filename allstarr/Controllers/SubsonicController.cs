@@ -836,7 +836,7 @@ public partial class SubsonicController : ControllerBase
                 return _responseBuilder.CreateError(format, 70, "Album not found");
             }
 
-            return _responseBuilder.CreateAlbumResponse(format, album);
+            return _responseBuilder.CreateAlbumResponse(format, album, await AlbumSongRowsAsync(album.Songs, parameters, format));
         }
 
         var relayEndpoint = Request.Path.Value?.TrimStart('/') ?? "rest/getAlbum";
@@ -845,11 +845,8 @@ public partial class SubsonicController : ControllerBase
             parameters,
             HttpContext.RequestAborted);
         return await MergeProviderChildrenAsync(nativeResult, format, "album", "song", async (name, artist, titles, _) =>
-            (await _catalogMerge.MissingAlbumSongsAsync(CurrentProtocolContext, name, artist ?? "", titles, id))
-            .Select(song => format == "json"
-                ? (object)_responseBuilder.ConvertSongToJson(song)
-                : _responseBuilder.ConvertSongToXml(song, XNamespace.Get("http://subsonic.org/restapi")))
-            .ToList());
+            await AlbumSongRowsAsync(await _catalogMerge.MissingAlbumSongsAsync(CurrentProtocolContext, name, artist ?? "", titles, id),
+                parameters, format));
     }
 
     /// <summary>
@@ -888,7 +885,11 @@ public partial class SubsonicController : ControllerBase
                     .Select(child => (object)(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(child) ?? [])), name) : [];
                 var missing = await FindMissingSafelyAsync(findMissing, name, artist, titles, nativeAlbums);
                 if (missing.Count == 0) return passthrough;
-                var added = missing.Select(item => System.Text.Json.JsonSerializer.SerializeToNode(item)!.AsObject()).ToArray();
+                // An album can hold the listener's file under another title than the service's.
+                var held = children.Select(child => child?["id"]?.ToString()).ToHashSet(StringComparer.Ordinal);
+                var added = missing.Select(item => System.Text.Json.JsonSerializer.SerializeToNode(item)!.AsObject())
+                    .Where(child => !held.Contains(child["id"]?.ToString())).ToArray();
+                if (added.Length == 0) return passthrough;
                 if (childElement == "song")
                 {
                     var discs = AlbumSongs.DiscsBeside(children.Select(child => DiscOf(child?["discNumber"]?.ToString())),
@@ -917,15 +918,16 @@ public partial class SubsonicController : ControllerBase
             var xmlMissing = await FindMissingSafelyAsync(findMissing, parentXml.Attribute("name")?.Value ?? "",
                 parentXml.Attribute("artist")?.Value, xmlTitles, childElement == "album"
                     ? DescribeNativeAlbums(parentXml.Elements(ns + childElement).Cast<object>(), parentXml.Attribute("name")?.Value ?? "") : []);
-            if (xmlMissing.Count == 0) return passthrough;
+            var xmlHeld = parentXml.Elements(ns + childElement).Select(child => child.Attribute("id")?.Value).ToHashSet(StringComparer.Ordinal);
+            var xmlAdded = xmlMissing.OfType<XElement>().Where(child => !xmlHeld.Contains(child.Attribute("id")?.Value)).ToArray();
+            if (xmlAdded.Length == 0) return passthrough;
             if (childElement == "song")
             {
-                var added = xmlMissing.OfType<XElement>().ToArray();
                 var discs = AlbumSongs.DiscsBeside(parentXml.Elements(ns + childElement).Select(child => DiscOf(child.Attribute("discNumber")?.Value)),
-                    [.. added.Select(child => DiscOf(child.Attribute("discNumber")?.Value))]);
-                foreach (var (child, disc) in added.Zip(discs)) child.SetAttributeValue("discNumber", disc);
+                    [.. xmlAdded.Select(child => DiscOf(child.Attribute("discNumber")?.Value))]);
+                foreach (var (child, disc) in xmlAdded.Zip(discs)) child.SetAttributeValue("discNumber", disc);
             }
-            foreach (var element in xmlMissing.OfType<XElement>())
+            foreach (var element in xmlAdded)
             {
                 element.Name = ns + childElement;
                 parentXml.Add(element);
