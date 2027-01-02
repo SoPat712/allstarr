@@ -164,6 +164,13 @@
 - Films and series stay out of Jellyfin music apps, even when an app asks for one by its id or searches without saying what for.
 - With debug logging on, a search address is written to the log without the app's sign-in. Support bundles hide a few more spellings of tokens and passwords, too.
 - The pictures extensions bring can't run scripts in your browser, and a website you allowed for a music app no longer gets answers from the dashboard.
+- **Clean only, locked** holds for every way an app can ask for a song. Two unusual kinds of request could still play an explicit one from your library.
+- An extension only gets a saved token or password when you've approved that permission for it. Extensions made for Allstarr get a placeholder instead of the value, as their guide always said.
+- Lyrics, history files and pictures that were made to be huge or endlessly nested are turned away before they fill the server's memory. A history export is read one play at a time now, which also makes big ones lighter to import.
+- Lyrics, translations and songs from services are only fetched from addresses on the internet, never from one on your home network that a service points to.
+- Only an administrator can set a playlist to update more than once an hour. A schedule you already have stays as it is.
+- Sign-ins from one IPv6 connection count as one address, and it takes a lot more of them (300 a minute instead of 60) before everybody else has to wait.
+- A playlist you import from a file can only be read by you, and the support file hides more kinds of tokens and passwords.
 - Monochrome moved its API to a new address and now asks for a check in a web browser before it plays songs. Allstarr uses the new address, and the session helper passes Monochrome's check the same way it signs Mornye extensions in: it keeps one encrypted playback session for the whole server and renews it before it ends. Without the helper, Monochrome's source check says **Needs a browser check** instead of reporting a passing service failure. If a source's API moves again, its check says **Source changed its API**.
 - Lyrics sources that listeners often pick when the shown lyrics are wrong rank a little higher for every song. The lift is small on purpose: it settles close calls and never beats better timing.
 - Lyrics search covers every song Allstarr knows and stops keeping a processor core busy. It used to read each song again for every place it had been seen and started over at every restart, so on a large library it never got to the end. Now it reads each song once, new songs first, and picks up where it left off.
