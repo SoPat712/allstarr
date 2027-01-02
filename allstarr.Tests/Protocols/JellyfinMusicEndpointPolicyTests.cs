@@ -137,6 +137,19 @@ public sealed class JellyfinMusicEndpointPolicyTests
         Assert.Equal(
             "local-playlist-id",
             JellyfinMusicEndpointPolicy.ReferencedItemId("/Items/local-playlist-id"));
+        Assert.Equal(JellyfinEndpointAccess.RequiresPlaylistItem, Evaluate(method, "/Users/user-id/Items/local-playlist-id").Access);
+    }
+
+    [Theory]
+    [InlineData("/Artists/0123456789abcdef0123456789abcdef")]
+    [InlineData("/Artists/01234567-89ab-cdef-0123-456789abcdef/Similar")]
+    [InlineData("/Albums/0123456789abcdef0123456789abcdef/Similar")]
+    [InlineData("/Songs/0123456789abcdef0123456789abcdef/InstantMix")]
+    public void Evaluate_ChecksTheItemWhateverTheAddressCallsIt(string path)
+    {
+        Assert.Equal(JellyfinEndpointAccess.RequiresMusicItem, Evaluate("GET", path).Access);
+        Assert.Equal(path.Split('/')[2], JellyfinMusicEndpointPolicy.ReferencedItemId(path));
+        Assert.Equal(JellyfinEndpointAccess.Music, Evaluate("GET", "/Artists/Grimes").Access);
     }
 
     [Fact]

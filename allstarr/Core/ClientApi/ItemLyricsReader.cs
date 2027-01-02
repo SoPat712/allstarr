@@ -251,10 +251,7 @@ public sealed class ItemLyricsReader(
 
         var (body, _) = await jellyfin.GetItemAsync(itemId, JellyfinAuthFilter.CallerHeaders(http.Request), execution.CancellationToken);
         using var document = body;
-        if (body == null || body.RootElement.ValueKind != JsonValueKind.Object ||
-            !body.RootElement.TryGetProperty("Id", out var nativeId) || nativeId.ValueKind != JsonValueKind.String ||
-            !SameNativeItem(nativeId.GetString(), itemId) || !body.RootElement.TryGetProperty("Type", out var type) ||
-            type.GetString() != "Audio") return null;
+        if (body == null || !body.RootElement.TryGetProperty("Type", out var type) || type.GetString() != "Audio") return null;
         var item = body.RootElement;
         var rating = CleanOnlyProtocolContent.Rating((JsonObject)JsonNode.Parse(item.GetRawText())!, ProtocolKind.Jellyfin);
         if (policy?.Includes(rating) == false) return null;
@@ -301,10 +298,6 @@ public sealed class ItemLyricsReader(
             return status == StatusCodes.Status200OK && body != null ? BackendLyrics.ParseJellyfin(body.RootElement) : null;
         }
     }
-
-    internal static bool SameNativeItem(string? actual, string expected) =>
-        string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase) ||
-        Guid.TryParse(actual, out var actualGuid) && Guid.TryParse(expected, out var expectedGuid) && actualGuid == expectedGuid;
 
     private sealed record LyricsItem(Song Song, string ResourceKey, ProtocolLyricsSources Sources);
 }

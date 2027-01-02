@@ -95,9 +95,7 @@ public partial class JellyfinController
         if (!string.IsNullOrWhiteSpace(effectiveArtistIds))
         {
             _logger.LogDebug("Library artist filter requested, proxying to Jellyfin");
-            var endpoint = userId != null
-                ? JellyfinItemRoutes.Items(userId, Request.QueryString.Value)
-                : $"Items{Request.QueryString}";
+            var endpoint = userId != null ? JellyfinItemRoutes.Items(userId, MusicQuery()) : "Items?" + MusicQuery();
             var (result, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
             return HandleProxyResponse(result, statusCode);
         }
@@ -111,12 +109,21 @@ public partial class JellyfinController
     private async Task<IActionResult> SearchLibraryOnlyAsync(string searchTerm)
     {
         using var libraryTiming = RequestTiming.Current?.Stage("library");
-        var parts = (Request.QueryString.Value ?? "").TrimStart('?').Split('&')
-            .Where(part => !Uri.UnescapeDataString(part.Split('=', 2)[0]).Equals("allstarrScope", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var query = MusicQuery(leftOut: "allstarrScope");
         var path = Request.Path.Value!.TrimStart('/');
-        if (await ReadLibraryScopeAsync(path, parts, searchTerm.Trim().Trim('"')) is { } narrowed) return narrowed;
-        var (body, status) = await _proxyService.GetJsonAsync(path + "?" + string.Join('&', parts), null, Request.Headers, HttpContext.RequestAborted);
+        if (await ReadLibraryScopeAsync(path, query.Split('&'), searchTerm.Trim().Trim('"')) is { } narrowed) return narrowed;
+        var (body, status) = await _proxyService.GetJsonAsync(path + "?" + query, null, Request.Headers, HttpContext.RequestAborted);
         return HandleProxyResponse(body, status);
+    }
+
+    // The app's own query, with the music kinds when it names none: films and series would come along otherwise.
+    private string MusicQuery(string? leftOut = null)
+    {
+        var untyped = string.IsNullOrWhiteSpace(Request.Query["IncludeItemTypes"]);
+        var parts = (Request.QueryString.Value ?? "").TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Where(part =>
+            Uri.UnescapeDataString(part.Split('=', 2)[0]) is var name && !name.Equals(leftOut, StringComparison.OrdinalIgnoreCase) &&
+            !(untyped && name.Equals("IncludeItemTypes", StringComparison.OrdinalIgnoreCase)));
+        return string.Join('&', untyped ? parts.Append("IncludeItemTypes=" + JellyfinMusicEndpointPolicy.DefaultMusicItemTypes) : parts);
     }
 
     // What a playlist or a service's item holds; null for a parent the media server lists itself.
@@ -568,7 +575,7 @@ public partial class JellyfinController
 
         var cleanQuery = searchTerm.Trim().Trim('"');
         var requestedTypes = ParseItemTypes(includeItemTypes);
-        var externalSearchLimits = GetExternalSearchLimits(requestedTypes, limit, includePlaylistsAsAlbums: false);
+        var externalSearchLimits = GetExternalSearchLimits(requestedTypes, Math.Min(limit, 500), includePlaylistsAsAlbums: false);
 
         _logger.LogDebug(
             "SEARCH TRACE: hint limits for query '{Query}' => songs={SongLimit}, albums={AlbumLimit}, artists={ArtistLimit}",

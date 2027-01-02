@@ -48,10 +48,7 @@ public partial class JellyfinController
             var headers = allstarr.Filters.JellyfinAuthFilter.CallerHeaders(Request);
             var (item, _) = await _proxyService.GetItemAsync(itemId, headers, protocol.CancellationToken);
             using var nativeItem = item;
-            if (item == null || item.RootElement.ValueKind != JsonValueKind.Object ||
-                !item.RootElement.TryGetProperty("Id", out var nativeId) || nativeId.ValueKind != JsonValueKind.String ||
-                !SameNativeItem(nativeId.GetString(), itemId) || !item.RootElement.TryGetProperty("Type", out var typeEl) ||
-                typeEl.GetString() != "Audio")
+            if (item == null || !item.RootElement.TryGetProperty("Type", out var typeEl) || typeEl.GetString() != "Audio")
             {
                 return NotFound(new { error = "Song not found" });
             }
@@ -115,8 +112,4 @@ public partial class JellyfinController
     }
 
     #endregion
-
-    private static bool SameNativeItem(string? actual, string expected) =>
-        string.Equals(actual, expected, StringComparison.Ordinal) ||
-        Guid.TryParse(actual, out var actualGuid) && Guid.TryParse(expected, out var expectedGuid) && actualGuid == expectedGuid;
 }

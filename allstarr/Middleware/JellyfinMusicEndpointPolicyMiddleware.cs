@@ -165,7 +165,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         JellyfinProxyService proxyService,
         IHeaderDictionary? headers)
     {
-        var (item, statusCode) = await proxyService.GetItemAsync(Uri.EscapeDataString(itemId), headers);
+        var (item, statusCode) = await proxyService.GetItemAsync(itemId, headers);
         using (item)
         {
             if (statusCode != StatusCodes.Status200OK || item == null || !item.RootElement.TryGetProperty("Type", out var type))

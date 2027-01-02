@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.AspNetCore.WebUtilities;
 using allstarr.Core.Protocols;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
@@ -117,5 +118,89 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.DoesNotContain("allstarrScope", forwarded!);
         Assert.Contains("Fields=MediaSources&Fields=ChildCount", forwarded!);
         gateway.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("/Items?searchTerm=a&allstarrScope=library")]
+    [InlineData("/Items?ArtistIds=,")]
+    [InlineData("/Items?Recursive=true")]
+    public async Task JellyfinListingWithoutKindsAsksTheMediaServerForMusicOnly(string path)
+    {
+        var forwarded = new List<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            lock (forwarded) forwarded.Add(request.RequestUri.PathAndQuery);
+            return Json(200, """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""");
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(path + "&ApiKey=listener");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotEmpty(forwarded);
+        Assert.All(forwarded, request => Assert.Contains("Audio", QueryHelpers.ParseQuery(new Uri("http://media.test" + request).Query)
+            .First(pair => pair.Key.Equals("IncludeItemTypes", StringComparison.OrdinalIgnoreCase)).Value.ToString()));
+    }
+
+    // Jellyfin adds up the values of a repeated parameter and can end up with another kind.
+    [Fact]
+    public async Task JellyfinListingWithRepeatedKindsIsAskedForOnce()
+    {
+        string? forwarded = null;
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            forwarded = request.RequestUri.Query;
+            return Json(200, """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""");
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/Items?Recursive=true&IncludeItemTypes=Audio,MusicAlbum&IncludeItemTypes=Audio,MusicArtist&ApiKey=listener");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Audio,MusicAlbum,MusicArtist", Assert.Single(QueryHelpers.ParseQuery(forwarded!)["IncludeItemTypes"]!));
+    }
+
+    [Theory]
+    [InlineData("GET", "/Artists/{0}", "Movie")]
+    [InlineData("GET", "/Albums/{0}/Similar", "Movie")]
+    [InlineData("DELETE", "/Users/listener/Items/{0}", "Audio")]
+    public async Task JellyfinItemOfTheWrongKindNeverReachesTheMediaServer(string method, string path, string kind)
+    {
+        const string id = "0123456789abcdef0123456789abcdef";
+        var relayed = new List<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (IsItemLookup(request, id)) return ItemLookup($$"""{"Id":"{{id}}","Type":"{{kind}}"}""");
+            lock (relayed) relayed.Add($"{request.Method} {request.RequestUri.AbsolutePath}");
+            return Json(200, "{}");
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.SendAsync(new(new(method), string.Format(path, id) + "?ApiKey=listener"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(relayed);
+    }
+
+    // Jellyfin answers an id it can't read with the listener's library folders, and a music folder is no permission.
+    [Fact]
+    public async Task JellyfinItemThatTheMediaServerDoesNotKnowIsRefused()
+    {
+        var downloads = 0;
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
+            if (request.RequestUri.AbsolutePath.EndsWith("/Download", StringComparison.Ordinal)) downloads++;
+            return Json(200, """{"Items":[{"Id":"0123456789abcdef0123456789abcdef","Type":"CollectionFolder","CollectionType":"music"}],"TotalRecordCount":1}""");
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/Items/(fedcba9876543210fedcba9876543210)/Download?ApiKey=listener");
+
+        Assert.True(response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, response.StatusCode.ToString());
+        Assert.Equal(0, downloads);
     }
 }

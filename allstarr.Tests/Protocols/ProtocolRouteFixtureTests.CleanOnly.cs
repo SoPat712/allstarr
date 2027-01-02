@@ -127,6 +127,7 @@ public sealed partial class ProtocolRouteFixtureTests
             return BackendRoute(request) == "/Users/Me"
                 ? Json(200, """{"Id":"user-1"}""")
                 : request.RequestUri!.Query.Contains("ids=", StringComparison.OrdinalIgnoreCase) && IsItemLookup(request, "native-album") ? ItemLookup("""{"Id":"native-album","Type":"MusicAlbum"}""")
+                : request.RequestUri!.Query.Contains("ids=", StringComparison.OrdinalIgnoreCase) && IsItemLookup(request, "native-artist") ? ItemLookup("""{"Id":"native-artist","Type":"MusicArtist"}""")
                 : Json(200, """{"Items":[{"Id":"clean","Type":"Audio","Name":"Clean","OfficialRating":"Clean"},{"Id":"explicit","Type":"Audio","Name":"Explicit","OfficialRating":"Explicit"},{"Id":"unknown","Type":"Audio","Name":"Unknown"}],"TotalRecordCount":3}""");
         }, CleanOnlyServices("Jellyfin"));
         using var client = factory.CreateClient();

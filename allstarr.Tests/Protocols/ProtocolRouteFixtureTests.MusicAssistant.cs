@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace allstarr.Tests;
 
@@ -103,7 +105,12 @@ public sealed partial class ProtocolRouteFixtureTests
             if (path == "/Users/Me") return Json(200, """{"Id":"user-1","Name":"Fixture User"}""");
             observed.Add((request.Method.Method, path));
             if (path == "/Items" && request.Method == HttpMethod.Get)
-                return Json(200, "{\"Items\":[" + MusicAssistantTrack + "],\"TotalRecordCount\":1}");
+            {
+                // Before a picture or a stream is relayed, the item is looked up by its id.
+                var track = JsonNode.Parse(MusicAssistantTrack)!;
+                if (QueryHelpers.ParseQuery(request.RequestUri.Query).TryGetValue("ids", out var id)) track["Id"] = id.ToString();
+                return Json(200, "{\"Items\":[" + track.ToJsonString() + "],\"TotalRecordCount\":1}");
+            }
             if (path == "/Audio/native-track/universal")
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes("fLaC-fixture")) { Headers = { ContentType = new("audio/flac") } } };
             if (path.StartsWith("/Items/native-album/Images/", StringComparison.Ordinal))

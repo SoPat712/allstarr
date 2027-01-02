@@ -105,7 +105,7 @@ public sealed class LyricsSearchReader(LyricsSearchIndex index, IDbContextFactor
                         accessible.Add(hit);
                     continue;
                 }
-                var item = items.FirstOrDefault(item => item.TryGetProperty("Id", out var id) && ItemLyricsReader.SameNativeItem(id.GetString(), hit.ItemId));
+                var item = items.FirstOrDefault(item => item.TryGetProperty("Id", out var id) && JellyfinItemIdComparer.Instance.Equals(id.GetString(), hit.ItemId));
                 if (item.ValueKind != JsonValueKind.Object) continue;
                 accessible.Add(hit with { AlbumId = item.TryGetProperty("AlbumId", out var album) && album.ValueKind == JsonValueKind.String ? album.GetString() : null });
             }

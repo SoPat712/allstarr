@@ -729,11 +729,14 @@ public class JellyfinProxyService : IDisposable
         {
             if (statusCode != StatusCodes.Status200OK || body == null ||
                 !body.RootElement.TryGetProperty("Items", out var items) ||
-                items.ValueKind != JsonValueKind.Array ||
-                items.GetArrayLength() == 0)
+                items.ValueKind != JsonValueKind.Array)
                 return (null, statusCode);
 
-            return (JsonDocument.Parse(items[0].GetRawText()), statusCode);
+            // Jellyfin leaves out an id it can't read and lists the library folders instead.
+            foreach (var item in items.EnumerateArray())
+                if (item.TryGetProperty("Id", out var id) && JellyfinItemIdComparer.Instance.Equals(id.GetString(), itemId))
+                    return (JsonDocument.Parse(item.GetRawText()), statusCode);
+            return (null, statusCode);
         }
     }
 

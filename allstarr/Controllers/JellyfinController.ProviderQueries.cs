@@ -148,6 +148,7 @@ public partial class JellyfinController
                 query.Remove(relation);
                 if (nativeIds[relation].Length > 0) query[relation] = string.Join(',', nativeIds[relation]);
             }
+            if (string.IsNullOrWhiteSpace(includeItemTypes)) query["IncludeItemTypes"] = JellyfinMusicEndpointPolicy.DefaultMusicItemTypes;
             query["StartIndex"] = "0";
             query["Limit"] = int.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var endpoint = userId == null ? "Items" : JellyfinItemRoutes.Items(userId);

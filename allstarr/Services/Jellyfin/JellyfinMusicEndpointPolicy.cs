@@ -134,7 +134,9 @@ public static class JellyfinMusicEndpointPolicy
 
         if (IsDirectMusicRoute(method, path))
         {
-            return Music("The route is explicitly music-scoped.");
+            return CatalogItemId(segments) == null
+                ? Music("The route is explicitly music-scoped.")
+                : RequiresItem("The media server answers this route for any item, whatever the address calls it.");
         }
 
         if (HttpMethods.IsDelete(method) && segments.Length == 2 &&
@@ -195,9 +197,11 @@ public static class JellyfinMusicEndpointPolicy
             var media = request.Query["MediaTypes"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             return media.Length > 0 && media.All(OtherMediaTypes.Contains) ? [] : null;
         }
-        var kinds = raw.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var kinds = raw.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var music = kinds.Where(MusicItemTypes.Contains).ToArray();
-        return music.Length == kinds.Length ? null : music;
+        // Jellyfin reads a repeated parameter's values one by one and adds up the kinds in each, which makes another kind.
+        return music.Length == kinds.Length && raw.Count == 1 ? null : music;
     }
 
     private static readonly HashSet<string> ItemExtras = new(StringComparer.OrdinalIgnoreCase)
@@ -729,6 +733,9 @@ public static class JellyfinMusicEndpointPolicy
     {
         if (!HttpMethods.IsPost(method) && !HttpMethods.IsDelete(method)) return false;
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        // The older address of an item, which the media server is asked for under the current one.
+        if (segments.Length == 4 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
+            segments[2].Equals("items", StringComparison.OrdinalIgnoreCase)) return true;
         return (segments.Length == 2 || segments.Length is 4 or 5 &&
                 segments[2].Equals("images", StringComparison.OrdinalIgnoreCase) &&
                 segments[3].Equals("primary", StringComparison.OrdinalIgnoreCase)) &&
@@ -745,6 +752,7 @@ public static class JellyfinMusicEndpointPolicy
         if (segments[0].Equals("items", StringComparison.OrdinalIgnoreCase) &&
             !ReservedItemsSegment(segments[1])) return segments[1];
         if (segments[0].Equals("audio", StringComparison.OrdinalIgnoreCase)) return segments[1];
+        if (CatalogItemId(segments) is { } named) return named;
         if (OlderPlaybackReport(segments) is { } report) return report[1];
         if (IsMediaSegments(segments)) return segments[1];
         if (segments.Length >= 4 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
@@ -759,6 +767,12 @@ public static class JellyfinMusicEndpointPolicy
             segments[0].Equals("useritems", StringComparison.OrdinalIgnoreCase)) return segments[1];
         return null;
     }
+
+    // The item in Artists/{id}, Albums/{id}/Similar and the like. An artist can also be asked for by name, and that
+    // only ever finds artists.
+    private static string? CatalogItemId(string[] segments) =>
+        segments.Length is 2 or 3 && !segments[0].Equals("items", StringComparison.OrdinalIgnoreCase) &&
+        MixRoutes.Contains(segments[0]) && Guid.TryParse(segments[1], out _) ? segments[1] : null;
 
     private static bool ReservedItemsSegment(string segment) =>
         segment.Equals("latest", StringComparison.OrdinalIgnoreCase) ||
