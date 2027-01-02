@@ -113,12 +113,17 @@ public sealed class ListeningHistoryEdits(IDbContextFactory<AllstarrDbContext> f
         db.ListeningEvents.Where(item => item.OwnerUserId == scope.OwnerUserId && item.Protocol == scope.Protocol &&
             item.BackendInstanceId == scope.BackendInstanceId);
 
+    // Somebody going through their history changes many plays in a row. The first change has the mixes made again a few
+    // minutes later, and that covers the others.
     private async Task RefreshMixesAsync(AllstarrDbContext db, IntelligenceScope scope, string key, CancellationToken token)
     {
+        if (await db.Jobs.AsNoTracking().AnyAsync(item => item.Type == Music.PersonalMixService.JobType && item.OwnerUserId == scope.OwnerUserId &&
+                item.State == DurableJobState.Pending && (item.IdempotencyKey.StartsWith("play-edited:") || item.IdempotencyKey.StartsWith("play-removed:")), token))
+            return;
         if (await db.ExternalMetadataSnapshots.AnyAsync(item => item.OwnerUserId == scope.OwnerUserId && item.Protocol == scope.Protocol &&
                 item.BackendInstanceId == scope.BackendInstanceId && item.ResourceKind == "personal-mixes", token))
             await jobs.EnqueueInExistingTransactionAsync(db, new DurableJobEnqueueRequest<Guid>(Music.PersonalMixService.JobType,
-                key, Guid.Empty, scope.OwnerUserId, Priority: -100), token);
+                key, Guid.Empty, scope.OwnerUserId, Priority: -100, AvailableAt: clock.UtcNow.AddMinutes(5)), token);
     }
 
     private static string? Text(string? value, bool required)

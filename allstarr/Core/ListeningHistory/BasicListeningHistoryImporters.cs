@@ -38,7 +38,7 @@ public sealed class SpotifyBasicListeningHistoryImporter : JsonArrayListeningHis
             return tally.Malformed("timestamp_invalid");
         var listenedAt = new DateTimeOffset(ended, TimeSpan.Zero);
         if (!tally.IsPlausible(listenedAt)) return tally.Malformed("timestamp_invalid");
-        if (!element.TryGetProperty("msPlayed", out var played) || !played.TryGetInt64(out var milliseconds) ||
+        if (!element.TryGetProperty("msPlayed", out var played) || played.ValueKind != JsonValueKind.Number || !played.TryGetInt64(out var milliseconds) ||
             milliseconds is < 0 or > MaximumMillisecondsPlayed)
             return tally.Malformed("milliseconds_played_invalid");
         var (classification, reason) = milliseconds >= 30_000

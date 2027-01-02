@@ -124,12 +124,24 @@ public sealed class AppleMusicListeningHistoryImporterTests
     [Fact]
     public async Task Scan_RefusesMillionsOfNearlyEmptyRows()
     {
-        var daily = "\"Date Played\",\"Track Description\"\n" + string.Concat(Enumerable.Repeat(",a\n", 3_100_000));
+        var daily = "\"Date Played\",\"Track Description\"\n" + string.Concat(Enumerable.Repeat("20260815,a\n", 3_100_000));
 
         var error = await Assert.ThrowsAsync<ListeningHistoryImportException>(() => new AppleMusicListeningHistoryImporter().ScanAsync(
             Export(PlayHeader, daily, "[]"), new(new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero))));
 
         Assert.Equal("history_import_archive_limit", error.Code);
+    }
+
+    [Fact]
+    public async Task Scan_KeepsNothingForADayThatIsNoDate()
+    {
+        // Kept, these would be over the limit.
+        var daily = "\"Date Played\",\"Track Description\"\n" + string.Concat(Enumerable.Range(0, 3_100_000).Select(row => $"{row:000000000},a\n"));
+
+        var scan = await new AppleMusicListeningHistoryImporter().ScanAsync(
+            Export(PlayHeader, daily, "[]"), new(new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        Assert.Equal(0, scan!.MusicRows);
     }
 
     [Fact]

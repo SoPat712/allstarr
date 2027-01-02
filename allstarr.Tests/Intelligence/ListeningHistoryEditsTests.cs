@@ -67,6 +67,17 @@ public sealed class ListeningHistoryEditsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ManyChangesInARowMakeTheMixesAgainOnce()
+    {
+        var play = await PlayAsync(_listener, "Get Lucky", "Daft Punk", _now.AddHours(-2));
+
+        for (var change = 0; change < 20; change++) await _edits.EditAsync(_scope, play, new(PlayedAt: _now.AddHours(-3)), default);
+
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Single(await db.Jobs.Where(job => job.Type == PersonalMixService.JobType).ToListAsync());
+    }
+
+    [Fact]
     public async Task CorrectingTheSongClearsTheOldMatchSoTheHistoryMatcherMatchesTheNewWords()
     {
         var play = await PlayAsync(_listener, "Get Lucky", "Daft Punk", _now.AddHours(-1), matched: true);

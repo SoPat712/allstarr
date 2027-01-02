@@ -280,15 +280,19 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
                 cancellationToken.ThrowIfCancellationRequested();
                 if (record.Length <= Math.Max(dateColumn, descriptionColumn)) continue;
                 var description = record[descriptionColumn].Trim();
-                if (description.Length == 0 || description.Length > MaximumFieldLength) continue;
+                var day = record[dateColumn].Trim();
+                if (description.Length == 0 || description.Length > MaximumFieldLength || day.Length != 8 || !day.All(char.IsAsciiDigit)) continue;
                 var hours = hoursColumn >= 0 && hoursColumn < record.Length
                     ? record[hoursColumn].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                         .Select(hour => int.TryParse(hour, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : -1)
                         .Where(hour => hour is >= 0 and < 24).ToHashSet()
                     : [];
                 var trackId = idColumn >= 0 && idColumn < record.Length ? AppleId(record[idColumn]) : null;
-                var day = record[dateColumn].Trim();
-                if (!_days.TryGetValue(day, out var rows)) _days[day] = rows = [];
+                if (!_days.TryGetValue(day, out var rows))
+                {
+                    budget.Keep(SetCost);
+                    _days[day] = rows = [];
+                }
                 budget.Keep(description.Length + hours.Count * 8);
                 rows.Add((hours, description, trackId));
                 // "Artist - Title": the title is whatever follows the last separator that leaves a known song.
