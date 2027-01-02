@@ -30,7 +30,8 @@ public sealed class MigrationModelSnapshotTests
             "20261224210000_ExtensionGoingBack",
             "20261224220000_ExtensionAutomaticUpdates", "20261227180000_SongReplacements",
             "20261230160000_ImportedPlaylistsDropSongs", "20261230220000_RemoveSharedProviderHearts",
-            "20261231000000_RemoveBetterCopies", "20261231010000_LibraryInstrumentals", "20261231020000_ProviderTrackReferenceIndex"],
+            "20261231000000_RemoveBetterCopies", "20261231010000_LibraryInstrumentals", "20261231020000_ProviderTrackReferenceIndex",
+            "20270102000000_RecordingIdentifierIds"],
             context.Database.GetMigrations());
         var migrations = context.GetService<IMigrationsAssembly>();
         var latest = migrations.CreateMigration(migrations.Migrations.Last().Value, context.Database.ProviderName!);
