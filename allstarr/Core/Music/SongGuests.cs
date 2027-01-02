@@ -1,4 +1,5 @@
 using allstarr.Models.Domain;
+using allstarr.Providers.Contracts;
 using allstarr.Services.Common;
 
 namespace allstarr.Core.Music;
@@ -17,18 +18,23 @@ public static class SongGuests
     {
         var own = Key(artist);
         if (own.Length == 0) return [];
-        var credit = described.Select(Credits)
+        var credits = described.Select(Credits).ToArray();
+        var credit = credits
             .Where(names => names.Length > 1 && names.Any(name => Key(name.Name) == own))
             .GroupBy(names => string.Join('\n', names.Select(name => Key(name.Name)).Order(StringComparer.Ordinal)))
             .OrderByDescending(same => same.Count()).ThenByDescending(same => same.First().Length)
             .FirstOrDefault()?.First();
-        return credit == null ? [] : credit.Where(name => Key(name.Name) != own).ToArray();
+        if (credit == null) return [];
+        // One service may name a guest without an id where another has the page to open.
+        var ids = credits.SelectMany(names => names).Where(name => name.Id != null).ToLookup(name => Key(name.Name), name => name.Id);
+        return credit.Where(name => Key(name.Name) != own).Select(name => name with { Id = name.Id ?? ids[Key(name.Name)].FirstOrDefault() }).ToArray();
     }
 
     private static SongGuest[] Credits(Song song)
     {
         var paired = song.Artists.Count == song.ArtistIds.Count;
-        return song.Artists.Select((name, index) => new SongGuest(name?.Trim() ?? "", paired ? song.ArtistIds[index] : null))
+        string? IdAt(int index) => paired && song.ArtistIds[index] is { } id && !ProviderArtistCreditId.IsStandIn(id) ? id : null;
+        return song.Artists.Select((name, index) => new SongGuest(name?.Trim() ?? "", IdAt(index)))
             .Where(credit => Key(credit.Name).Length > 0).DistinctBy(credit => Key(credit.Name)).ToArray();
     }
 

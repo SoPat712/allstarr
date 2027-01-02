@@ -36,8 +36,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
     internal async Task<IReadOnlyList<V2Track>> LinkAsync(HttpContext http, ProtocolExecutionContext execution, IReadOnlyList<V2Track> tracks)
     {
         // A library song names artists of a service only as its guests.
-        bool NamesServiceArtists(V2Track track) => track.IsExternal ||
-            track.Artists.Any(artist => V2Ids.ServiceSource(artist.Id, V2IdKind.Artist) != null);
+        bool NamesServiceArtists(V2Track track) => track.IsExternal || track.Artists.Any(artist => artist.LibraryId == null);
         if (!tracks.Any(NamesServiceArtists)) return tracks;
         var library = await ByNameAsync(http, execution);
         var owner = execution.Actor?.EffectiveUserId;
