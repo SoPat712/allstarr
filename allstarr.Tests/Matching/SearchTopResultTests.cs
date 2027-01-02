@@ -100,6 +100,23 @@ public sealed class SearchTopResultTests
     }
 
     [Fact]
+    public void WhatTheServicesAgreeOnLeadsWhenNothingHasEveryTypedWord()
+    {
+        var song = Song("good 4 u", "Olivia Rodrigo", 5);
+        var agreed = Agreed(song);
+        Assert.Equal("good 4 u - Olivia Rodrigo", Pick("good for u olivia", agreed, [agreed]));
+        Assert.Null(Pick("good for u olivia", song, [song]));
+    }
+
+    [Fact]
+    public void ATitleTypedWithItsArtistMayLeaveOutTheArticle()
+    {
+        var upload = Song("Christina Perri - A Thousand Years (ost)", "Perri Fans");
+        Assert.Equal("A Thousand Years - Christina Perri",
+            Pick("thousand years christina perri", upload, [upload, Song("A Thousand Years", "Christina Perri", 4)]));
+    }
+
+    [Fact]
     public void ATitleTypedWithItsArtistTakesTheListenersOwnCopy()
     {
         SearchTopCandidate[] songs =

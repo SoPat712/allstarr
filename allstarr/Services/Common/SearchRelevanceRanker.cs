@@ -172,6 +172,8 @@ public static partial class SearchRelevanceRanker
     }
 
     private const double TitleAsTyped = 30;
+    /// <summary>The score of a title typed with its artist, the best there is.</summary>
+    internal const double Best = 100 + TitleAsTyped;
     private const double VersionTyped = 10;
     // One five-point step below a title that is exactly what was typed beside the artist.
     private const double TitleSaysMore = 25;

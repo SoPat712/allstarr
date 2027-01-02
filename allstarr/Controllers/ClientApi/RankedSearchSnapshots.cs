@@ -568,6 +568,11 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                     new[] { query, spelled, corrected }.Any(text => text != null && SearchRelevanceRanker.IsTitled(text, title, artist, albumArtist)));
             }
             if (Behind(row)) score = SearchResultOrder.BehindTheRelease(score);
+            else if (IsSong(row) && (row.Native != null || row.LibraryCopy != null || Agreed(row)))
+            {
+                var (title, artist, albumArtist) = Credits(row);
+                score = reading.Meant(score, title, artist, albumArtist);
+            }
             row.Item["score"] = score;
         }
         foreach (var rows in sections.Values)

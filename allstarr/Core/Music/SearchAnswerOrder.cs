@@ -19,10 +19,8 @@ internal sealed class SearchAnswerOrder(SearchReading reading)
         return Arrange(rows, (song, index) =>
         {
             var key = SearchListing.SongKey(song);
-            var score = reading.Score(song, knownDurationTitles.Contains(Title(song)));
-            var behind = released.Contains(key) && ServiceCatalog.IsUpload(song);
-            return new(behind ? SearchResultOrder.BehindTheRelease(score) : score, false, reading.Songs.For(key), Math.Max(1, song.SearchRoutes.Count),
-                place(song, index), key, Seconds(song), !behind && reading.Songs.Agreed(key));
+            var (score, agreed) = reading.Weigh(song, key, knownDurationTitles.Contains(Title(song)), released.Contains(key) && ServiceCatalog.IsUpload(song));
+            return new(score, false, reading.Songs.For(key), Math.Max(1, song.SearchRoutes.Count), place(song, index), key, Seconds(song), agreed);
         });
     }
 

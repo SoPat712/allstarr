@@ -587,17 +587,45 @@ public sealed class RankedSearchSnapshotsTests
         Assert.Equal("deezer", last["top"]!["Id"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData(false, "deezerM83", "deezerThe Midnight")]
+    [InlineData(true, "Midnight City", "deezerM83", "deezerThe Midnight")]
+    public async Task ASongCalledJustWhatWasTypedComesFirstAndTheListenersOwnBeforeIt(bool owned, params string[] expected)
+    {
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var snapshots = new RankedSearchSnapshots("midnight city", 10, ["songs"], null, new ManualTimeProvider(),
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; }, sourceOrder: ["deezer", "qobuz"]);
+        var running = snapshots.RunAsync(CancellationToken.None);
+        if (owned) await snapshots.AddLibraryAsync([LibraryRow("Midnight City", "Forester", "midnight city", 251)], CancellationToken.None);
+        foreach (var service in new[] { "deezer", "qobuz" })
+        {
+            Song[] songs =
+            [
+                new() { Id = service + "The Midnight", Title = "City Dreams", Artist = "The Midnight", Duration = 180, Isrc = "USAA10000001" },
+                new() { Id = service + "M83", Title = "Midnight City", Artist = "M83", Duration = 244, Isrc = "USAA10000002" }
+            ];
+            if (service == "deezer") Array.Reverse(songs);
+            await snapshots.AddAsync(service, songs.Select(song => ServiceRow(song.Id, service, song)).ToArray(), CancellationToken.None,
+                listing: SearchListing.Of(songs, [], []));
+        }
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var last = await emitted.Reader.ReadAsync();
+        while (emitted.Reader.TryRead(out var later)) last = later;
+        Assert.Equal(expected, Ids(last, "songs"));
+    }
+
     private static string[] Ids(JsonNode snapshot, string section) =>
         snapshot["sections"]![section]!.AsArray().Select(row => row!["Id"]!.GetValue<string>()).ToArray();
 
-    private static RankedSearchRow LibraryRow(string title, string artist, string query = "queen") => new(
+    private static RankedSearchRow LibraryRow(string title, string artist, string query = "queen", int? seconds = null) => new(
         new JsonObject
         {
             ["Id"] = title,
             ["Name"] = title,
             ["source"] = "jellyfin",
-            ["score"] = SearchRelevanceRanker.ScoreSong(query, title, artist, provenRecording: true)
-        }, "songs", Native: new NativeMusicItem<object>(MusicItemKind.Song, title, title, artist, new object()));
+            ["score"] = SearchRelevanceRanker.ScoreSong(query, title, artist, durationSeconds: seconds, provenRecording: true)
+        }, "songs", Native: new NativeMusicItem<object>(MusicItemKind.Song, title, title, artist, new object()) { DurationSeconds = seconds });
 
     private static RankedSearchRow ServiceRow(string id, string source, Song song)
     {

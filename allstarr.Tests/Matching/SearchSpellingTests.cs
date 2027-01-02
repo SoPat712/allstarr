@@ -43,6 +43,42 @@ public sealed class SearchSpellingTests
     }
 
     [Fact]
+    public void AnEndingLeftOutBesideOtherWordsIsTheOneMostServicesPutBack()
+    {
+        string[] meant = ["drivers license Olivia Rodrigo", "Driver License Adam Moore"];
+        string[] uploads = ["Driver License Olivia Rodrigo lofi Topher", "drivers license Olivia Rodrigo"];
+        foreach (var typed in new[] { "driver", "drive" })
+            Assert.Equal("drivers license olivia", SearchSpelling.Agreed(typed + " license olivia",
+                [Answer("deezer", meant), Answer("qobuz", meant), Answer("soundcloud", uploads)]));
+        Assert.Null(SearchSpelling.Agreed("driver license olivia", [Answer("deezer", meant), Answer("soundcloud", uploads)]));
+        // "-bank" is no ending.
+        string[] riverbank = ["Silver Riverbank Nova", "Silver River Nova"];
+        Assert.Null(SearchSpelling.Agreed("silver river", [Answer("deezer", riverbank), Answer("qobuz", riverbank)]));
+        // A word on its own is a title as it stands.
+        Assert.Null(SearchSpelling.Agreed("driver", [Answer("deezer", meant), Answer("qobuz", meant), Answer("soundcloud", uploads)]));
+    }
+
+    [Fact]
+    public void CoversThatMisspellATitleDoNotOutvoteTheSongSeveralServicesHave()
+    {
+        const string Meant = "Bohemian Rhapsody Queen";
+        (string, IReadOnlyList<string>)[] covers = [Answer("soundcloud", "Bohemian Rapsody One"), Answer("beatport", "Bohemian Rapsody Two"),
+            Answer("qobuz", "Bohemian Rapsody Three"), Answer("tidal", "Bohemian Rapsody Four", Meant)];
+
+        Assert.Equal("bohemian rhapsody", SearchSpelling.Agreed("bohemian rapsody", [.. covers, Answer("deezer", Meant), Answer("apple", Meant)]));
+        Assert.Null(SearchSpelling.Agreed("bohemian rapsody", [.. covers, Answer("deezer", Meant)]));
+    }
+
+    [Fact]
+    public void AWordTypedInTwoIsWrittenTheWayMostServicesDo()
+    {
+        string[] found = ["Starboy The Weeknd Daft Punk", "Lonely Star The Weeknd"];
+        Assert.Equal("starboy weeknd", SearchSpelling.Agreed("star boy weeknd",
+            [Answer("deezer", found), Answer("qobuz", found), Answer("soundcloud", "Weekend Star Boy Og")]));
+        Assert.Null(SearchSpelling.Agreed("star boy weeknd", [Answer("deezer", found), Answer("soundcloud", "Weekend Star Boy Og")]));
+    }
+
+    [Fact]
     public void OneServiceAloneIsBelievedOnlyWhenItsWholeAnswerSaysSo()
     {
         Assert.Equal("metallica", SearchSpelling.Agreed("metalica",

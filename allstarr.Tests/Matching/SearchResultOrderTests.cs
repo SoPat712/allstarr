@@ -97,6 +97,18 @@ public sealed class SearchResultOrderTests
     }
 
     [Fact]
+    public void ASongCalledJustWhatWasTypedGoesFirstWhenTheServicesAgreeOnIt()
+    {
+        static SearchResult Answer(string service, params (string Title, string Artist)[] songs) =>
+            new() { Songs = [.. songs.Select(song => Song(service, song.Title, song.Artist, 240))] };
+        (string, string) band = ("City Dreams", "The Midnight"), wanted = ("Midnight City", "M83");
+
+        Assert.Equal("M83", Order("midnight city", Answer("deezer", wanted, band), Answer("qobuz", band, wanted), Answer("tidal", wanted, band))[0].Artist);
+        // One service alone may have put it there for any reason.
+        Assert.Equal("The Midnight", Order("midnight city", Answer("deezer", wanted, band), Answer("qobuz", band), Answer("tidal", band))[0].Artist);
+    }
+
+    [Fact]
     public void AgreementNeverPutsAServicesSongBeforeTheListenersOwnThatFitsAsWell()
     {
         var own = (Name: "own", At: new SearchStanding(95, true));

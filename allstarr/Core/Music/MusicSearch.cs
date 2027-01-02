@@ -651,15 +651,14 @@ public sealed partial class MusicSearchService(
         if (entry.Native is not { } item)
         {
             var service = RecordingKey(entry.Song!);
-            var score = reading.Score(entry.Song!, knownDuration);
-            var behind = listed.Released.Contains(service) && ServiceCatalog.IsUpload(entry.Song!);
-            return new(behind ? SearchResultOrder.BehindTheRelease(score) : score, false, reading.Songs.For(service), Song: service,
-                Seconds: RecordingDuration(entry.Song!), Agreed: !behind && reading.Songs.Agreed(service));
+            var (score, agreed) = reading.Weigh(entry.Song!, service, knownDuration, listed.Released.Contains(service) && ServiceCatalog.IsUpload(entry.Song!));
+            return new(score, false, reading.Songs.For(service), Song: service, Seconds: RecordingDuration(entry.Song!), Agreed: agreed);
         }
         var key = RecordingKey(item.Name, item.ArtistText);
-        return new(LibraryScore(item.LibrarySpelling is { } spelling ? [.. reading.Texts, spelling] : reading.Texts, reading.Artist, item,
-                text => SearchRelevanceRanker.ScoreSong(text, item.Name, item.ArtistText, item.AlbumText, item.AlbumArtistText, item.DurationSeconds,
-                    provenRecording: true, hasKnownDurationVersion: knownDuration)),
+        var fit = LibraryScore(item.LibrarySpelling is { } spelling ? [.. reading.Texts, spelling] : reading.Texts, reading.Artist, item,
+            text => SearchRelevanceRanker.ScoreSong(text, item.Name, item.ArtistText, item.AlbumText, item.AlbumArtistText, item.DurationSeconds,
+                provenRecording: true, hasKnownDurationVersion: knownDuration));
+        return new(reading.Meant(fit, item.Name, item.ArtistText, item.AlbumArtistText),
             true, reading.Songs.For(key), Song: key, Seconds: item.DurationSeconds, Agreed: reading.Songs.Agreed(key), Plays: item.PlayCount);
     }
 

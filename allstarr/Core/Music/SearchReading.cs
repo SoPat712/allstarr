@@ -22,6 +22,24 @@ internal sealed record SearchReading(string Query, string? Spelling = null, stri
     internal double Score(Song song, bool hasKnownDurationVersion) => SearchRelevanceRanker.ForNamedArtist(
         Texts.Max(text => SearchRelevanceRanker.ScoreSong(text, song, hasKnownDurationVersion)), Artist, SearchRelevanceRanker.Credits(song), song.AlbumArtist);
 
+    /// <summary>How well a service's song fits with what the other services say of it, and whether they agree on it.</summary>
+    /// <param name="behind">An upload of a song that the library or a regular service has too.</param>
+    internal (double Score, bool Agreed) Weigh(Song song, string key, bool hasKnownDurationVersion, bool behind)
+    {
+        var score = Score(song, hasKnownDurationVersion);
+        if (behind) return (SearchResultOrder.BehindTheRelease(score), false);
+        var agreed = Songs.Agreed(key);
+        return (agreed ? Meant(score, song.Title, SearchRelevanceRanker.Credits(song), song.AlbumArtist) : score, agreed);
+    }
+
+    /// <summary>
+    /// The score of a song the services agree on, or one of the library: when it is called just what was typed, it was meant.
+    /// "midnight city" is M83's song, not one about a city by The Midnight.
+    /// </summary>
+    internal double Meant(double score, string title, string? artist, string? albumArtist) =>
+        Artist == null && score >= 100 && Texts.Any(text => text.Trim().Contains(' ') && SearchRelevanceRanker.IsTitled(text, title, artist, albumArtist))
+            ? SearchRelevanceRanker.Best : score;
+
     internal double Score(Album album) => SearchRelevanceRanker.ForNamedArtist(
         Texts.Max(text => SearchRelevanceRanker.ScoreAlbum(text, album)), AlbumMeant ? null : Artist, album.Artist, null);
 

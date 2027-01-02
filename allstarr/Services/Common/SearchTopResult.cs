@@ -355,7 +355,9 @@ public static class SearchTopResult
         {
             if (entry.Kind is not (SearchTopKind.Song or SearchTopKind.Album) || IsTitledItself(entry) || entry.Name.IsImitation) return null;
             var title = entry.BaseTitle.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (title.Length == 0 || !title.All(typedWords.Contains)) return null;
+            // "thousand years christina perri" leaves out the "A".
+            var needed = title.Where(word => !Joining.Contains(word)).DefaultIfEmpty(entry.BaseTitle);
+            if (title.Length == 0 || !title.All(typedWords.Contains) && !needed.All(typedWords.Contains)) return null;
             var rest = typedWords.Where(word => !title.Contains(word, StringComparer.Ordinal) && !Joining.Contains(word)).ToArray();
             if (rest.Length == 0) return null;
             // Somebody's upload "Stromae - Racine Carrée Live" isn't a song called Stromae.
@@ -464,7 +466,9 @@ public static class SearchTopResult
             // One word is in many names.
             if (telling.Length <= 1) return null;
             return first.FirstOrDefault(IsSureMatch)
-                ?? (proposed == null ? first : first.Prepend(proposed)).FirstOrDefault(IsNearlyTyped);
+                ?? (proposed == null ? first : first.Prepend(proposed)).FirstOrDefault(IsNearlyTyped)
+                // "good for u olivia" has words that "good 4 u" doesn't, and it is what the services start with.
+                ?? songs.Take(1).FirstOrDefault(song => song.Agreed);
         }
 
         private bool FitsByItsAlbum(SearchTopCandidate song) => IsSureMatch(song) && !IsSureMatch(song, song.Name.TitleAndArtistWords);
