@@ -19,19 +19,40 @@ public partial class JellyfinController
     {
         if (!itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase))
             return await ProxyRequest(Request.Path.Value!.TrimStart('/'));
-        var context = HttpContext.RequireProtocolExecutionContext();
-        if (new[] { userId, Request.Query["UserId"].ToString() }.Any(value =>
-                !string.IsNullOrWhiteSpace(value) && value != context.VerifiedBackendPrincipalId))
-            return StatusCode(StatusCodes.Status403Forbidden);
         var playedAt = DateTimeOffset.UtcNow;
         var date = Request.Query["DatePlayed"].ToString();
         if (date.Length > 0 && !DateTimeOffset.TryParseExact(date, "yyyyMMddHHmmss", CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal, out playedAt) &&
             !DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out playedAt))
             return BadRequest(new { error = "DatePlayed is invalid" });
-        var state = HttpContext.RequestServices.GetRequiredService<ProviderUserDataStore>();
-        if (!await state.SetPlayedAsync(context, itemId, HttpMethods.IsPost(Request.Method), playedAt, HttpContext.RequestAborted))
+        return await ChangeProviderUserDataAsync(itemId, userId, (state, context) =>
+            state.SetPlayedAsync(context, itemId, HttpMethods.IsPost(Request.Method), playedAt, HttpContext.RequestAborted));
+    }
+
+    [HttpPost("UserItems/{itemId}/Rating")]
+    [HttpDelete("UserItems/{itemId}/Rating")]
+    [HttpPost("Users/{userId}/Items/{itemId}/Rating")]
+    [HttpDelete("Users/{userId}/Items/{itemId}/Rating")]
+    public async Task<IActionResult> SetProviderRating(string itemId, string? userId = null, [FromQuery] bool? likes = null)
+    {
+        if (!itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase))
+            return await ProxyRequest(Request.Path.Value!.TrimStart('/'));
+        // Jellyfin apps rate with a thumb: up is the best rating, down the worst, and neither takes it away.
+        var rating = HttpMethods.IsDelete(Request.Method) || likes == null ? 0 : likes.Value ? 5 : 1;
+        return await ChangeProviderUserDataAsync(itemId, userId, (state, context) =>
+            state.SetRatingAsync(context, itemId, rating, HttpContext.RequestAborted));
+    }
+
+    // Changes what the listener has on a service's item and answers with all of it, like Jellyfin does.
+    private async Task<IActionResult> ChangeProviderUserDataAsync(string itemId, string? userId,
+        Func<ProviderUserDataStore, ProtocolExecutionContext, Task<bool>> change)
+    {
+        var context = HttpContext.RequireProtocolExecutionContext();
+        if (new[] { userId, Request.Query["UserId"].ToString() }.Any(value =>
+                !string.IsNullOrWhiteSpace(value) && value != context.VerifiedBackendPrincipalId))
             return StatusCode(StatusCodes.Status403Forbidden);
+        var state = HttpContext.RequestServices.GetRequiredService<ProviderUserDataStore>();
+        if (!await change(state, context)) return StatusCode(StatusCodes.Status403Forbidden);
         var saved = await state.ReadForRequestAsync(HttpContext, [itemId]);
         var favorites = HttpContext.RequestServices.GetService<FavoriteViewReader>();
         var favorite = favorites != null && (await favorites.ReadForRequestAsync(HttpContext)).Any(item => item.ItemId == itemId);

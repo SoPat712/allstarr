@@ -13,8 +13,13 @@ internal static class MusicUserDataProjection
         target["Played"] = data.Played;
         if (data.LastPlayedDate is { } played) target["LastPlayedDate"] = Timestamp(played);
         else target.Remove("LastPlayedDate");
-        if (data.Rating > 0) target["Rating"] = data.Rating;
-        else target.Remove("Rating");
+        // Ratings go up to 5 here and to 10 in Jellyfin, which calls everything from 6.5 up liked.
+        if (data.Rating > 0) (target["Rating"], target["Likes"]) = (data.Rating * 2, data.Rating * 2 >= 6.5);
+        else
+        {
+            target.Remove("Rating");
+            target.Remove("Likes");
+        }
     }
 
     public static void Subsonic(JsonObject target, ProviderItemUserData data)

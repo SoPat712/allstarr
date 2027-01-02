@@ -58,6 +58,33 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
+    [InlineData("/UserItems/", "&UserId=user-1")]
+    [InlineData("/Users/user-1/Items/", "")]
+    public async Task UserData_AThumbFromAJellyfinAppStaysOnAServiceSong(string prefix, string query)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var storage = new TestDbContextFactory(database.Options);
+        await SeedFavoriteViewsAsync(storage, "jellyfin");
+        using var factory = HeartFactory("Jellyfin", storage, HeartGateway().Object);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Emby-Authorization", "MediaBrowser Client=\"Finamp\", DeviceId=\"fixture\", Token=\"fixture\"");
+        foreach (var likes in new bool?[] { true, false, null })
+        {
+            using var response = await client.SendAsync(new HttpRequestMessage(likes == null ? HttpMethod.Delete : HttpMethod.Post,
+                $"{prefix}{HeartSong}/Rating?ApiKey=fixture{(likes == null ? "" : $"&likes={likes}")}{query}"));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            using var detail = await client.GetAsync($"/Users/user-1/Items/{HeartSong}?ApiKey=fixture");
+            using var document = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+            foreach (var data in new[] { answer.RootElement, document.RootElement.GetProperty("UserData") })
+            {
+                Assert.Equal(likes, data.TryGetProperty("Likes", out var thumb) ? thumb.GetBoolean() : null);
+                Assert.Equal(likes switch { true => 10, false => 2, null => 0 }, data.TryGetProperty("Rating", out var rating) ? rating.GetInt32() : 0);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData("/UserPlayedItems/", "?UserId=user-1&ApiKey=fixture", "Finamp")]
     [InlineData("/Users/user-1/PlayedItems/", "?ApiKey=fixture", "Jellyfin Web")]
     public async Task UserData_PlayedMutationAndDetailReturnTheSameDto(string prefix, string query, string clientName)

@@ -271,7 +271,7 @@ public static class JellyfinMusicEndpointPolicy
         if (segments.Length < 2)
             return false;
         var directItem = segments[1].Equals(itemId, StringComparison.OrdinalIgnoreCase);
-        var userScopedItem = segments.Length == 4 &&
+        var userScopedItem = segments.Length is 4 or 5 &&
                              segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
                              segments[3].Equals(itemId, StringComparison.OrdinalIgnoreCase);
         if (!directItem && !userScopedItem)
@@ -353,7 +353,11 @@ public static class JellyfinMusicEndpointPolicy
                   segments[2].Equals("playeditems", StringComparison.OrdinalIgnoreCase))) ||
                 (segments.Length == 2 &&
                  (segments[0].Equals("userfavoriteitems", StringComparison.OrdinalIgnoreCase) ||
-                  segments[0].Equals("userplayeditems", StringComparison.OrdinalIgnoreCase))));
+                  segments[0].Equals("userplayeditems", StringComparison.OrdinalIgnoreCase))) ||
+                (segments[^1].Equals("rating", StringComparison.OrdinalIgnoreCase) &&
+                 (segments.Length == 3 && segments[0].Equals("useritems", StringComparison.OrdinalIgnoreCase) ||
+                  segments.Length == 5 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
+                  segments[2].Equals("items", StringComparison.OrdinalIgnoreCase))));
     }
 
     private static bool IsSynthesizedSongId(string itemId)
