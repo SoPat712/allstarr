@@ -109,7 +109,6 @@
   let publicUserReference = $state("");
   let listedPublicUser = $state("");
   let publicListTruncated = $state(false);
-  let blocked = $state(0);
   let targets = $state<MediaTarget[]>([]);
   let targetId = $state("");
   let targetPlaylistId = $state("");
@@ -361,7 +360,6 @@
     publicUserReference = "";
     listedPublicUser = "";
     publicListTruncated = false;
-    blocked = 0;
     targets = [];
     targetId = "";
     targetPlaylistId = "";
@@ -388,7 +386,6 @@
       chartsAvailable = sourceResponse.providers.some(item => item.id === chartsProviderId && item.supportsPublicRead);
       providerOrder = sourceResponse.providers.map(item => item.id);
       providerNames = Object.fromEntries(sourceResponse.providers.map(item => [item.id, item.displayName]));
-      blocked = sourceResponse.blockedAccounts.length;
       targets = targetResponse.targets;
       targetId = targets[0]?.id ?? "";
       for (const account of orderedAccounts.filter(item => item.providerId.toLowerCase() !== "lastfm")) {
@@ -1034,9 +1031,6 @@
                   label={option.label}
                 />{/snippet}
             </ChoiceGroup>
-            {#if blocked}<p class="pl-help">
-                {blocked} shared {blocked === 1 ? "account is" : "accounts are"} hidden by deployment policy.
-              </p>{/if}
           </section>
           {#if publicProviderId || selectedAccount?.providerId === "spotify"}
             <section class="pl-section">

@@ -103,7 +103,6 @@ public sealed partial class PlaylistLinksController(
                     item.OwnerUserId is { } ownerId
                         ? ownerNames.GetValueOrDefault(ownerId)
                         : null)),
-                blockedAccounts = Array.Empty<object>(),
                 providers = supportedProviders.Values
                     .OrderBy(provider => configuredProviderOrder.GetValueOrDefault(provider.Id, int.MaxValue))
                     .ThenBy(provider => provider.Id, StringComparer.Ordinal)

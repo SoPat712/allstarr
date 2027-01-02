@@ -134,7 +134,6 @@ export async function mockForYou(
         accounts: options.brandNew
           ? []
           : [{ id: "account", providerId: "lastfm", displayName: "Last.fm", scope: "personal" }],
-        blockedAccounts: [],
         providers: [],
       });
     if (path === "/api/admin/mixes/publish-setting") {

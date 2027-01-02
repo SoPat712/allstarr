@@ -98,7 +98,6 @@ async function fixture(page: Page) {
     if (path === "/api/admin/playlist-sources")
       return reply({
         accounts: [{ id: account, providerId: "spotify", displayName: "My Spotify" }],
-        blockedAccounts: [],
         providers: [{ id: "spotify", displayName: "Spotify" }],
       });
     if (path.includes(`/playlist-sources/${account}/playlists`))
@@ -270,7 +269,6 @@ test("Playlist choices group accounts, clear on tab changes and retry only remai
           { id: account, providerId: "spotify", displayName: "My Spotify" },
           { id: secondAccount, providerId: "apple", displayName: "My Apple Music" },
         ],
-        blockedAccounts: [],
         providers: [
           { id: "spotify", displayName: "Spotify" },
           { id: "apple", displayName: "Apple Music" },

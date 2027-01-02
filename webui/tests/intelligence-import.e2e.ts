@@ -81,7 +81,6 @@ async function mockImport(page: Page, options: { lastfmAccount?: boolean; public
                   scope: "personal",
                 },
               ],
-        blockedAccounts: [],
         providers: [
           { id: "listenbrainz", displayName: "ListenBrainz", supportsPublicRead: options.publicRead !== false },
           { id: "lastfm", displayName: "Last.fm", supportsPublicRead: false },

@@ -185,7 +185,6 @@ for (const width of [390, 1280]) {
           contentType: "application/json",
           body: JSON.stringify({
             accounts: [],
-            blockedAccounts: [],
             providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }],
           }),
         }),
@@ -268,7 +267,6 @@ for (const width of [390, 1280]) {
           contentType: "application/json",
           body: JSON.stringify({
             accounts: [],
-            blockedAccounts: [],
             providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }],
           }),
         }),
@@ -337,7 +335,6 @@ test("Public Spotify profile edits invalidate stale discovery and selection", as
       contentType: "application/json",
       body: JSON.stringify({
         accounts: [],
-        blockedAccounts: [],
         providers: [{ id: "spotify", displayName: "Spotify", supportsPublicRead: true }],
       }),
     }),
@@ -401,7 +398,7 @@ for (const width of [390, 1280]) {
         await page.route("**/api/admin/playlist-sources", route =>
           route.fulfill({
             contentType: "application/json",
-            body: JSON.stringify({ accounts: [], blockedAccounts: [], providers: [] }),
+            body: JSON.stringify({ accounts: [], providers: [] }),
           }),
         );
       await page.route("**/api/admin/playlist-links/resolve-url", route => {

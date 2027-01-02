@@ -12,12 +12,7 @@ public sealed record ApplicationCacheTierUsage(
     long Hits = 0,
     long Misses = 0,
     long Writes = 0,
-    long Evictions = 0)
-{
-    public double HitRatio => Hits + Misses == 0
-        ? 0
-        : (double)Hits / (Hits + Misses);
-}
+    long Evictions = 0);
 
 public sealed record ApplicationCacheDiagnosticsSnapshot(
     ApplicationCacheTierUsage Memory,

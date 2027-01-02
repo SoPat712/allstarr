@@ -75,7 +75,6 @@ export async function mockIntelligence(page: Page, options: Fixtures = {}) {
                 accessLabel: "Personal account",
               },
             ],
-        blockedAccounts: [],
         providers: [
           { id: "listenbrainz", displayName: "ListenBrainz", supportsPublicRead: true },
           { id: "lastfm", displayName: "Last.fm", supportsPublicRead: false },

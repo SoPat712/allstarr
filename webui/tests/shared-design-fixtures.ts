@@ -435,7 +435,6 @@ export async function panelFixture(page: Page) {
     if (path === "/api/admin/playlist-sources")
       return reply({
         accounts: [{ id: accountId, providerId: "spotify", displayName: "My Spotify", scope: "personal" }],
-        blockedAccounts: [],
         providers: [{ id: "spotify", displayName: "Spotify" }],
       });
     if (path === "/api/admin/media-targets")

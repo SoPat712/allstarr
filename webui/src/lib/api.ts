@@ -593,7 +593,6 @@ export type CacheTierUsage = {
   misses: number;
   writes: number;
   evictions: number;
-  hitRatio: number;
 };
 
 export type CacheCategoryDiagnostics = {
@@ -2989,7 +2988,6 @@ export const playlistLinks = {
   sources: () =>
     json<{
       accounts: PlaylistSourceAccount[];
-      blockedAccounts: PlaylistSourceAccount[];
       providers: Array<{ id: string; displayName: string; supportsPublicRead?: boolean }>;
     }>("/api/admin/playlist-sources"),
   missingSongs: async (id: string, format: "csv" | "json") => {

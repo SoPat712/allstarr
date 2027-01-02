@@ -617,7 +617,6 @@ const responses: Record<string, unknown> = {
         scope: "shared",
       },
     ],
-    blockedAccounts: [],
     providers: [
       { id: "jellyfin", displayName: "Jellyfin" },
       { id: "subsonic", displayName: "Subsonic" },
@@ -723,7 +722,6 @@ const responses: Record<string, unknown> = {
       entryCount: 2,
       payloadBytes: 2048,
       maximumBytes: 16_777_216,
-      hitRatio: 0.75,
       hits: 3,
       misses: 1,
       writes: 2,
@@ -734,7 +732,6 @@ const responses: Record<string, unknown> = {
       payloadBytes: 4096,
       maximumBytes: 536_870_912,
       maximumEntryBytes: 16_777_216,
-      hitRatio: 0.5,
       hits: 1,
       misses: 1,
       writes: 1,

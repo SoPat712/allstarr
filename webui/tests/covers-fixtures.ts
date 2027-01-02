@@ -34,7 +34,6 @@ export async function mockCovers(page: Page) {
           { id: "last", providerId: "lastfm", displayName: "Last.fm", scope: "personal" },
           { id: "listen", providerId: "listenbrainz", displayName: "ListenBrainz", scope: "personal" },
         ],
-        blockedAccounts: [],
         providers: [],
       },
     }),

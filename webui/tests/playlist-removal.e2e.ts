@@ -370,7 +370,6 @@ test("Adding a removed source keeps its settings and reports missing songs", asy
     route.fulfill({
       json: {
         accounts: [{ id: "spotify-account", providerId: "spotify", displayName: "My Spotify" }],
-        blockedAccounts: [],
         providers: [{ id: "spotify", displayName: "Spotify" }],
       },
     }),
