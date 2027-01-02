@@ -63,7 +63,7 @@ public partial class JellyfinController
 
     private async Task<ContentResult> ShapeProviderQueryAsync(IEnumerable<Dictionary<string, object?>> rows,
         string? defaultSort = null, bool deduplicate = true, bool nativeAlreadyFiltered = false, int defaultLimit = int.MaxValue,
-        int? totalRecordCount = null, string? searchPaginationScope = null, bool oneAlbum = false)
+        int? totalRecordCount = null, string? searchPaginationScope = null, bool oneAlbum = false, bool onePage = false)
     {
         var items = rows.ToList();
         var context = HttpContext.RequireProtocolExecutionContext();
@@ -93,7 +93,8 @@ public partial class JellyfinController
         if (_providerGateway is ProtocolProviderGateway gateway)
             gateway.QueueAlbumPrefetch(context, ordered.Skip(query.StartIndex).Take(query.Limit)
                 .Where(item => GetItemType(item) == "MusicAlbum").Select(item => GetItemStringValue(item, "Id")));
-        var response = _searchProtocolAdapter.ShapeItemsResponse(ordered, query.StartIndex, query.Limit, totalRecordCount);
+        // Rows that are already the page asked for aren't cut again.
+        var response = _searchProtocolAdapter.ShapeItemsResponse(ordered, onePage ? 0 : query.StartIndex, query.Limit, totalRecordCount);
         return new ContentResult
         {
             Content = PreserveNativeQueryRows(response.Body),

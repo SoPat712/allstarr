@@ -16,6 +16,16 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
 
     private const double FittingScore = 60;
 
+    // Everything FilterAndSort goes by.
+    private static readonly string[] Conditions =
+    [
+        "SortBy", "SearchTerm", "NameStartsWith", "NameStartsWithOrGreater", "NameLessThan", "IncludeItemTypes", "ExcludeItemTypes",
+        "ExcludeItemIds", "ExcludeLocationTypes", "ExcludeArtistIds", "Genres", "GenreIds", "Years", "MinYear", "MaxYear", "IsFavorite", "Filters"
+    ];
+
+    /// <summary>Whether every row has to be looked at before a page can be cut from them.</summary>
+    public bool SortsOrFilters => Conditions.Any(name => !string.IsNullOrEmpty(query[name]));
+
     public int StartIndex => int.TryParse(query["StartIndex"], out var value) ? Math.Max(0, value) : 0;
     public int Limit => int.TryParse(query["Limit"], out var value) ? Math.Max(0, value) : Math.Max(0, defaultLimit);
 

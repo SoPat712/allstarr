@@ -68,6 +68,9 @@ public sealed partial class ProtocolRouteFixtureTests
         var initial = await Read(5);
         var ids = initial.Select(row => row["PlaylistItemId"]!.GetValue<string>()).ToArray();
         Assert.Equal(5, ids.Distinct().Count());
+        foreach (var (start, limit) in new[] { (0, 2), (1, 2), (3, 20), (5, 2), (1, 0) })
+            Assert.Equal(initial.Skip(start).Take(limit).Select(row => row.ToJsonString()),
+                (await Read(5, start: start, limit: limit)).Select(row => row.ToJsonString()));
         const string filter = "SearchTerm=Track&ExcludeItemIds=ext-deezer-song-C&SortBy=SortName&SortOrder=Descending";
         var sorted = await Read(5, filter);
         Assert.Equal([ids[0], ids[3], ids[1], ids[2]], sorted.Select(row => row["PlaylistItemId"]!.GetValue<string>()));

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Playlists;
+using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Core.Protocols.Jellyfin;
 using allstarr.Services.Jellyfin;
@@ -137,8 +138,8 @@ public partial class JellyfinController
         {
             if (definition == null || status is < 200 or >= 300) return StatusCode(status);
             var native = await ReadWritableNativeItemsAsync(id);
-            if (native.Envelope == null) return StatusCode(native.Status);
-            var members = WritablePlaylistMembership.Reconcile(saved, NativeMembers(native.Envelope));
+            if (native.Envelope is not { } envelope) return StatusCode(native.Status);
+            var members = WritablePlaylistMembership.Reconcile(saved, NativeMembers(envelope));
             var result = JsonNode.Parse(definition.RootElement.GetRawText())!.AsObject();
             result["ItemIds"] = new JsonArray(members.Select(member => (JsonNode?)JsonValue.Create(member.ItemId)).ToArray());
             return Content(result.ToJsonString(), "application/json");
@@ -219,8 +220,8 @@ public partial class JellyfinController
             permission?.Dispose();
             if (permissionStatus != StatusCodes.Status204NoContent) return StatusCode(permissionStatus);
             var read = await ReadWritableNativeItemsAsync(id);
-            if (read.Envelope == null) return StatusCode(read.Status);
-            current = WritablePlaylistMembership.Reconcile(saved, NativeMembers(read.Envelope)).ToList();
+            if (read.Envelope is not { } envelope) return StatusCode(read.Status);
+            current = WritablePlaylistMembership.Reconcile(saved, NativeMembers(envelope)).ToList();
         }
         IReadOnlyList<WritablePlaylistMember> desired;
         if (create || replace && dto?["Ids"] is JsonArray)
@@ -299,15 +300,15 @@ public partial class JellyfinController
                 id = createdId.GetString();
             }
             var read = await ReadWritableNativeItemsAsync(id!);
-            if (read.Envelope == null) return StatusCode(read.Status);
-            var stored = WritablePlaylistMembership.Reconcile(new(desired), NativeMembers(read.Envelope));
+            if (read.Envelope is not { } envelope) return StatusCode(read.Status);
+            var stored = WritablePlaylistMembership.Reconcile(new(desired), NativeMembers(envelope));
             await WritablePlaylists.SaveAsync(protocol, id!, stored, token);
             return create ? new ContentResult { StatusCode = status, ContentType = "application/json", Content = response!.RootElement.GetRawText() }
                 : status == StatusCodes.Status204NoContent ? NoContent() : HandleProxyResponse(response, status);
         }
     }
 
-    private async Task<(JsonObject? Envelope, int Status, string? Original)> ReadWritableNativeItemsAsync(string id)
+    private async Task<(JsonElement? Envelope, int Status)> ReadWritableNativeItemsAsync(string id)
     {
         // Fetch full membership before reconciling occurrences and applying the client's query.
         var query = Request.Query.Where(pair => pair.Key.Equals("Fields", StringComparison.OrdinalIgnoreCase) ||
@@ -328,16 +329,16 @@ public partial class JellyfinController
         query["UserId"] = HttpContext.RequireProtocolExecutionContext().VerifiedBackendPrincipalId;
         var (body, status) = await _proxyService.GetJsonAsync(QueryHelpers.AddQueryString($"Playlists/{Uri.EscapeDataString(id)}/Items", query), null, Request.Headers);
         using (body)
-        {
-            var original = body?.RootElement.GetRawText();
-            return (status is >= 200 and < 300 && original != null ? JsonNode.Parse(original) as JsonObject : null, status, original);
-        }
+            return (status is >= 200 and < 300 && body?.RootElement.ValueKind == JsonValueKind.Object ? body.RootElement.Clone() : null, status);
     }
 
-    private static IReadOnlyList<WritablePlaylistMember> NativeMembers(JsonObject envelope) =>
-        (envelope["Items"] as JsonArray ?? []).OfType<JsonObject>().Select(item => new WritablePlaylistMember(
-            item["PlaylistItemId"]?.GetValue<string>() ?? item["Id"]!.GetValue<string>(), item["Id"]!.GetValue<string>(),
-            NativeEntryId: item["PlaylistItemId"]?.GetValue<string>())).ToArray();
+    private static IEnumerable<JsonElement> NativeRows(JsonElement envelope) =>
+        envelope.TryGetProperty("Items", out var items) && items.ValueKind == JsonValueKind.Array
+            ? items.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object) : [];
+
+    private static IReadOnlyList<WritablePlaylistMember> NativeMembers(JsonElement envelope) =>
+        NativeRows(envelope).Select(item => (Id: item.GetProperty("Id").GetString()!, Entry: item.StringOrNull("PlaylistItemId")))
+            .Select(item => new WritablePlaylistMember(item.Entry ?? item.Id, item.Id, NativeEntryId: item.Entry)).ToArray();
 
     private async Task<IActionResult> ReadWritablePlaylistItemsAsync(string id, WritablePlaylistState saved)
     {
@@ -345,15 +346,18 @@ public partial class JellyfinController
         if (handover.Error is { } error) return StatusCode(error);
         saved = handover.Saved;
         var read = await ReadWritableNativeItemsAsync(id);
-        if (read.Envelope == null) return StatusCode(read.Status);
+        if (read.Envelope is not { } envelope) return StatusCode(read.Status);
         HttpContext.Items[JellyfinItemFields.PlaylistMembersKey] = true;
-        var nativeRows = (read.Envelope["Items"] as JsonArray ?? []).OfType<JsonObject>().ToArray();
-        var natives = NativeMembers(read.Envelope);
-        var members = WritablePlaylistMembership.Reconcile(saved, natives);
+        var members = WritablePlaylistMembership.Reconcile(saved, NativeMembers(envelope));
+        var query = new JellyfinProviderQuery(Request.Query);
+        // Making a row costs more than reading it, so a page of a long playlist makes its own rows only.
+        var onePage = !query.SortsOrFilters;
+        var native = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var row in NativeRows(envelope)) native.TryAdd(row.StringOrNull("PlaylistItemId") ?? row.GetProperty("Id").GetString()!, row);
         var rows = new List<Dictionary<string, object?>>();
+        var originals = new List<string>();
         var copies = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal);
-        var remaining = nativeRows.ToList();
-        foreach (var member in members)
+        foreach (var member in onePage ? members.Skip(query.StartIndex).Take(query.Limit) : members)
         {
             if (member.Song != null)
             {
@@ -363,42 +367,39 @@ public partial class JellyfinController
                 row["PlaylistItemId"] = member.OccurrenceId;
                 rows.Add(row);
             }
-            else
+            else if (native.TryGetValue(member.NativeEntryId ?? member.ItemId, out var original))
             {
-                var index = member.NativeEntryId == null ? remaining.FindIndex(row => row["Id"]?.GetValue<string>() == member.ItemId) :
-                    remaining.FindIndex(row => row["PlaylistItemId"]?.GetValue<string>() == member.NativeEntryId);
-                if (index < 0)
+                rows.Add(original.Deserialize<Dictionary<string, object?>>()!);
+                originals.Add(original.GetRawText());
+            }
+            else if (member.PromotionSourceId != null)
+            {
+                if (!copies.TryGetValue(member.ItemId, out var copy))
                 {
-                    if (member.PromotionSourceId == null) continue;
-                    if (!copies.TryGetValue(member.ItemId, out var copy))
+                    var context = HttpContext.RequireProtocolExecutionContext();
+                    var (body, status) = await _proxyService.GetJsonAsync(
+                        JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, member.ItemId),
+                        new Dictionary<string, string> { ["Fields"] = Request.Query["Fields"].ToString() }, Request.Headers);
+                    using (body)
                     {
-                        var context = HttpContext.RequireProtocolExecutionContext();
-                        var (body, status) = await _proxyService.GetJsonAsync(
-                            JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, member.ItemId),
-                            new Dictionary<string, string> { ["Fields"] = Request.Query["Fields"].ToString() }, Request.Headers);
-                        using (body)
-                        {
-                            if (status is < 200 or >= 300) return StatusCode(status);
-                            if (body?.RootElement.ValueKind != JsonValueKind.Object ||
-                                !body.RootElement.TryGetProperty("Id", out var itemId) || itemId.GetString() != member.ItemId)
-                                return StatusCode(StatusCodes.Status502BadGateway);
-                            copies[member.ItemId] = copy = body.RootElement.Deserialize<Dictionary<string, object?>>()!;
-                        }
+                        if (status is < 200 or >= 300) return StatusCode(status);
+                        if (body?.RootElement.ValueKind != JsonValueKind.Object ||
+                            !body.RootElement.TryGetProperty("Id", out var itemId) || itemId.GetString() != member.ItemId)
+                            return StatusCode(StatusCodes.Status502BadGateway);
+                        copies[member.ItemId] = copy = body.RootElement.Deserialize<Dictionary<string, object?>>()!;
                     }
-                    var occurrence = new Dictionary<string, object?>(copy) { ["PlaylistItemId"] = member.OccurrenceId };
-                    rows.Add(occurrence);
-                    continue;
                 }
-                rows.Add(remaining[index].Deserialize<Dictionary<string, object?>>()!);
-                remaining.RemoveAt(index);
+                rows.Add(new Dictionary<string, object?>(copy) { ["PlaylistItemId"] = member.OccurrenceId });
             }
         }
-        var response = await ShapeProviderQueryAsync(rows, deduplicate: false, totalRecordCount: members.Count);
-        var page = JsonNode.Parse(response.Content!)!.AsObject();
-        read.Envelope["Items"] = page["Items"]!.DeepClone();
-        read.Envelope["TotalRecordCount"] = page["TotalRecordCount"]!.DeepClone();
-        read.Envelope["StartIndex"] = page["StartIndex"]!.DeepClone();
-        return Content(NativeItemText.PreserveJson(read.Original!, read.Envelope.ToJsonString(), "Id"), "application/json");
+        var response = await ShapeProviderQueryAsync(rows, deduplicate: false, totalRecordCount: members.Count, onePage: onePage);
+        var answer = new JsonObject();
+        foreach (var property in envelope.EnumerateObject().Where(property => property.Name is not ("Items" or "TotalRecordCount" or "StartIndex")))
+            answer[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+        answer["Items"] = JsonNode.Parse(response.Content!)!["Items"]!.DeepClone();
+        answer["TotalRecordCount"] = members.Count;
+        answer["StartIndex"] = query.StartIndex;
+        return Content(NativeItemText.PreserveJson(originals, answer.ToJsonString(), "Id"), "application/json");
     }
 
     private async Task<(WritablePlaylistState Saved, int? Error)> HandoverWritablePlaylistAsync(string id, WritablePlaylistState saved)
@@ -410,8 +411,8 @@ public partial class JellyfinController
         using var lease = await WritablePlaylists.LockAsync(token);
         saved = await WritablePlaylists.ReadAsync(context, id, token) ?? saved;
         var read = await ReadWritableNativeItemsAsync(id);
-        if (read.Envelope == null) return (saved, read.Status);
-        var natives = NativeMembers(read.Envelope);
+        if (read.Envelope is not { } envelope) return (saved, read.Status);
+        var natives = NativeMembers(envelope);
         if (saved.Members.Any(item => item.PromotionSourceId != null)) resolved = saved;
         else
         {
@@ -434,8 +435,8 @@ public partial class JellyfinController
             if (status == StatusCodes.Status403Forbidden) return (resolved, null);
             if (status is < 200 or >= 300) return (saved, status);
             read = await ReadWritableNativeItemsAsync(id);
-            if (read.Envelope == null) return (saved, read.Status);
-            natives = NativeMembers(read.Envelope);
+            if (read.Envelope is not { } updated) return (saved, read.Status);
+            natives = NativeMembers(updated);
         }
         if (resolved.Members.Where(item => !item.IsProvider).GroupBy(item => item.ItemId)
             .Any(group => natives.Count(item => item.ItemId == group.Key) < group.Count())) return (saved, StatusCodes.Status502BadGateway);
